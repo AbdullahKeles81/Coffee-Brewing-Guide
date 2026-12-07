@@ -1,0 +1,6 @@
+{
+  "name": "Drip & Ratio",
+  "description": "Artisan filter coffee brewing companion with interactive ratio calculator, pour-over recipes, live brew timer, and 1:1 notebook sticker studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

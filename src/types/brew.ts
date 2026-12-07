@@ -1,0 +1,210 @@
+export type Language = 'en' | 'tr';
+
+export type TabId = 'brew' | 'calculator' | 'recipes' | 'log' | 'admin';
+
+export type BrewVisualPhase =
+  | 'idle'
+  | 'dosing'
+  | 'pouring'
+  | 'agitating'
+  | 'waiting'
+  | 'draining'
+  | 'ready';
+
+export type BrewEquipmentKind = 'v60' | 'clever' | 'frenchpress';
+
+export type BrewAgitationKind = 'swirl' | 'stir' | 'break_crust';
+
+export type BrewStageKind =
+  | 'dose_coffee'
+  | 'pour_water'
+  | 'swirl'
+  | 'stir'
+  | 'break_crust'
+  | 'steep'
+  | 'release'
+  | 'plunge';
+
+export interface PourSequenceStep {
+  id: string;
+  stageKind: BrewStageKind;
+  labelEn: string;
+  labelTr: string;
+  cueEn: string;
+  cueTr: string;
+  durationSec: number;
+  pourDurationSec?: number;
+  /** Percentage of total water weight (0–100) for pour_water steps */
+  waterPct?: number;
+}
+
+export interface PourSequence {
+  id: string;
+  equipment: BrewEquipmentKind;
+  nameEn: string;
+  nameTr: string;
+  shortTagEn: string;
+  shortTagTr: string;
+  isCustom?: boolean;
+  steps: PourSequenceStep[];
+}
+
+export type TipPlacement =
+  | 'calculator_advice'
+  | 'home_flow'
+  | 'recipes_curator'
+  | 'recipes_taste'
+  | 'custom';
+
+export interface BrewTip {
+  id: string;
+  placement: TipPlacement;
+  titleEn: string;
+  titleTr: string;
+  bodyEn: string;
+  bodyTr: string;
+  categoryEn?: string;
+  categoryTr?: string;
+  actionEn?: string;
+  actionTr?: string;
+  enabled: boolean;
+  isBuiltIn?: boolean;
+  updatedAt: string;
+}
+
+export type DripperType =
+  | 'Conical'
+  | 'Flat Bed'
+  | 'Immersion'
+  | 'Hybrid'
+  | 'Steep & Release'
+  | 'Full Immersion';
+
+export type GrindSize = 'Fine' | 'Med-Fine' | 'Medium' | 'Med-Coarse' | 'Coarse';
+
+export interface DripperMethod {
+  id: string;
+  name: string;
+  type: string;
+  description: string;
+  descriptionTr?: string;
+  ratioVal: number;
+  ratioNote: string;
+  ratioNoteTr?: string;
+  tempC: number;
+  tempNote: string;
+  grind: GrindSize;
+  grindNote: string;
+  baseWaterMl: number;
+  targetDurationSec: number;
+  flowTitle: string;
+  flowTitleTr?: string;
+  flowNote: string;
+  flowNoteTr?: string;
+  iconName: string;
+  photoUrl?: string;
+  isCustom?: boolean;
+}
+
+export interface RoastProfile {
+  id: string;
+  name: string;
+  originNote: string;
+  originNoteTr?: string;
+  process: string;
+  varietal: string;
+  roastLevel: string;
+  restedDays: number;
+  tastingNotes: string[];
+  tastingNotesTr?: string[];
+  photoUrl: string;
+}
+
+export interface Recipe {
+  id: string;
+  method: string;
+  tag: string;
+  tagTr?: string;
+  title: string;
+  titleTr?: string;
+  desc: string;
+  descTr?: string;
+  ratio: string;
+  dose: string;
+  grind: string;
+  grindNote: string;
+  time: string;
+  timeNote: string;
+  timeNoteTr?: string;
+  temp: string;
+  tempTr?: string;
+  points: number;
+  saved: boolean;
+  pourSequenceId?: string;
+  pourSequence?: PourSequence;
+}
+
+export interface BrewMilestone {
+  id: string;
+  stepNumber: number;
+  title: string;
+  titleTr: string;
+  phaseSubtitle: string;
+  phaseSubtitleTr: string;
+  targetWeightGrams: number;
+  pourAmountGrams: number;
+  startSec: number;
+  endSec: number;
+  cue: string;
+  cueTr: string;
+  stageKind?: BrewStageKind;
+  pourDurationSec?: number;
+  waterPct?: number;
+}
+
+export interface ActiveSessionConfig {
+  id: string;
+  title: string;
+  subtitle: string;
+  methodId: string;
+  methodLabel: string;
+  equipmentKind?: BrewEquipmentKind;
+  coffeeGrams: number;
+  waterGrams: number;
+  ratioText: string;
+  tempC: number;
+  tempLabel: string;
+  grindLabel: string;
+  grindDetail: string;
+  roastName: string;
+  targetDurationSec: number;
+  milestones: BrewMilestone[];
+  pourSequenceName?: string;
+  pourSequence?: PourSequence;
+}
+
+export interface BrewLogEntry {
+  id: string;
+  score: number;
+  coffeeName: string;
+  methodId: string;
+  methodLabel: string;
+  dateLabel: string;
+  dateLabelTr?: string;
+  durationSec: number;
+  durationLabel: string;
+  coffeeGrams: number;
+  waterGrams: number;
+  tempC: number;
+  tds: string;
+  notes: string;
+  notesTr?: string;
+  grind: string;
+  ratio: string;
+  pourSequenceName?: string;
+  pourSequenceNameTr?: string;
+  pourSequence?: PourSequence;
+}
+
+export type StickerTemplate = 'roaster' | 'polaroid' | 'stamp';
+export type StickerFormat = 'PNG' | 'JPG';

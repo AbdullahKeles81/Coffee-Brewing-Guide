@@ -1,0 +1,420 @@
+<!DOCTYPE html><html class="h-full" lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"><meta content="mobile_tab" name="shell-type"><title>Drip &amp; Ratio</title><link href="https://fonts.googleapis.com" rel="preconnect"><link crossorigin href="https://fonts.gstatic.com" rel="preconnect"><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{width:100%;margin:0;padding:0;background-color:#fcf9f4;color:#1c1c19;}body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "tertiary-fixed-dim": "#cec5bf", "tertiary": "#000000", "outline": "#7e7570", "on-tertiary-container": "#8a827d", "tertiary-fixed": "#eae1da", "primary-fixed": "#e9e1dd", "background": "#fcf9f4", "inverse-on-surface": "#f3f0eb", "surface-dim": "#dcdad5", "on-secondary-fixed-variant": "#6e3900", "secondary-container": "#fca962", "on-background": "#1c1c19", "on-secondary": "#ffffff", "on-tertiary-fixed-variant": "#4b4641", "surface-container": "#f0ede9", "surface": "#fcf9f4", "on-error-container": "#93000a", "tertiary-container": "#1f1b17", "error": "#ba1a1a", "on-surface": "#1c1c19", "inverse-primary": "#ccc5c2", "primary": "#000000", "primary-fixed-dim": "#ccc5c2", "surface-variant": "#e5e2dd", "on-surface-variant": "#4d4540", "on-tertiary-fixed": "#1f1b17", "surface-tint": "#625d5b", "on-secondary-fixed": "#2f1500", "on-primary-container": "#888380", "surface-container-low": "#f6f3ee", "secondary-fixed": "#ffdcc3", "surface-container-high": "#ebe8e3", "on-primary": "#ffffff", "on-error": "#ffffff", "on-primary-fixed": "#1e1b19", "surface-container-highest": "#e5e2dd", "surface-bright": "#fcf9f4", "surface-container-lowest": "#ffffff", "inverse-surface": "#31302d", "on-secondary-container": "#743d00", "secondary-fixed-dim": "#ffb77d", "primary-container": "#1e1b19", "outline-variant": "#d0c4be", "error-container": "#ffdad6", "on-primary-fixed-variant": "#4a4643", "on-tertiary": "#ffffff", "secondary": "#8e4e0c" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "margin-lg": "3rem", "space-xl": "2.5rem", "margin-md": "2rem", "space-xs": "0.25rem", "gutter-md": "1.5rem", "gutter": "1rem", "space-sm": "0.5rem", "space-md": "1rem", "space-lg": "1.5rem", "margin": "1.25rem" }, "fontFamily": { "body-sm": ["Plus Jakarta Sans"], "display": ["Plus Jakarta Sans"], "headline-sm": ["Plus Jakarta Sans"], "display-mobile": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "label-caps": ["Space Grotesk"], "headline-lg-mobile": ["Plus Jakarta Sans"], "label-timer": ["Space Grotesk"], "body-md": ["Plus Jakarta Sans"], "label-data": ["Space Grotesk"], "headline-lg": ["Plus Jakarta Sans"], "body-lg": ["Plus Jakarta Sans"] }, "fontSize": { "body-sm": ["12px", {"lineHeight": "18px", "fontWeight": "400"}], "display": ["48px", {"lineHeight": "56px", "letterSpacing": "-0.03em", "fontWeight": "600"}], "headline-sm": ["18px", {"lineHeight": "26px", "fontWeight": "600"}], "display-mobile": ["36px", {"lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "600"}], "headline-md": ["22px", {"lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "500"}], "label-caps": ["11px", {"lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600"}], "headline-lg-mobile": ["26px", {"lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600"}], "label-timer": ["40px", {"lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "500"}], "body-md": ["14px", {"lineHeight": "22px", "fontWeight": "400"}], "label-data": ["14px", {"lineHeight": "18px", "letterSpacing": "0.02em", "fontWeight": "500"}], "headline-lg": ["32px", {"lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600"}], "body-lg": ["16px", {"lineHeight": "26px", "fontWeight": "400"}] } } } }</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface font-body-md text-body-md text-on-surface antialiased flex flex-col min-h-screen"><header class="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="h-16 px-gutter flex items-center justify-between"><div class="flex items-center gap-space-sm"><img alt="Drip &amp; Ratio Logo" class="h-8 w-8 rounded-lg object-cover border border-outline-variant/40" src="https://lh3.googleusercontent.com/aida/ALJJyrDtWeAJphw6TEuxRjnaMbxQK5hi0m0NdQJKUxKTFPXu1ODKCqqKB_ywfOeKM4hhpWlapqFGul0O8LwrsPksbzSVzkEP74EeD3bbCgLJcTD4uK_8vaVqDe1jvcFv9cVGvlnvgWF4kmIc_cDbKUHdq48fVCmwh-mDaxvKJof3IvEykQgoDuZ8XEjOueFSb7w8QscEF7DeMTpMYi9jqEGkcFsMpzRDuaMJOaG3tB74_ohJeOVNrf0iLp_dHB0" data-stitch-original-src="af310968c2c8e403===../../images/drip_ratio_logo.jpg"><span class="font-label-caps text-label-caps uppercase tracking-wider text-on-surface-variant font-semibold">Drip &amp; Ratio</span><span class="text-outline-variant font-label-caps text-label-caps">/</span><h1 class="font-headline-sm text-headline-sm text-on-surface font-semibold">Calculator</h1></div><div class="flex items-center gap-2"><div aria-label="Language selector" class="flex items-center bg-surface-container rounded-full p-0.5 border border-outline-variant/40" role="group"><button class="lang-btn px-2 py-0.5 rounded-full bg-primary text-on-primary font-label-caps text-[10px] font-semibold tracking-wider transition-colors" data-lang-btn="en" type="button">EN</button><button class="lang-btn px-2 py-0.5 rounded-full text-on-surface-variant font-label-caps text-[10px] font-semibold tracking-wider transition-colors" data-lang-btn="tr" type="button">TR</button></div><a class="flex items-center justify-center p-space-xs rounded-full hover:opacity-80 transition-opacity" data-path="profile-settings" href="#"><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida/ALJJyrBgVJ0K0YLC8fkX1RdI4auTNskRBPCCsKMGaUDykN6aZtveag71Ba40lcMi_MADGu_Z9sBOQF0gOibQeUTOIG637tTa9lkM7uvqjaNyAFplYRZOGEgKf8X4-9KdiZghtSHpQO8TqA5nmjcXkjlkW_MZk74Z4MqXoFPkPUMCqptVqDQV4ObO--NuosDkVfSYzIpXDzadQXqgRSadgI0ia-PsFWLvaIeh2Yzg3fAOKwfWFXrlWJY" data-stitch-original-src="cc50f81073482c81===../../assets/a29bb8adeeee771df2bdf2b12240ef46149145a474b8e0ca03b5bb2e645a489b.jpg"></a></div></div></header><main class="flex flex-col relative w-full pt-16 pb-20 bg-surface min-h-screen"><div class="flex flex-col w-full px-gutter pb-space-xl">
+<!-- Top Greeting & Tactile Ambience Badge -->
+<div class="flex items-center justify-between pt-space-md pb-space-sm">
+<div class="flex items-center gap-space-xs">
+<span class="inline-flex w-2 h-2 rounded-full bg-secondary animate-pulse"></span>
+<span class="font-label-caps text-label-caps uppercase text-secondary tracking-widest">Acoustic Balance</span>
+</div>
+<span class="font-label-data text-label-data text-on-surface-variant">V60 / Pour-Over Mode</span>
+</div>
+<!-- Primary Yield Hero Display (Warm Paper Card Tier) -->
+<div class="relative overflow-hidden rounded-xl bg-surface-container p-space-lg shadow-sm flex flex-col gap-space-md">
+<!-- Subtle tactile steam/water SVG accent -->
+<div class="absolute -right-4 -bottom-6 w-32 h-32 opacity-10 pointer-events-none text-secondary">
+<svg fill="currentColor" viewBox="0 0 100 100">
+<path d="M50 10 C35 30, 20 50, 20 68 A30 30 0 0 0 80 68 C80 50, 65 30, 50 10 Z"></path>
+</svg>
+</div>
+<div class="flex items-start justify-between">
+<div>
+<span class="font-label-caps text-label-caps uppercase text-on-surface-variant block mb-1">Target Water Weight</span>
+<div class="flex items-baseline gap-1">
+<span class="font-label-timer text-label-timer text-on-surface font-semibold tracking-tight" id="display-water">240.0</span>
+<span class="font-label-data text-label-data text-secondary font-medium">g</span>
+</div>
+</div>
+<div class="text-right">
+<span class="font-label-caps text-label-caps uppercase text-on-surface-variant block mb-1">Net Cup Yield</span>
+<div class="flex items-baseline justify-end gap-1">
+<span class="font-label-caps text-label-caps text-on-surface-variant font-normal">~</span>
+<span class="font-headline-md text-headline-md text-on-surface font-semibold" id="display-yield">215</span>
+<span class="font-label-data text-label-data text-on-surface-variant">ml</span>
+</div>
+</div>
+</div>
+<!-- Quick Micro Stats Bar -->
+<div class="flex items-center justify-between pt-space-sm bg-surface-container-low/70 rounded-lg p-space-sm">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-secondary">water_drop</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Brew Absorbance: 2.1× Dose</span>
+</div>
+<div class="flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">nest_heat_link_gen_3</span>
+<span class="font-label-data text-label-data text-on-surface">93°C</span>
+</div>
+</div>
+</div>
+<!-- Interactive Controls Section -->
+<div class="flex flex-col gap-space-lg pt-space-lg">
+<!-- Coffee Dose Stepper & Range -->
+<div class="flex flex-col gap-space-sm bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-center justify-between">
+<div>
+<span class="font-label-caps text-label-caps uppercase tracking-wider text-on-surface-variant block">Coffee Dose</span>
+<span class="font-body-sm text-body-sm text-outline">Fresh whole beans ground medium</span>
+</div>
+<div class="flex items-baseline gap-1">
+<span class="font-headline-md text-headline-md font-semibold text-on-surface" id="dose-val">15.0</span>
+<span class="font-label-data text-label-data text-secondary font-medium">g</span>
+</div>
+</div>
+<!-- Stepper and Slider Cluster -->
+<div class="flex items-center gap-space-md pt-space-xs">
+<button aria-label="Decrease dose by 0.5g" class="w-12 h-12 flex items-center justify-center rounded-lg bg-surface-container hover:bg-surface-container-high active:scale-95 transition-all text-on-surface" id="btn-dose-minus">
+<span class="material-symbols-outlined text-[20px]">remove</span>
+</button>
+<div class="flex-1 flex flex-col justify-center px-1">
+<input class="w-full accent-secondary h-2 bg-surface-container rounded-lg appearance-none cursor-pointer" id="dose-slider" max="45" min="10" step="0.5" type="range" value="15.0">
+<div class="flex justify-between font-label-caps text-label-caps text-outline-variant pt-1 px-1">
+<span>10g</span>
+<span>20g</span>
+<span>30g</span>
+<span>45g</span>
+</div>
+</div>
+<button aria-label="Increase dose by 0.5g" class="w-12 h-12 flex items-center justify-center rounded-lg bg-surface-container hover:bg-surface-container-high active:scale-95 transition-all text-on-surface" id="btn-dose-plus">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</button>
+</div>
+</div>
+<!-- Ratio Selector & Segmented Chips -->
+<div class="flex flex-col gap-space-sm bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-center justify-between">
+<div>
+<span class="font-label-caps text-label-caps uppercase tracking-wider text-on-surface-variant block">Brew Ratio</span>
+<span class="font-body-sm text-body-sm text-secondary font-medium" id="ratio-flavor-profile">Golden / Standard Balance</span>
+</div>
+<div class="flex items-center gap-1 bg-surface-container-low px-2 py-1 rounded">
+<span class="font-label-data text-label-data text-on-surface font-semibold" id="active-ratio-label">1:16.0</span>
+</div>
+</div>
+<!-- Quick Ratio Chips -->
+<div class="grid grid-cols-2 gap-space-sm pt-space-xs">
+<button class="ratio-btn flex flex-col items-start p-space-sm rounded-lg bg-surface-container-low text-on-surface transition-all text-left" data-ratio="15.0">
+<span class="font-label-data text-label-data font-semibold">1:15.0</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Rich &amp; Bold</span>
+</button>
+<button class="ratio-btn active-ratio flex flex-col items-start p-space-sm rounded-lg bg-primary text-on-primary shadow-sm transition-all text-left" data-ratio="16.0">
+<span class="font-label-data text-label-data font-semibold">1:16.0</span>
+<span class="font-body-sm text-body-sm text-primary-fixed">Golden Standard</span>
+</button>
+<button class="ratio-btn flex flex-col items-start p-space-sm rounded-lg bg-surface-container-low text-on-surface transition-all text-left" data-ratio="16.6">
+<span class="font-label-data text-label-data font-semibold">1:16.6</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">SCAA / Chemex</span>
+</button>
+<button class="ratio-btn flex flex-col items-start p-space-sm rounded-lg bg-surface-container-low text-on-surface transition-all text-left" data-ratio="17.0">
+<span class="font-label-data text-label-data font-semibold">1:17.0</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Light &amp; Delicate</span>
+</button>
+</div>
+<!-- Custom Ratio Slider / Stepper Drawer -->
+<div class="mt-space-xs pt-space-xs flex items-center justify-between bg-surface-container-low/50 rounded-lg p-space-sm">
+<span class="font-label-caps text-label-caps uppercase text-on-surface-variant">Custom Proportion</span>
+<div class="flex items-center gap-space-sm">
+<input class="w-28 accent-secondary h-1.5 bg-surface-container rounded-lg appearance-none cursor-pointer" id="custom-ratio-slider" max="20.0" min="12.0" step="0.1" type="range" value="16.0">
+<span class="font-label-data text-label-data text-on-surface w-10 text-right" id="custom-ratio-readout">1:16.0</span>
+</div>
+</div>
+</div>
+<!-- Visual Pour Breakdown Timeline -->
+<div class="flex flex-col gap-space-sm bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-center justify-between pb-space-xs">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Extraction Schedule</h2>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Classic 3-phase pour sequencing</span>
+</div>
+<span class="material-symbols-outlined text-[20px] text-secondary">hourglass_bottom</span>
+</div>
+<!-- Step Sequence List -->
+<div class="flex flex-col gap-space-md relative pt-2">
+<!-- Vertical connector line -->
+<div class="absolute left-4 top-4 bottom-6 w-0.5 bg-surface-variant -z-0"></div>
+<!-- 1. Bloom -->
+<div class="flex items-start gap-space-md relative z-10">
+<div class="w-8 h-8 rounded-full bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center font-label-caps text-label-caps font-bold shadow-sm shrink-0">
+            01
+          </div>
+<div class="flex-1 bg-surface-container-low rounded-lg p-space-sm">
+<div class="flex items-center justify-between">
+<span class="font-headline-sm text-body-lg text-on-surface font-semibold">Degassing Bloom</span>
+<span class="font-label-data text-label-data text-secondary font-semibold" id="pour-bloom">45.0 g</span>
+</div>
+<div class="flex items-center justify-between pt-1">
+<span class="font-body-sm text-body-sm text-on-surface-variant">Swirl gently, saturate all grounds</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant">0:00 - 0:45</span>
+</div>
+<div class="mt-2 text-right">
+<span class="font-label-caps text-label-caps uppercase text-outline">Accumulated: </span>
+<span class="font-label-data text-label-data font-semibold text-on-surface" id="accum-bloom">45.0 g</span>
+</div>
+</div>
+</div>
+<!-- 2. First Pour -->
+<div class="flex items-start gap-space-md relative z-10">
+<div class="w-8 h-8 rounded-full bg-surface-container text-on-surface-variant flex items-center justify-center font-label-caps text-label-caps font-bold shrink-0">
+            02
+          </div>
+<div class="flex-1 bg-surface-container-low rounded-lg p-space-sm">
+<div class="flex items-center justify-between">
+<span class="font-headline-sm text-body-lg text-on-surface font-semibold">Primary Extraction</span>
+<span class="font-label-data text-label-data text-secondary font-semibold" id="pour-first">100.0 g</span>
+</div>
+<div class="flex items-center justify-between pt-1">
+<span class="font-body-sm text-body-sm text-on-surface-variant">Concentric spirals from inside out</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant">0:45 - 1:30</span>
+</div>
+<div class="mt-2 text-right">
+<span class="font-label-caps text-label-caps uppercase text-outline">Accumulated: </span>
+<span class="font-label-data text-label-data font-semibold text-on-surface" id="accum-first">145.0 g</span>
+</div>
+</div>
+</div>
+<!-- 3. Second Pour & Drawdown -->
+<div class="flex items-start gap-space-md relative z-10">
+<div class="w-8 h-8 rounded-full bg-surface-container text-on-surface-variant flex items-center justify-center font-label-caps text-label-caps font-bold shrink-0">
+            03
+          </div>
+<div class="flex-1 bg-surface-container-low rounded-lg p-space-sm">
+<div class="flex items-center justify-between">
+<span class="font-headline-sm text-body-lg text-on-surface font-semibold">Finish Pour &amp; Drawdown</span>
+<span class="font-label-data text-label-data text-secondary font-semibold" id="pour-second">95.0 g</span>
+</div>
+<div class="flex items-center justify-between pt-1">
+<span class="font-body-sm text-body-sm text-on-surface-variant">Gentle center pour, flat coffee bed</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant">1:30 - 3:00</span>
+</div>
+<div class="mt-2 text-right">
+<span class="font-label-caps text-label-caps uppercase text-outline">Final Water: </span>
+<span class="font-label-data text-label-data font-semibold text-on-surface" id="accum-second">240.0 g</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Bean & Origin Ritual Note Tile -->
+<div class="bg-surface-container-low rounded-xl p-space-md flex items-center gap-space-md">
+<div class="w-16 h-16 rounded-lg bg-surface-variant shrink-0 overflow-hidden relative">
+<img class="w-full h-full object-cover" data-alt="Close up of freshly roasted specialty coffee beans scattered over artisanal craft paper with soft natural studio morning light and warm amber tones" src="https://lh3.googleusercontent.com/aida/ALJJyrAfZD22vO1yCINEnE4lOEvX-tgt9xFi0i2-J2EJAIG1xFY29-K5_BQSS_AutYr7XWg5ATS8gxoCegLHn8NGL-iXf4W1uPuZmD4eJc7Qvmx2yF5vIt5xMpagMlg36RQslo9Mrk98vLSaktjBuZHS7KqM8Vy3CjWXh1lgR9sDWbIT8Lvt6uwWBkTdiMzZg2ytRUjy01V-SVHm0muh0-p-2t0cccKLxrHLez6i4GJczYyApGzLYw" data-stitch-original-src="2db99d8a3a2a8702===../../assets/474dee77415dcbdbf281203c1f6ea997abf14b40cc418f798c1e19e43c9bdfc2.jpg">
+</div>
+<div class="flex-1 min-w-0">
+<span class="font-label-caps text-label-caps uppercase text-secondary font-semibold">Barista Advice</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">For natural processed beans, lower water temperature by 2°C to preserve nuanced floral aromatics.</p>
+</div>
+</div>
+<!-- Primary Action: Start Extraction Mode -->
+<div class="pt-space-xs flex flex-col gap-space-sm">
+<button class="w-full h-12 bg-primary text-on-primary rounded-lg font-headline-sm text-headline-sm flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.99] transition-all shadow-md" id="btn-start-timer">
+<span class="material-symbols-outlined text-[22px]">play_arrow</span>
+<span>Initiate Brew Ritual</span>
+</button>
+<button class="w-full py-2 bg-transparent text-on-surface-variant font-label-caps text-label-caps uppercase tracking-wider hover:text-on-surface transition-colors flex items-center justify-center gap-1" id="btn-reset">
+<span class="material-symbols-outlined text-[16px]">refresh</span>
+<span>Reset to Default 1:16 / 15g</span>
+</button>
+</div>
+</div>
+</div>
+<script>
+  (function () {
+    let dose = 15.0;
+    let ratio = 16.0;
+
+    const doseSlider = document.getElementById('dose-slider');
+    const doseVal = document.getElementById('dose-val');
+    const btnDoseMinus = document.getElementById('btn-dose-minus');
+    const btnDosePlus = document.getElementById('btn-dose-plus');
+
+    const displayWater = document.getElementById('display-water');
+    const displayYield = document.getElementById('display-yield');
+
+    const pourBloom = document.getElementById('pour-bloom');
+    const pourFirst = document.getElementById('pour-first');
+    const pourSecond = document.getElementById('pour-second');
+    const accumBloom = document.getElementById('accum-bloom');
+    const accumFirst = document.getElementById('accum-first');
+    const accumSecond = document.getElementById('accum-second');
+
+    const ratioButtons = document.querySelectorAll('.ratio-btn');
+    const customRatioSlider = document.getElementById('custom-ratio-slider');
+    const customRatioReadout = document.getElementById('custom-ratio-readout');
+    const activeRatioLabel = document.getElementById('active-ratio-label');
+    const ratioFlavorProfile = document.getElementById('ratio-flavor-profile');
+    const btnReset = document.getElementById('btn-reset');
+
+    const flavorDescriptions = {
+      '15.0': 'Rich & Bold Full Extraction',
+      '16.0': 'Golden Standard Balance',
+      '16.6': 'SCAA Specialty / Chemex Precision',
+      '17.0': 'Light, Delicate & Nuanced Tea-like'
+    };
+
+    function recalculate() {
+      const totalWater = Math.round(dose * ratio * 10) / 10;
+      // Retained water in grounds is typically 2.0x to 2.1x coffee dry weight
+      const retainedWater = dose * 2.1;
+      const netYield = Math.max(0, Math.round(totalWater - retainedWater));
+
+      // Pour distribution: 
+      // 1. Bloom: 3x coffee dose (clamped/reasonable)
+      const bloomWater = Math.round(dose * 3.0 * 10) / 10;
+      const remainingWater = totalWater - bloomWater;
+      
+      // 2. First Pour: ~55% of remaining
+      const firstPourWater = Math.round((remainingWater * 0.52) * 10) / 10;
+      
+      // 3. Second Pour: remainder
+      const secondPourWater = Math.round((remainingWater - firstPourWater) * 10) / 10;
+
+      const accumFirstVal = Math.round((bloomWater + firstPourWater) * 10) / 10;
+
+      // Update Hero numbers
+      displayWater.textContent = totalWater.toFixed(1);
+      displayYield.textContent = netYield;
+
+      // Update Breakdown numbers
+      pourBloom.textContent = bloomWater.toFixed(1) + ' g';
+      accumBloom.textContent = bloomWater.toFixed(1) + ' g';
+
+      pourFirst.textContent = firstPourWater.toFixed(1) + ' g';
+      accumFirst.textContent = accumFirstVal.toFixed(1) + ' g';
+
+      pourSecond.textContent = secondPourWater.toFixed(1) + ' g';
+      accumSecond.textContent = totalWater.toFixed(1) + ' g';
+
+      // Update Dose readout
+      doseVal.textContent = dose.toFixed(1);
+      doseSlider.value = dose;
+
+      // Update Ratio label
+      activeRatioLabel.textContent = '1:' + ratio.toFixed(1);
+      customRatioReadout.textContent = '1:' + ratio.toFixed(1);
+      customRatioSlider.value = ratio;
+
+      // Flavor profile description
+      const roundedRatioKey = ratio.toFixed(1);
+      if (flavorDescriptions[roundedRatioKey]) {
+        ratioFlavorProfile.textContent = flavorDescriptions[roundedRatioKey];
+      } else {
+        ratioFlavorProfile.textContent = 'Custom Ratio Spectrum';
+      }
+    }
+
+    function setRatio(newRatio) {
+      ratio = parseFloat(newRatio);
+      ratioButtons.forEach(btn => {
+        const btnVal = parseFloat(btn.dataset.ratio);
+        if (Math.abs(btnVal - ratio) < 0.05) {
+          btn.classList.remove('bg-surface-container-low', 'text-on-surface');
+          btn.classList.add('bg-primary', 'text-on-primary', 'shadow-sm');
+          const sub = btn.querySelector('.font-body-sm');
+          if (sub) {
+            sub.classList.remove('text-on-surface-variant');
+            sub.classList.add('text-primary-fixed');
+          }
+        } else {
+          btn.classList.remove('bg-primary', 'text-on-primary', 'shadow-sm');
+          btn.classList.add('bg-surface-container-low', 'text-on-surface');
+          const sub = btn.querySelector('.font-body-sm');
+          if (sub) {
+            sub.classList.remove('text-primary-fixed');
+            sub.classList.add('text-on-surface-variant');
+          }
+        }
+      });
+      recalculate();
+    }
+
+    // Dose Stepper Listeners
+    btnDoseMinus.addEventListener('click', () => {
+      dose = Math.max(10, Math.round((dose - 0.5) * 10) / 10);
+      recalculate();
+    });
+
+    btnDosePlus.addEventListener('click', () => {
+      dose = Math.min(45, Math.round((dose + 0.5) * 10) / 10);
+      recalculate();
+    });
+
+    doseSlider.addEventListener('input', (e) => {
+      dose = parseFloat(e.target.value);
+      recalculate();
+    });
+
+    // Ratio Chip Listeners
+    ratioButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        setRatio(btn.dataset.ratio);
+      });
+    });
+
+    // Custom Ratio Slider
+    customRatioSlider.addEventListener('input', (e) => {
+      setRatio(e.target.value);
+    });
+
+    // Reset Defaults
+    btnReset.addEventListener('click', () => {
+      dose = 15.0;
+      setRatio(16.0);
+    });
+
+    // Initial run
+    recalculate();
+  })();
+</script></main><nav class="fixed bottom-0 w-full z-50 pb-safe bg-surface/85 backdrop-blur-xl shadow-[0_-2px_12px_rgba(0,0,0,0.03)]" data-active-classes="text-primary font-semibold"><div class="h-16 px-gutter flex items-center justify-around"><a class="flex flex-col items-center justify-center min-w-[48px] min-h-[44px] gap-space-xs text-on-surface-variant hover:text-on-surface transition-colors" data-path="brew" href="#"><span class="material-symbols-outlined text-[22px]">coffee_maker</span><span class="font-label-caps text-label-caps uppercase tracking-wider">Brew</span></a><a aria-current="page" class="flex flex-col items-center justify-center min-w-[48px] min-h-[44px] gap-space-xs transition-colors text-primary font-semibold" data-path="calculator" href="#"><span class="material-symbols-outlined text-[22px]">scale</span><span class="font-label-caps text-label-caps uppercase tracking-wider">Calculator</span></a><a class="flex flex-col items-center justify-center min-w-[48px] min-h-[44px] gap-space-xs text-on-surface-variant hover:text-on-surface transition-colors" data-path="recipes" href="#"><span class="material-symbols-outlined text-[22px]">menu_book</span><span class="font-label-caps text-label-caps uppercase tracking-wider">Recipes</span></a><a class="flex flex-col items-center justify-center min-w-[48px] min-h-[44px] gap-space-xs text-on-surface-variant hover:text-on-surface transition-colors" data-path="log" href="#"><span class="material-symbols-outlined text-[22px]">history_edu</span><span class="font-label-caps text-label-caps uppercase tracking-wider">Log</span></a></div></nav><script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const dict = {
+      en: {
+        'Brew': 'Brew', 'Calculator': 'Calculator', 'Recipes': 'Recipes', 'Log': 'Log',
+        'Acoustic Balance': 'Acoustic Balance', 'Target Water Weight': 'Target Water Weight',
+        'Net Cup Yield': 'Net Cup Yield', 'Coffee Dose': 'Coffee Dose', 'Brew Ratio': 'Brew Ratio',
+        'Custom Proportion': 'Custom Proportion', 'Extraction Schedule': 'Extraction Schedule',
+        'Degassing Bloom': 'Degassing Bloom', 'Primary Extraction': 'Primary Extraction',
+        'Finish Pour & Drawdown': 'Finish Pour & Drawdown', 'Barista Advice': 'Barista Advice',
+        'Initiate Brew Ritual': 'Initiate Brew Ritual', 'Reset to Default 1:16 / 15g': 'Reset to Default 1:16 / 15g'
+      },
+      tr: {
+        'Brew': 'Demle', 'Calculator': 'Hesaplayıcı', 'Recipes': 'Tarifler', 'Log': 'Kayıt',
+        'Acoustic Balance': 'Dengeli Oran', 'Target Water Weight': 'Hedef Su Ağırlığı',
+        'Net Cup Yield': 'Net Fincan Çıktısı', 'Coffee Dose': 'Kahve Miktarı', 'Brew Ratio': 'Demleme Oranı',
+        'Custom Proportion': 'Özel Oran', 'Extraction Schedule': 'Döküş Takvimi',
+        'Degassing Bloom': 'Ön Demleme (Bloom)', 'Primary Extraction': 'Ana Döküş',
+        'Finish Pour & Drawdown': 'Son Döküş ve Süzülme', 'Barista Advice': 'Barista İpucu',
+        'Initiate Brew Ritual': 'Demlemeyi Başlat', 'Reset to Default 1:16 / 15g': 'Varsayılana Sıfırla (1:16 / 15g)'
+      }
+    };
+    function applyLang(lang) {
+      localStorage.setItem('drip_ratio_lang', lang);
+      document.documentElement.lang = lang;
+      document.querySelectorAll('.lang-btn').forEach(b => {
+        const active = b.getAttribute('data-lang-btn') === lang;
+        b.className = active
+          ? 'lang-btn px-2 py-0.5 rounded-full bg-primary text-on-primary font-label-caps text-[10px] font-semibold tracking-wider transition-colors'
+          : 'lang-btn px-2 py-0.5 rounded-full text-on-surface-variant font-label-caps text-[10px] font-semibold tracking-wider transition-colors';
+      });
+      const map = dict[lang];
+      const other = dict[lang === 'tr' ? 'en' : 'tr'];
+      document.querySelectorAll('h1,h2,h3,h4,span,a,button').forEach(el => {
+        if (el.children.length > 0) return;
+        const txt = el.textContent.trim();
+        for (const key of Object.keys(map)) {
+          if (txt === other[key] || txt === map[key]) {
+            el.textContent = map[key];
+            break;
+          }
+        }
+      });
+    }
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+      btn.addEventListener('click', () => applyLang(btn.getAttribute('data-lang-btn')));
+    });
+    const saved = localStorage.getItem('drip_ratio_lang') || 'tr';
+    applyLang(saved);
+  });
+</script></body></html>

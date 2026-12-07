@@ -1,0 +1,335 @@
+<!DOCTYPE html><html class="h-full" lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"><meta content="mobile_stack" name="shell-type"><title>Drip &amp; Ratio</title><link href="https://fonts.googleapis.com" rel="preconnect"><link crossorigin href="https://fonts.gstatic.com" rel="preconnect"><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{width:100%;margin:0;padding:0;background-color:#fcf9f4;color:#1c1c19;}body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "tertiary-fixed-dim": "#cec5bf", "tertiary": "#000000", "outline": "#7e7570", "on-tertiary-container": "#8a827d", "tertiary-fixed": "#eae1da", "primary-fixed": "#e9e1dd", "background": "#fcf9f4", "inverse-on-surface": "#f3f0eb", "surface-dim": "#dcdad5", "on-secondary-fixed-variant": "#6e3900", "secondary-container": "#fca962", "on-background": "#1c1c19", "on-secondary": "#ffffff", "on-tertiary-fixed-variant": "#4b4641", "surface-container": "#f0ede9", "surface": "#fcf9f4", "on-error-container": "#93000a", "tertiary-container": "#1f1b17", "error": "#ba1a1a", "on-surface": "#1c1c19", "inverse-primary": "#ccc5c2", "primary": "#000000", "primary-fixed-dim": "#ccc5c2", "surface-variant": "#e5e2dd", "on-surface-variant": "#4d4540", "on-tertiary-fixed": "#1f1b17", "surface-tint": "#625d5b", "on-secondary-fixed": "#2f1500", "on-primary-container": "#888380", "surface-container-low": "#f6f3ee", "secondary-fixed": "#ffdcc3", "surface-container-high": "#ebe8e3", "on-primary": "#ffffff", "on-error": "#ffffff", "on-primary-fixed": "#1e1b19", "surface-container-highest": "#e5e2dd", "surface-bright": "#fcf9f4", "surface-container-lowest": "#ffffff", "inverse-surface": "#31302d", "on-secondary-container": "#743d00", "secondary-fixed-dim": "#ffb77d", "primary-container": "#1e1b19", "outline-variant": "#d0c4be", "error-container": "#ffdad6", "on-primary-fixed-variant": "#4a4643", "on-tertiary": "#ffffff", "secondary": "#8e4e0c" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "margin-lg": "3rem", "space-xl": "2.5rem", "margin-md": "2rem", "space-xs": "0.25rem", "gutter-md": "1.5rem", "gutter": "1rem", "space-sm": "0.5rem", "space-md": "1rem", "space-lg": "1.5rem", "margin": "1.25rem" }, "fontFamily": { "body-sm": ["Plus Jakarta Sans"], "display": ["Plus Jakarta Sans"], "headline-sm": ["Plus Jakarta Sans"], "display-mobile": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "label-caps": ["Space Grotesk"], "headline-lg-mobile": ["Plus Jakarta Sans"], "label-timer": ["Space Grotesk"], "body-md": ["Plus Jakarta Sans"], "label-data": ["Space Grotesk"], "headline-lg": ["Plus Jakarta Sans"], "body-lg": ["Plus Jakarta Sans"] }, "fontSize": { "body-sm": ["12px", {"lineHeight": "18px", "fontWeight": "400"}], "display": ["48px", {"lineHeight": "56px", "letterSpacing": "-0.03em", "fontWeight": "600"}], "headline-sm": ["18px", {"lineHeight": "26px", "fontWeight": "600"}], "display-mobile": ["36px", {"lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "600"}], "headline-md": ["22px", {"lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "500"}], "label-caps": ["11px", {"lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600"}], "headline-lg-mobile": ["26px", {"lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600"}], "label-timer": ["40px", {"lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "500"}], "body-md": ["14px", {"lineHeight": "22px", "fontWeight": "400"}], "label-data": ["14px", {"lineHeight": "18px", "letterSpacing": "0.02em", "fontWeight": "500"}], "headline-lg": ["32px", {"lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600"}], "body-lg": ["16px", {"lineHeight": "26px", "fontWeight": "400"}] } } } }</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface font-body-md text-body-md text-on-surface antialiased flex flex-col min-h-screen"><header class="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="h-16 px-gutter flex items-center justify-between"><div class="flex items-center gap-space-sm"><button aria-label="Go Back" class="w-11 h-11 -ml-space-xs flex items-center justify-center text-on-surface hover:text-on-surface-variant transition-colors" onclick="history.back()"><span class="material-symbols-outlined text-[22px]">arrow_back_ios_new</span></button><img alt="Drip &amp; Ratio Logo" class="h-8 w-8 rounded-lg object-cover border border-outline-variant/40" src="https://lh3.googleusercontent.com/aida/ALJJyrDtWeAJphw6TEuxRjnaMbxQK5hi0m0NdQJKUxKTFPXu1ODKCqqKB_ywfOeKM4hhpWlapqFGul0O8LwrsPksbzSVzkEP74EeD3bbCgLJcTD4uK_8vaVqDe1jvcFv9cVGvlnvgWF4kmIc_cDbKUHdq48fVCmwh-mDaxvKJof3IvEykQgoDuZ8XEjOueFSb7w8QscEF7DeMTpMYi9jqEGkcFsMpzRDuaMJOaG3tB74_ohJeOVNrf0iLp_dHB0" data-stitch-original-src="af310968c2c8e403===../../images/drip_ratio_logo.jpg"><h1 class="font-headline-sm text-headline-sm text-on-surface font-semibold ml-space-xs">Active Brew Session</h1></div><div class="flex items-center gap-2"><div aria-label="Language selector" class="flex items-center bg-surface-container rounded-full p-0.5 border border-outline-variant/40" role="group"><button class="lang-btn px-2 py-0.5 rounded-full bg-primary text-on-primary font-label-caps text-[10px] font-semibold tracking-wider transition-colors" data-lang-btn="en" type="button">EN</button><button class="lang-btn px-2 py-0.5 rounded-full text-on-surface-variant font-label-caps text-[10px] font-semibold tracking-wider transition-colors" data-lang-btn="tr" type="button">TR</button></div><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida/ALJJyrBgVJ0K0YLC8fkX1RdI4auTNskRBPCCsKMGaUDykN6aZtveag71Ba40lcMi_MADGu_Z9sBOQF0gOibQeUTOIG637tTa9lkM7uvqjaNyAFplYRZOGEgKf8X4-9KdiZghtSHpQO8TqA5nmjcXkjlkW_MZk74Z4MqXoFPkPUMCqptVqDQV4ObO--NuosDkVfSYzIpXDzadQXqgRSadgI0ia-PsFWLvaIeh2Yzg3fAOKwfWFXrlWJY" data-stitch-original-src="cc50f81073482c81===../../assets/a29bb8adeeee771df2bdf2b12240ef46149145a474b8e0ca03b5bb2e645a489b.jpg"></div></div></header><main class="flex flex-col relative w-full pt-16 bg-surface min-h-screen"><div class="flex flex-col w-full pb-10">
+<!-- Top Session Meta Header (Subtle under App Shell) -->
+<section class="px-gutter pt-space-sm pb-space-md">
+<div class="flex items-center justify-between bg-surface-container-low px-space-md py-space-sm rounded-xl">
+<div class="flex items-center gap-space-sm min-w-0">
+<span class="w-2.5 h-2.5 rounded-full bg-secondary animate-pulse shrink-0"></span>
+<div class="flex flex-col truncate">
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-wider">Active Ritual</span>
+<span class="font-headline-sm text-headline-sm text-on-surface truncate">Hario V60 • Single Cup</span>
+</div>
+</div>
+<div class="bg-surface-container-highest px-space-sm py-1 rounded-full shrink-0">
+<span class="font-label-data text-label-data text-on-surface font-semibold">15g : 250g</span>
+</div>
+</div>
+</section>
+<!-- Stopwatch & Progress Focal Area -->
+<section class="px-gutter py-space-sm flex flex-col items-center">
+<div class="relative w-64 h-64 flex items-center justify-center">
+<!-- Circular Progress Ring (Minimal Zen SVG) -->
+<svg class="w-full h-full transform -rotate-90" viewBox="0 0 240 240">
+<!-- Track Background -->
+<circle class="text-surface-container-highest" cx="120" cy="120" fill="none" r="102" stroke="currentColor" stroke-linecap="round" stroke-width="6"></circle>
+<!-- Active Progress Arc -->
+<circle class="text-secondary transition-all duration-300" cx="120" cy="120" fill="none" id="timer-progress-arc" r="102" stroke="currentColor" stroke-dasharray="640.88" stroke-dashoffset="368.5" stroke-linecap="round" stroke-width="6"></circle>
+</svg>
+<!-- Center Numerical Readout & Micro Guidance -->
+<div class="absolute inset-0 flex flex-col items-center justify-center text-center select-none">
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest mb-space-xs">Total Elapsed</span>
+<div class="flex items-baseline justify-center">
+<span class="font-label-timer text-label-timer text-on-surface font-medium tracking-tight" id="timer-display">01:15</span>
+</div>
+<div class="flex items-center gap-1 mt-space-xs bg-surface-container px-space-sm py-0.5 rounded-full">
+<span class="material-symbols-outlined text-[14px] text-secondary">water_drop</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase">Target 03:00</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Dynamic Phase Focus Hero Card -->
+<section class="px-gutter my-space-md">
+<div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm">
+<div class="flex items-center justify-between mb-space-sm">
+<div class="flex items-center gap-space-xs">
+<span class="font-label-caps text-label-caps text-secondary uppercase font-semibold">Phase 2 of 3</span>
+<span class="text-on-surface-variant font-body-sm">•</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Continuous Bloom Feed</span>
+</div>
+<div class="flex items-center gap-1 bg-secondary-fixed px-2 py-0.5 rounded-full">
+<span class="font-label-caps text-label-caps text-on-secondary-fixed font-semibold">Live</span>
+</div>
+</div>
+<!-- Main Scale Target Readout -->
+<div class="flex items-baseline justify-between py-space-xs">
+<div>
+<span class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface font-semibold block">Pour to 150g</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Scale Reading: <span class="font-label-data text-label-data text-on-surface font-semibold" id="weight-current">120g</span></p>
+</div>
+<div class="text-right">
+<span class="font-label-data text-label-data text-secondary font-semibold bg-secondary-fixed/50 px-space-sm py-1 rounded-lg block" id="weight-remaining">+30g left</span>
+</div>
+</div>
+<!-- Live Gram Visual Gauge Bar -->
+<div class="w-full bg-surface-container-high h-2 rounded-full overflow-hidden my-space-md">
+<div class="bg-secondary h-full rounded-full transition-all duration-300" id="weight-progress-bar" style="width: 71.4%;"></div>
+</div>
+<!-- Sensorial Field Note Instruction -->
+<div class="bg-surface-container-low rounded-lg p-space-md flex items-start gap-space-sm">
+<span class="material-symbols-outlined text-secondary shrink-0 mt-0.5 text-[20px]">psychology_alt</span>
+<div class="flex flex-col">
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-wider mb-0.5">Barista Tactile Cue</span>
+<p class="font-body-sm text-body-sm text-on-surface leading-relaxed">
+            Pour in gentle concentric spirals from center outwards, avoiding contact with the paper wall to prevent channeling.
+          </p>
+</div>
+</div>
+</div>
+</section>
+<!-- Ritual Step Progression Timeline -->
+<section class="px-gutter mb-space-xl">
+<div class="flex items-center justify-between mb-space-md px-1">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Brew Plan</h2>
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase">4 Milestones</span>
+</div>
+<div class="flex flex-col gap-space-sm">
+<!-- Step 1: Completed -->
+<div class="bg-surface-container-low rounded-xl p-space-md flex items-center justify-between opacity-85">
+<div class="flex items-center gap-space-md">
+<div class="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-on-primary shrink-0">
+<span class="material-symbols-outlined text-[18px]">check</span>
+</div>
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm text-on-surface text-[15px] line-through decoration-on-surface-variant/40">Step 1: Wet &amp; Bloom</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">45g water • 45s degas</span>
+</div>
+</div>
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase">Done</span>
+</div>
+<!-- Step 2: Active -->
+<div class="bg-surface-container-lowest rounded-xl p-space-md flex items-center justify-between shadow-sm">
+<div class="flex items-center gap-space-md">
+<div class="w-9 h-9 rounded-full bg-secondary flex items-center justify-center text-on-secondary shrink-0 shadow-sm">
+<span class="material-symbols-outlined text-[18px]">water_voc</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-1.5">
+<span class="font-headline-sm text-headline-sm text-on-surface text-[15px]">Step 2: Main Pour</span>
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+</div>
+<span class="font-body-sm text-body-sm text-secondary font-medium">To 150g • Current stage</span>
+</div>
+</div>
+<span class="font-label-data text-label-data text-secondary font-semibold">Active</span>
+</div>
+<!-- Step 3: Upcoming -->
+<div class="bg-surface-container-low rounded-xl p-space-md flex items-center justify-between">
+<div class="flex items-center gap-space-md">
+<div class="w-9 h-9 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface-variant shrink-0">
+<span class="font-label-data text-label-data">3</span>
+</div>
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm text-on-surface text-[15px]">Step 3: Final Pour</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Top up to 250g total</span>
+</div>
+</div>
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase">01:45</span>
+</div>
+<!-- Step 4: Upcoming -->
+<div class="bg-surface-container-low rounded-xl p-space-md flex items-center justify-between">
+<div class="flex items-center gap-space-md">
+<div class="w-9 h-9 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface-variant shrink-0">
+<span class="font-label-data text-label-data">4</span>
+</div>
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm text-on-surface text-[15px]">Step 4: Drawdown &amp; Swirl</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Gentle spin • Flat bed</span>
+</div>
+</div>
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase">02:30</span>
+</div>
+</div>
+</section>
+<!-- Tactile Extraction Visual Context (2-card bento) -->
+<section class="px-gutter mb-28">
+<div class="grid grid-cols-2 gap-space-sm">
+<div class="bg-surface-container-low p-space-md rounded-xl flex flex-col justify-between">
+<div class="flex items-center gap-1.5 text-on-surface-variant mb-space-sm">
+<span class="material-symbols-outlined text-[18px]">thermostat</span>
+<span class="font-label-caps text-label-caps uppercase">Water Temp</span>
+</div>
+<div class="flex items-baseline gap-1">
+<span class="font-headline-md text-headline-md text-on-surface font-semibold">93°</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant">Celsius</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant mt-1">Light Nordic Roast</span>
+</div>
+<div class="bg-surface-container-low p-space-md rounded-xl flex flex-col justify-between">
+<div class="flex items-center gap-1.5 text-on-surface-variant mb-space-sm">
+<span class="material-symbols-outlined text-[18px]">grain</span>
+<span class="font-label-caps text-label-caps uppercase">Grind Spec</span>
+</div>
+<div class="flex items-baseline gap-1">
+<span class="font-headline-md text-headline-md text-on-surface font-semibold">Medium</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant">Burr</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant mt-1">650 μm • Comandante 24c</span>
+</div>
+</div>
+</section>
+<!-- Floating Fixed Brew Controls Bar -->
+<div class="fixed bottom-6 left-0 w-full px-gutter z-40 pointer-events-none">
+<div class="max-w-md mx-auto bg-surface-container-lowest/95 backdrop-blur-md rounded-xl p-2.5 shadow-xl flex items-center justify-between pointer-events-auto">
+<!-- Reset/Restart Session -->
+<button aria-label="Reset Timer" class="w-12 h-12 rounded-lg bg-surface-container-low text-on-surface flex items-center justify-center active:scale-95 transition-transform hover:bg-surface-container" id="reset-btn" type="button">
+<span class="material-symbols-outlined text-[20px]">restart_alt</span>
+</button>
+<!-- Center Pause / Play Main Dynamic Action -->
+<button class="flex-1 mx-space-sm h-12 bg-primary text-on-primary rounded-lg flex items-center justify-center gap-space-sm active:scale-95 transition-transform font-headline-sm text-headline-sm text-[15px] font-medium shadow-sm" id="toggle-btn" type="button">
+<span class="material-symbols-outlined text-[22px]" id="play-pause-icon">pause</span>
+<span id="play-pause-label">Pause Flow</span>
+</button>
+<!-- Advance Milestone Next Pour -->
+<button aria-label="Next Step" class="h-12 px-space-md rounded-lg bg-secondary text-on-secondary flex items-center justify-center gap-1 active:scale-95 transition-transform font-label-data text-label-data font-semibold" id="next-step-btn" type="button">
+<span>Next</span>
+<span class="material-symbols-outlined text-[18px]">skip_next</span>
+</button>
+</div>
+</div>
+</div>
+<script>
+  (function() {
+    let totalSeconds = 75; // 01:15 initial mock state
+    let isRunning = true;
+    const targetSeconds = 180; // 03:00 brew total
+    const fullCircumference = 640.88;
+
+    const timerDisplay = document.getElementById('timer-display');
+    const progressArc = document.getElementById('timer-progress-arc');
+    const toggleBtn = document.getElementById('toggle-btn');
+    const playPauseIcon = document.getElementById('play-pause-icon');
+    const playPauseLabel = document.getElementById('play-pause-label');
+    const resetBtn = document.getElementById('reset-btn');
+    const nextStepBtn = document.getElementById('next-step-btn');
+    const weightCurrent = document.getElementById('weight-current');
+    const weightRemaining = document.getElementById('weight-remaining');
+    const weightBar = document.getElementById('weight-progress-bar');
+
+    let currentWeight = 120;
+    const stepTargetWeight = 150;
+    const stepStartWeight = 45;
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+    }
+
+    function updateVisuals() {
+      if (timerDisplay) {
+        timerDisplay.textContent = formatTime(totalSeconds);
+      }
+      if (progressArc) {
+        const ratio = Math.min(totalSeconds / targetSeconds, 1);
+        const offset = fullCircumference * (1 - ratio);
+        progressArc.style.strokeDashoffset = offset;
+      }
+    }
+
+    const interval = setInterval(() => {
+      if (!isRunning) return;
+      totalSeconds++;
+      if (currentWeight < stepTargetWeight) {
+        currentWeight += 0.5;
+        if (weightCurrent) weightCurrent.textContent = Math.round(currentWeight) + 'g';
+        const left = Math.max(0, stepTargetWeight - Math.round(currentWeight));
+        if (weightRemaining) weightRemaining.textContent = '+' + left + 'g left';
+        if (weightBar) {
+          const pct = ((currentWeight - stepStartWeight) / (stepTargetWeight - stepStartWeight)) * 100;
+          weightBar.style.width = Math.min(100, Math.max(0, pct)) + '%';
+        }
+      }
+      updateVisuals();
+    }, 1000);
+
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        isRunning = !isRunning;
+        if (isRunning) {
+          playPauseIcon.textContent = 'pause';
+          playPauseLabel.textContent = 'Pause Flow';
+          toggleBtn.classList.remove('bg-secondary');
+          toggleBtn.classList.add('bg-primary');
+        } else {
+          playPauseIcon.textContent = 'play_arrow';
+          playPauseLabel.textContent = 'Resume Pour';
+          toggleBtn.classList.remove('bg-primary');
+          toggleBtn.classList.add('bg-secondary');
+        }
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        totalSeconds = 0;
+        currentWeight = 45;
+        updateVisuals();
+        if (weightCurrent) weightCurrent.textContent = '45g';
+        if (weightRemaining) weightRemaining.textContent = '+105g left';
+        if (weightBar) weightBar.style.width = '0%';
+      });
+    }
+
+    if (nextStepBtn) {
+      nextStepBtn.addEventListener('click', () => {
+        // Trigger visual feedback
+        currentWeight = stepTargetWeight;
+        if (weightCurrent) weightCurrent.textContent = '150g';
+        if (weightRemaining) weightRemaining.textContent = 'Complete ✓';
+        if (weightBar) weightBar.style.width = '100%';
+      });
+    }
+  })();
+</script></main><script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const dict = {
+      en: {
+        'Active Brew Session': 'Active Brew Session', 'Active Ritual': 'Active Ritual',
+        'Total Elapsed': 'Total Elapsed', 'Live': 'Live', 'Pour to 150g': 'Pour to 150g',
+        'Barista Tactile Cue': 'Barista Tactile Cue', 'Brew Plan': 'Brew Plan',
+        'Done': 'Done', 'Active': 'Active', 'Water Temp': 'Water Temp',
+        'Grind Spec': 'Grind Spec', 'Pause Flow': 'Pause Flow', 'Resume Pour': 'Resume Pour', 'Next': 'Next'
+      },
+      tr: {
+        'Active Brew Session': 'Aktif Demleme', 'Active Ritual': 'Aktif Demleme',
+        'Total Elapsed': 'Geçen Süre', 'Live': 'Canlı', 'Pour to 150g': "150g'a Kadar Dök",
+        'Barista Tactile Cue': 'Barista Notu', 'Brew Plan': 'Demleme Planı',
+        'Done': 'Tamam', 'Active': 'Aktif', 'Water Temp': 'Su Sıcaklığı',
+        'Grind Spec': 'Öğütüm', 'Pause Flow': 'Duraklat', 'Resume Pour': 'Devam Et', 'Next': 'Sonraki'
+      }
+    };
+    function applyLang(lang) {
+      localStorage.setItem('drip_ratio_lang', lang);
+      document.documentElement.lang = lang;
+      document.querySelectorAll('.lang-btn').forEach(b => {
+        const active = b.getAttribute('data-lang-btn') === lang;
+        b.className = active
+          ? 'lang-btn px-2 py-0.5 rounded-full bg-primary text-on-primary font-label-caps text-[10px] font-semibold tracking-wider transition-colors'
+          : 'lang-btn px-2 py-0.5 rounded-full text-on-surface-variant font-label-caps text-[10px] font-semibold tracking-wider transition-colors';
+      });
+      const map = dict[lang];
+      const other = dict[lang === 'tr' ? 'en' : 'tr'];
+      document.querySelectorAll('h1,h2,h3,h4,span,button').forEach(el => {
+        if (el.children.length > 0) return;
+        const txt = el.textContent.trim();
+        for (const key of Object.keys(map)) {
+          if (txt === other[key] || txt === map[key]) {
+            el.textContent = map[key];
+            break;
+          }
+        }
+      });
+    }
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+      btn.addEventListener('click', () => applyLang(btn.getAttribute('data-lang-btn')));
+    });
+    const saved = localStorage.getItem('drip_ratio_lang') || 'tr';
+    applyLang(saved);
+  });
+</script></body></html>

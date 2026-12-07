@@ -1,0 +1,851 @@
+import type { Language } from '../types/brew.ts';
+
+export interface Translations {
+  // Navigation & Header
+  navBrew: string;
+  navCalculator: string;
+  navRecipes: string;
+  navLog: string;
+  navAdmin: string;
+  headerBrew: string;
+  headerCalculator: string;
+  headerRecipes: string;
+  headerLog: string;
+  headerAdmin: string;
+  headerSession: string;
+  // Brew Home
+  firstExtraction: string;
+  morningPour: string;
+  kettleReady: string;
+  todaysSingleOrigin: string;
+  restedDays: (days: number) => string;
+  switchRoast: string;
+  selectDripper: string;
+  methodsCount: (n: number) => string;
+  custom: string;
+  active: string;
+  goldenRatio: string;
+  customDripperTitle: string;
+  customDripperSub: string;
+  brewTargetSpecs: string;
+  waterTemp: string;
+  grind: string;
+  yield: string;
+  beansSuffix: string;
+  ratioPrefix: string;
+  cupSingular: string;
+  cupPlural: string;
+  startBrewRoutine: string;
+  taringScale: string;
+  dripFlowAdvisory: string;
+  latestStarExtraction: string;
+  history: string;
+  replay: string;
+  loaded: string;
+  cupScoreSuffix: string;
+  totalTimeSuffix: string;
+  tempSuffix: string;
+  // Custom Dripper Modal
+  customBrewerKicker: string;
+  addCustomDripper: string;
+  dripperPhoto: string;
+  dripperPhotoHint: string;
+  photoLabel: string;
+  dripperName: string;
+  dripperNamePlaceholder: string;
+  dripperType: string;
+  baseYieldMl: string;
+  grindSize: string;
+  brewNotes: string;
+  brewNotesPlaceholder: string;
+  cancel: string;
+  saveDripper: string;
+  // Calculator
+  acousticBalance: string;
+  pourOverMode: string;
+  targetWaterWeight: string;
+  netCupYield: string;
+  brewAbsorbance: string;
+  coffeeDose: string;
+  coffeeDoseHint: string;
+  brewRatio: string;
+  customProportion: string;
+  extractionSchedule: string;
+  classic3Phase: string;
+  degassingBloom: string;
+  degassingBloomHint: string;
+  primaryExtraction: string;
+  primaryExtractionHint: string;
+  finishPourDrawdown: string;
+  finishPourDrawdownHint: string;
+  accumulated: string;
+  finalWater: string;
+  baristaAdvice: string;
+  baristaAdviceText: string;
+  initiateBrewRitual: string;
+  resetDefault: string;
+  ratioProfiles: Record<string, string>;
+  customRatioSpectrum: string;
+  // Recipes & Barista Guides
+  anthologyKicker: string;
+  masterPourProfiles: string;
+  newRecipe: string;
+  allMethods: string;
+  curatorsNote: string;
+  curatorsQuote: string;
+  prevNoteAria: string;
+  nextNoteAria: string;
+  noRecipesYet: string;
+  noRecipesHint: string;
+  viewAllRecipes: string;
+  quickTasteTip: string;
+  quickTasteTipText: string;
+  dialInGuideSubtitle: string;
+  dialInActionLabel: string;
+  showAllGuides: string;
+  showFocusedGuide: string;
+  ratioLabel: string;
+  totalTimeLabel: string;
+  brewThis: string;
+  recipeStudio: string;
+  createCustomRecipe: string;
+  editRecipe: string;
+  brewerLabel: string;
+  recipeName: string;
+  recipeNamePlaceholder: string;
+  tagLabel: string;
+  methodNotes: string;
+  methodNotesPlaceholder: string;
+  doseWaterLabel: string;
+  timeLabel: string;
+  tempLabel: string;
+  pointsLabel: string;
+  saveRecipe: string;
+  // Sticker Modal
+  notebookPrint: string;
+  recipeStickerStudio: string;
+  tplRoaster: string;
+  tplPolaroid: string;
+  tplStamp: string;
+  stickerStampSuffix: string;
+  stickerOriginPlaceholder: string;
+  stickerNotesPlaceholder: string;
+  prepareSticker: string;
+  stickerReady: (fmt: string) => string;
+  stickerRecordSub: string;
+  stickerBadge11: string;
+  // Active Session
+  activeRitual: string;
+  totalElapsed: string;
+  targetPrefix: string;
+  phaseOf: (cur: number, total: number) => string;
+  liveBadge: string;
+  completeBadge: string;
+  pourTo: (g: number) => string;
+  steepAt: (g: number) => string;
+  scaleReading: string;
+  leftSuffix: (g: number) => string;
+  completeCheck: string;
+  baristaTactileCue: string;
+  brewPlan: string;
+  milestonesCount: (n: number) => string;
+  doneLabel: string;
+  currentStageLabel: string;
+  grindSpec: string;
+  pauseFlow: string;
+  resumePour: string;
+  nextLabel: string;
+  finishLogBtn: string;
+  // Brew Log
+  journalKicker: string;
+  brewJournal: string;
+  totalBrews: string;
+  avgScore: string;
+  favoriteBrewer: string;
+  logNewBrew: string;
+  coffeeBeanLabel: string;
+  doseGramsLabel: string;
+  waterGramsLabel: string;
+  scoreLabel: string;
+  tempCelsiusLabel: string;
+  logNotesPlaceholder: string;
+  deleteEntry: string;
+  viewSticker: string;
+  saveToLogTitle: string;
+  tastingNotesLabel: string;
+  cupScoreLabel: string;
+  saveLogEntry: string;
+  noLogsYet: string;
+  noLogsHint: string;
+  // Profile / Settings Modal
+  baristaProfile: string;
+  preferencesTitle: string;
+  temperatureUnit: string;
+  openAdminPanelBtn: string;
+  resetDemoDataBtn: string;
+  closeLabel: string;
+  // Coffee Manager
+  addCoffeeBtn: string;
+  editCoffeeBtn: string;
+  deleteCoffeeBtn: string;
+  coffeeStudioKicker: string;
+  addCoffeeTitle: string;
+  editCoffeeTitle: string;
+  coffeeNameLabel: string;
+  processLabel: string;
+  varietalLabel: string;
+  roastLevelLabel: string;
+  restedDaysLabel: string;
+  tastingAttributesLabel: string;
+  addAttributePlaceholder: string;
+  addAttributeBtn: string;
+  saveCoffeeBtn: string;
+  // 3D Scene & Ready State
+  sceneIdleTitle: string;
+  sceneDosingTitle: string;
+  scenePouringTitle: string;
+  sceneWaitingTitle: string;
+  sceneDrainingTitle: string;
+  scenePlungingTitle: string;
+  sceneReadyTitle: string;
+  sceneReadySubtitle: string;
+  sceneCinemaBtn: string;
+  sceneExitCinemaBtn: string;
+  sceneHideControls: string;
+  sceneShowControls: string;
+  sceneModeAuto: string;
+  sceneModeDose: string;
+  sceneModePour: string;
+  sceneModeWait: string;
+  sceneModeReady: string;
+  startTimerBtn: string;
+  addCoffeeStepHeading: (g: number) => string;
+  releaseValveHeading: string;
+  plungePressHeading: string;
+  finishBrewBtn: string;
+  saveBrewToLogBtn: string;
+  // Hands-Free Audio Cues
+  audioCuesLabel: string;
+  audioCuesMutedLabel: string;
+  voiceCuesLabel: string;
+  audioCuesAria: string;
+  voiceCuesAria: string;
+  voiceReadyTest: string;
+  // Admin Tips Panel
+  adminKicker: string;
+  adminTitle: string;
+  adminSubtitle: string;
+  adminAddTip: string;
+  adminResetTips: string;
+  adminAllPlacements: string;
+  adminPlacementLabels: Record<string, string>;
+  adminTitleEn: string;
+  adminTitleTr: string;
+  adminBodyEn: string;
+  adminBodyTr: string;
+  adminPlacementLabel: string;
+  adminVisibleLabel: string;
+  adminHiddenLabel: string;
+  adminSaveTip: string;
+  adminEditTip: string;
+  adminCreateTip: string;
+  adminSavedToast: string;
+  // Pour Sequencing & Brewer Switcher
+  pourSequenceLabel: string;
+  customizeStepsBtn: string;
+  hideStepEditorBtn: string;
+  addStepBtn: string;
+  resetPresetBtn: string;
+  normalizeWaterBtn: string;
+  waterTotalPctLabel: string;
+  ingredientOrderLabel: string;
+  waterFirstOption: string;
+  coffeeFirstOption: string;
+  stepActionLabel: string;
+  stepWaterPctLabel: string;
+  stepDurationSecLabel: string;
+  customSequenceBadge: string;
+  brewerSwitcherLabel: string;
+  stageLabels: Record<string, string>;
+  sceneSwirlTitle: string;
+  sceneStirTitle: string;
+  sceneBreakCrustTitle: string;
+  swirlStepHeading: string;
+  stirStepHeading: string;
+  breakCrustStepHeading: string;
+}
+
+export const TRANSLATIONS: Record<Language, Translations> = {
+  en: {
+    navBrew: 'Brew',
+    navCalculator: 'Calculator',
+    navRecipes: 'Recipes',
+    navLog: 'Log',
+    navAdmin: 'Admin',
+    headerBrew: 'Brew',
+    headerCalculator: 'Calculator',
+    headerRecipes: 'Recipes',
+    headerLog: 'Log',
+    headerAdmin: 'Content Admin',
+    headerSession: 'Active Brew Session',
+    firstExtraction: 'First Extraction',
+    morningPour: 'Morning Pour',
+    kettleReady: 'Brew Guide',
+    todaysSingleOrigin: "Today's Single Origin",
+    restedDays: (days) => `Rested ${days} ${days === 1 ? 'day' : 'days'}`,
+    switchRoast: 'Switch Roast',
+    selectDripper: 'Select Dripper',
+    methodsCount: (n) => `${n} ${n === 1 ? 'METHOD' : 'METHODS'}`,
+    custom: 'Custom',
+    active: 'Active',
+    goldenRatio: 'Golden Ratio',
+    customDripperTitle: 'Custom Dripper',
+    customDripperSub: 'Add your own brewer, photo, type & ratio',
+    brewTargetSpecs: 'Brew Target Specs',
+    waterTemp: 'Water Temp',
+    grind: 'Grind',
+    yield: 'Yield',
+    beansSuffix: 'g beans',
+    ratioPrefix: 'Ratio',
+    cupSingular: '1 Cup',
+    cupPlural: 'Cups',
+    startBrewRoutine: 'Start Brew Routine',
+    taringScale: 'Taring Scale...',
+    dripFlowAdvisory: 'Pour Technique',
+    latestStarExtraction: 'Latest Star Extraction',
+    history: 'History',
+    replay: 'Replay',
+    loaded: 'Loaded',
+    cupScoreSuffix: '/ 10 Cup Score',
+    totalTimeSuffix: 'total time',
+    tempSuffix: 'Temp',
+    customBrewerKicker: 'Custom Brewer',
+    addCustomDripper: 'Add Custom Dripper',
+    dripperPhoto: 'Dripper Photo',
+    dripperPhotoHint: 'Upload your brewer or pick a quick preset:',
+    photoLabel: 'Photo',
+    dripperName: 'Dripper Name',
+    dripperNamePlaceholder: 'e.g. Origami Dripper, Hario Switch',
+    dripperType: 'Dripper Type',
+    baseYieldMl: 'Base Yield (ml)',
+    grindSize: 'Grind Size',
+    brewNotes: 'Brew Notes',
+    brewNotesPlaceholder: 'e.g. Fast drawdown, crisp acidity',
+    cancel: 'Cancel',
+    saveDripper: 'Save Dripper',
+    acousticBalance: 'Precision Ratio',
+    pourOverMode: 'V60 / Pour-Over Mode',
+    targetWaterWeight: 'Target Water Weight',
+    netCupYield: 'Net Cup Yield',
+    brewAbsorbance: 'Water Retention: 2.1× Dose',
+    coffeeDose: 'Coffee Dose',
+    coffeeDoseHint: 'Freshly ground specialty coffee',
+    brewRatio: 'Brew Ratio',
+    customProportion: 'Custom Proportion',
+    extractionSchedule: 'Extraction Schedule',
+    classic3Phase: 'Classic 3-phase pour sequencing',
+    degassingBloom: 'Degassing Bloom',
+    degassingBloomHint: 'Swirl gently, saturate all grounds',
+    primaryExtraction: 'Primary Extraction',
+    primaryExtractionHint: 'Concentric spirals from inside out',
+    finishPourDrawdown: 'Finish Pour & Drawdown',
+    finishPourDrawdownHint: 'Gentle center pour, flat coffee bed',
+    accumulated: 'Accumulated:',
+    finalWater: 'Final Water:',
+    baristaAdvice: 'Barista Note',
+    baristaAdviceText:
+      'Dense light roasts open up cleanly at 93–96°C, while medium-dark or anaerobic coffees taste sweeter and smoother at 88–91°C.',
+    initiateBrewRitual: 'Initiate Brew Ritual',
+    resetDefault: 'Reset to Brewer Default',
+    ratioProfiles: {
+      '13.3': 'Clever & French Press Standard',
+      '15.0': 'V60 Standard (20g / 300ml)',
+      '16.0': 'Balanced Pour-Over',
+      '16.6': 'SCAA Specialty / Chemex Precision',
+      '17.0': 'Light, Delicate & Tea-like',
+    },
+    customRatioSpectrum: 'Custom Ratio Spectrum',
+    anthologyKicker: 'Brew Anthology',
+    masterPourProfiles: 'Master Pour Profiles',
+    newRecipe: 'New Recipe',
+    allMethods: 'All Methods',
+    curatorsNote: 'Daily Barista Note',
+    curatorsQuote:
+      'Pre-heat your brewer thoroughly before dosing to prevent sudden slurry temperature drops.',
+    prevNoteAria: 'Previous barista note',
+    nextNoteAria: 'Next barista note',
+    noRecipesYet: 'No Recipes Yet',
+    noRecipesHint:
+      'Create a custom recipe for this brewer or reset the filter to view all profiles.',
+    viewAllRecipes: 'View All Recipes',
+    quickTasteTip: 'Dial-In Taste Guide',
+    quickTasteTipText:
+      'Too bitter or harsh? Try a slightly coarser grind next time. Too sour or thin? Grind a bit finer or use hotter water.',
+    dialInGuideSubtitle: 'Select what you taste in the cup for exact next-brew adjustments',
+    dialInActionLabel: 'Next Brew Adjustment',
+    showAllGuides: 'View All',
+    showFocusedGuide: 'Compact View',
+    ratioLabel: 'Ratio',
+    totalTimeLabel: 'Total Time',
+    brewThis: 'Brew This',
+    recipeStudio: 'Recipe Studio',
+    createCustomRecipe: 'Create Custom Recipe',
+    editRecipe: 'Edit Recipe',
+    brewerLabel: 'Brewer',
+    recipeName: 'Recipe Name',
+    recipeNamePlaceholder: 'e.g. Morning Sweet Steep',
+    tagLabel: 'Tag',
+    methodNotes: 'Method Notes',
+    methodNotesPlaceholder: 'Pour structure, steep time, and tasting goal',
+    doseWaterLabel: 'Dose / Water',
+    timeLabel: 'Time',
+    tempLabel: 'Temp',
+    pointsLabel: 'Points (1–10)',
+    saveRecipe: 'Save Recipe',
+    notebookPrint: 'Notebook Print · 1:1',
+    recipeStickerStudio: 'Recipe Sticker Studio',
+    tplRoaster: "Roaster's Label",
+    tplPolaroid: 'Polaroid Journal',
+    tplStamp: 'Espresso Stamp',
+    stickerStampSuffix: '1:1 Stamp',
+    stickerOriginPlaceholder: 'Origin & Roast',
+    stickerNotesPlaceholder: 'Tasting Notes',
+    prepareSticker: 'Download 1:1 Sticker',
+    stickerReady: (fmt) => `1:1 ${fmt} Sticker Saved`,
+    stickerRecordSub: 'Drip & Ratio · Brew Record',
+    stickerBadge11: '1:1 Sticker',
+    activeRitual: 'Active Ritual',
+    totalElapsed: 'Total Elapsed',
+    targetPrefix: 'Target',
+    phaseOf: (cur, total) => `Phase ${cur} of ${total}`,
+    liveBadge: 'Live',
+    completeBadge: 'Complete',
+    pourTo: (g) => `Pour to ${g}g`,
+    steepAt: (g) => `Steep at ${g}g`,
+    scaleReading: 'Scale Reading:',
+    leftSuffix: (g) => `+${g}g left`,
+    completeCheck: 'Complete ✓',
+    baristaTactileCue: 'Barista Tactile Cue',
+    brewPlan: 'Brew Plan',
+    milestonesCount: (n) => `${n} Milestones`,
+    doneLabel: 'Done',
+    currentStageLabel: 'Current stage',
+    grindSpec: 'Grind Spec',
+    pauseFlow: 'Pause Flow',
+    resumePour: 'Resume Pour',
+    nextLabel: 'Next',
+    finishLogBtn: 'Finish & Log',
+    journalKicker: 'Tasting Ledger',
+    brewJournal: 'Brew Log',
+    totalBrews: 'Total Brews',
+    avgScore: 'Avg Score',
+    favoriteBrewer: 'Top Dripper',
+    logNewBrew: 'Log Brew',
+    coffeeBeanLabel: 'Single Origin / Bean',
+    doseGramsLabel: 'Dose (g)',
+    waterGramsLabel: 'Water (g)',
+    scoreLabel: 'Score',
+    tempCelsiusLabel: 'Temp (°C)',
+    logNotesPlaceholder: 'Bergamot, sweet finish, clean drawdown...',
+    deleteEntry: 'Delete',
+    viewSticker: '1:1 Sticker',
+    saveToLogTitle: 'Save Extraction to Log',
+    tastingNotesLabel: 'Tasting Notes',
+    cupScoreLabel: 'Cup Score (1–10)',
+    saveLogEntry: 'Save Entry',
+    noLogsYet: 'No Brews Logged Yet',
+    noLogsHint: 'Complete an active brew session or add a manual tasting note to track your extractions.',
+    baristaProfile: 'Barista Profile',
+    preferencesTitle: 'Brew Bar Preferences',
+    temperatureUnit: 'Temperature Display',
+    openAdminPanelBtn: 'Admin Content Panel',
+    resetDemoDataBtn: 'Reset Sample Data',
+    closeLabel: 'Close',
+    addCoffeeBtn: 'Add Coffee',
+    editCoffeeBtn: 'Edit',
+    deleteCoffeeBtn: 'Delete',
+    coffeeStudioKicker: 'Coffee Shelf',
+    addCoffeeTitle: 'Add New Coffee',
+    editCoffeeTitle: 'Edit Coffee Profile',
+    coffeeNameLabel: 'Coffee Name',
+    processLabel: 'Process',
+    varietalLabel: 'Varietal',
+    roastLevelLabel: 'Roast Level',
+    restedDaysLabel: 'Days Rested',
+    tastingAttributesLabel: 'Flavor Notes & Attributes',
+    addAttributePlaceholder: 'Add note (e.g. Caramel, Citrus)',
+    addAttributeBtn: 'Add',
+    saveCoffeeBtn: 'Save Coffee',
+    sceneIdleTitle: 'Ready to Brew',
+    sceneDosingTitle: 'Adding Coffee',
+    scenePouringTitle: 'Pouring Water',
+    sceneWaitingTitle: 'Steeping & Waiting',
+    sceneDrainingTitle: 'Valve Open · Drawing Down',
+    scenePlungingTitle: 'Plunging Filter',
+    sceneReadyTitle: 'Coffee is Ready!',
+    sceneReadySubtitle: 'Your coffee is freshly brewed and aromatic. Enjoy or log this brew.',
+    sceneCinemaBtn: '3D Full View',
+    sceneExitCinemaBtn: 'Exit 3D View',
+    sceneHideControls: 'Hide Controls',
+    sceneShowControls: 'Show Controls',
+    sceneModeAuto: 'Live Sync',
+    sceneModeDose: 'Coffee',
+    sceneModePour: 'Water',
+    sceneModeWait: 'Steep',
+    sceneModeReady: 'Ready',
+    startTimerBtn: 'Start Brew',
+    addCoffeeStepHeading: (g) => `Add ${g}g Coffee`,
+    releaseValveHeading: 'Release Valve & Drawdown',
+    plungePressHeading: 'Press Plunger Slowly',
+    finishBrewBtn: 'Finish Brew',
+    saveBrewToLogBtn: 'Save to Brew Log',
+    audioCuesLabel: 'Chimes',
+    audioCuesMutedLabel: 'Muted',
+    voiceCuesLabel: 'Voice',
+    audioCuesAria: 'Toggle step audio chimes',
+    voiceCuesAria: 'Toggle hands-free voice callouts',
+    voiceReadyTest: 'Hands-free voice guide enabled.',
+    adminKicker: 'Editorial Control',
+    adminTitle: 'Tips & Content Admin',
+    adminSubtitle:
+      'Edit, translate, hide, or add brewing tips across the app. Changes apply immediately.',
+    adminAddTip: 'New Tip',
+    adminResetTips: 'Reset Defaults',
+    adminAllPlacements: 'All Sections',
+    adminPlacementLabels: {
+      calculator_advice: 'Calculator · Barista Note',
+      home_flow: 'Brew Home · Pour Technique',
+      recipes_curator: 'Recipes · Daily Barista Note',
+      recipes_taste: 'Recipes · Dial-In Taste Guide',
+      custom: 'Custom Tip',
+    },
+    adminTitleEn: 'Title (EN)',
+    adminTitleTr: 'Title (TR)',
+    adminBodyEn: 'Content (EN)',
+    adminBodyTr: 'Content (TR)',
+    adminPlacementLabel: 'Placement',
+    adminVisibleLabel: 'Active',
+    adminHiddenLabel: 'Hidden',
+    adminSaveTip: 'Save Changes',
+    adminEditTip: 'Edit Tip Content',
+    adminCreateTip: 'Create New Tip',
+    adminSavedToast: 'Tip updated live',
+    pourSequenceLabel: 'Pour Sequence',
+    customizeStepsBtn: 'Customize Steps',
+    hideStepEditorBtn: 'Done Editing',
+    addStepBtn: 'Add Step',
+    resetPresetBtn: 'Reset Preset',
+    normalizeWaterBtn: 'Normalize 100%',
+    waterTotalPctLabel: 'Water Total',
+    ingredientOrderLabel: 'Order',
+    waterFirstOption: 'Water First',
+    coffeeFirstOption: 'Coffee First',
+    stepActionLabel: 'Action',
+    stepWaterPctLabel: 'Water %',
+    stepDurationSecLabel: 'Sec',
+    customSequenceBadge: 'Custom',
+    brewerSwitcherLabel: 'Select Brewer',
+    stageLabels: {
+      dose_coffee: 'Add Coffee',
+      pour_water: 'Pour Water',
+      swirl: 'Gentle Swirl',
+      stir: 'Gentle Stir',
+      break_crust: 'Break Crust & Skim',
+      steep: 'Steep / Rest',
+      release: 'Valve Release',
+      plunge: 'Slow Plunge',
+    },
+    sceneSwirlTitle: 'Swirling Gently',
+    sceneStirTitle: 'Stirring Crust',
+    sceneBreakCrustTitle: 'Breaking Crust & Skimming',
+    swirlStepHeading: 'Swirl Brewer Gently',
+    stirStepHeading: 'Stir Grounds Gently',
+    breakCrustStepHeading: 'Break Crust & Skim Foam',
+  },
+  tr: {
+    navBrew: 'Demle',
+    navCalculator: 'Hesaplayıcı',
+    navRecipes: 'Tarifler',
+    navLog: 'Kayıtlar',
+    navAdmin: 'Yönetim',
+    headerBrew: 'Demle',
+    headerCalculator: 'Hesaplayıcı',
+    headerRecipes: 'Tarifler',
+    headerLog: 'Demleme Kayıtları',
+    headerAdmin: 'İçerik Yönetimi',
+    headerSession: 'Aktif Demleme',
+    firstExtraction: 'Günün İlk Demlemesi',
+    morningPour: 'Sabah Demlemesi',
+    kettleReady: 'Demleme Rehberi',
+    todaysSingleOrigin: 'Günün Çekirdeği',
+    restedDays: (days) => `${days} gün dinlendi`,
+    switchRoast: 'Kahve Değiştir',
+    selectDripper: 'Demleyici Seç',
+    methodsCount: (n) => `${n} YÖNTEM`,
+    custom: 'Özel',
+    active: 'Aktif',
+    goldenRatio: 'Altın Oran',
+    customDripperTitle: 'Özel Demleyici',
+    customDripperSub: 'Kendi ekipmanınızı, fotoğrafınızı ve oranınızı ekleyin',
+    brewTargetSpecs: 'Hedef Demleme Değerleri',
+    waterTemp: 'Su Sıcaklığı',
+    grind: 'Öğütüm',
+    yield: 'Su Miktarı',
+    beansSuffix: ' g kahve',
+    ratioPrefix: 'Oran',
+    cupSingular: '1 Fincan',
+    cupPlural: 'Fincan',
+    startBrewRoutine: 'Demlemeyi Başlat',
+    taringScale: 'Tartı Sıfırlanıyor...',
+    dripFlowAdvisory: 'Döküş Tekniği',
+    latestStarExtraction: 'Son Favori Demleme',
+    history: 'Geçmiş',
+    replay: 'Tekrarla',
+    loaded: 'Yüklendi',
+    cupScoreSuffix: '/ 10 Fincan Puanı',
+    totalTimeSuffix: 'toplam süre',
+    tempSuffix: 'Sıcaklık',
+    customBrewerKicker: 'Özel Ekipman',
+    addCustomDripper: 'Özel Demleyici Ekle',
+    dripperPhoto: 'Demleyici Fotoğrafı',
+    dripperPhotoHint: 'Fotoğraf yükleyin veya hazır görsellerden birini seçin:',
+    photoLabel: 'Fotoğraf',
+    dripperName: 'Demleyici Adı',
+    dripperNamePlaceholder: 'örn. Origami Dripper, Hario Switch',
+    dripperType: 'Demleyici Tipi',
+    baseYieldMl: 'Temel Su Miktarı (ml)',
+    grindSize: 'Öğütüm Kalınlığı',
+    brewNotes: 'Demleme Notu',
+    brewNotesPlaceholder: 'örn. Hızlı süzülme, canlı asidite',
+    cancel: 'Vazgeç',
+    saveDripper: 'Demleyiciyi Kaydet',
+    acousticBalance: 'Hassas Oran Dengesi',
+    pourOverMode: 'V60 / Filtre Modu',
+    targetWaterWeight: 'Hedef Su Ağırlığı',
+    netCupYield: 'Net Fincan Çıktısı',
+    brewAbsorbance: 'Kahvenin Tuttuğu Su: 2,1× Doz',
+    coffeeDose: 'Kahve Miktarı',
+    coffeeDoseHint: 'Taze öğütülmüş nitelikli kahve',
+    brewRatio: 'Demleme Oranı',
+    customProportion: 'Özel Oran',
+    extractionSchedule: 'Döküş Takvimi',
+    classic3Phase: 'Klasik 3 aşamalı döküş akışı',
+    degassingBloom: 'Ön Demleme (Bloom)',
+    degassingBloomHint: 'Tüm kahveyi ıslatın ve nazikçe çalkalayın',
+    primaryExtraction: 'Ana Döküş',
+    primaryExtractionHint: 'Merkezden dışa doğru yavaş dairesel döküş',
+    finishPourDrawdown: 'Son Döküş ve Süzülme',
+    finishPourDrawdownHint: 'Merkezden sakin döküş, düz kahve yatağı',
+    accumulated: 'Toplam:',
+    finalWater: 'Son Su:',
+    baristaAdvice: 'Barista Notu',
+    baristaAdviceText:
+      'Yoğun dokulu açık kavrum çekirdekler 93–96°C’de çiçeksi ve meyvemsi notalarını berrakça açar; orta-koyu kavrumlar 88–91°C’de daha tatlı ve dengeli bir fincan sunar.',
+    initiateBrewRitual: 'Demlemeyi Başlat',
+    resetDefault: 'Ekipman Varsayılanına Sıfırla',
+    ratioProfiles: {
+      '13.3': 'Clever ve French Press Standardı',
+      '15.0': 'V60 Standardı (20 g / 300 ml)',
+      '16.0': 'Dengeli Filtre Kahve',
+      '16.6': 'Berrak Filtre / Chemex Dengesi',
+      '17.0': 'Hafif, Zarif ve Çay Benzeri',
+    },
+    customRatioSpectrum: 'Özel Demleme Oranı',
+    anthologyKicker: 'Demleme Seçkisi',
+    masterPourProfiles: 'Filtre Kahve Tarifleri',
+    newRecipe: 'Yeni Tarif',
+    allMethods: 'Tüm Yöntemler',
+    curatorsNote: 'Günün Barista Notu',
+    curatorsQuote:
+      'Demlemeye başlamadan önce ekipmanınızı bol sıcak suyla ısıtın; sıcaklık kaybını önleyip berrak bir çözünme yakalayın.',
+    prevNoteAria: 'Önceki barista notu',
+    nextNoteAria: 'Sonraki barista notu',
+    noRecipesYet: 'Henüz Tarif Yok',
+    noRecipesHint:
+      'Bu ekipman için yeni bir tarif oluşturun veya tüm tarifleri görmek için filtreyi sıfırlayın.',
+    viewAllRecipes: 'Tüm Tarifleri Gör',
+    quickTasteTip: 'Tadım ve Ayar Rehberi',
+    quickTasteTipText:
+      'Kahve fazla acı veya buruk mu? Bir dahaki sefere biraz daha kalın öğütün. Ekşi veya sulu mu? Öğütümü bir tık inceltin ya da su sıcaklığını artırın.',
+    dialInGuideSubtitle: 'Fincanda aldığınız tadı seçin, sonraki demleme için net ayar önerisini görün',
+    dialInActionLabel: 'Sonraki Demleme Ayarı',
+    showAllGuides: 'Tümünü Gör',
+    showFocusedGuide: 'Özet Görünüm',
+    ratioLabel: 'Oran',
+    totalTimeLabel: 'Toplam Süre',
+    brewThis: 'Bunu Demle',
+    recipeStudio: 'Tarif Stüdyosu',
+    createCustomRecipe: 'Özel Tarif Oluştur',
+    editRecipe: 'Tarifi Düzenle',
+    brewerLabel: 'Demleyici',
+    recipeName: 'Tarif Adı',
+    recipeNamePlaceholder: 'örn. Sabah Tatlı Demleme',
+    tagLabel: 'Etiket',
+    methodNotes: 'Demleme Notları',
+    methodNotesPlaceholder: 'Döküş planı, bekleme süresi ve tadım hedefi',
+    doseWaterLabel: 'Doz / Su',
+    timeLabel: 'Süre',
+    tempLabel: 'Sıcaklık',
+    pointsLabel: 'Puan (1–10)',
+    saveRecipe: 'Tarifi Kaydet',
+    notebookPrint: 'Defter Baskısı · 1:1',
+    recipeStickerStudio: 'Tarif Çıkartma Stüdyosu',
+    tplRoaster: 'Kavurucu Etiketi',
+    tplPolaroid: 'Polaroid Günlük',
+    tplStamp: 'Espresso Damgası',
+    stickerStampSuffix: '1:1 Damga',
+    stickerOriginPlaceholder: 'Köken ve Kavrum',
+    stickerNotesPlaceholder: 'Tadım Notaları',
+    prepareSticker: '1:1 Çıkartmayı İndir',
+    stickerReady: (fmt) => `1:1 ${fmt} Çıkartma Kaydedildi`,
+    stickerRecordSub: 'Drip & Ratio · Demleme Kaydı',
+    stickerBadge11: '1:1 Çıkartma',
+    activeRitual: 'Aktif Demleme',
+    totalElapsed: 'Geçen Süre',
+    targetPrefix: 'Hedef',
+    phaseOf: (cur, total) => `Aşama ${cur} / ${total}`,
+    liveBadge: 'Canlı',
+    completeBadge: 'Tamamlandı',
+    pourTo: (g) => `${g} grama kadar dök`,
+    steepAt: (g) => `${g} g · Demlenmeye Bırak`,
+    scaleReading: 'Tartı:',
+    leftSuffix: (g) => `+${g} g kaldı`,
+    completeCheck: 'Tamam ✓',
+    baristaTactileCue: 'Barista İpucu',
+    brewPlan: 'Demleme Planı',
+    milestonesCount: (n) => `${n} Aşama`,
+    doneLabel: 'Tamam',
+    currentStageLabel: 'Mevcut aşama',
+    grindSpec: 'Öğütüm Ayarı',
+    pauseFlow: 'Duraklat',
+    resumePour: 'Devam Et',
+    nextLabel: 'Sonraki',
+    finishLogBtn: 'Bitir ve Kaydet',
+    journalKicker: 'Tadım Defteri',
+    brewJournal: 'Demleme Kayıtları',
+    totalBrews: 'Toplam Demleme',
+    avgScore: 'Ort. Puan',
+    favoriteBrewer: 'Favori Ekipman',
+    logNewBrew: 'Kayıt Ekle',
+    coffeeBeanLabel: 'Tek Köken / Kahve Çekirdeği',
+    doseGramsLabel: 'Doz (g)',
+    waterGramsLabel: 'Su (g)',
+    scoreLabel: 'Puan',
+    tempCelsiusLabel: 'Sıcaklık (°C)',
+    logNotesPlaceholder: 'Bergamot, tatlı bitiş, temiz süzülme...',
+    deleteEntry: 'Sil',
+    viewSticker: '1:1 Çıkartma',
+    saveToLogTitle: 'Demlemeyi Kayda Ekle',
+    tastingNotesLabel: 'Tadım Notları',
+    cupScoreLabel: 'Fincan Puanı (1–10)',
+    saveLogEntry: 'Kaydı Ekle',
+    noLogsYet: 'Henüz Demleme Kaydı Yok',
+    noLogsHint: 'Aktif bir demlemeyi tamamlayın veya kendi tadım notunuzu manuel olarak ekleyin.',
+    baristaProfile: 'Barista Profili',
+    preferencesTitle: 'Demleme Barı Tercihleri',
+    temperatureUnit: 'Sıcaklık Birimi',
+    openAdminPanelBtn: 'İçerik Yönetim Paneli',
+    resetDemoDataBtn: 'Örnek Verileri Sıfırla',
+    closeLabel: 'Kapat',
+    addCoffeeBtn: 'Kahve Ekle',
+    editCoffeeBtn: 'Düzenle',
+    deleteCoffeeBtn: 'Sil',
+    coffeeStudioKicker: 'Kahve Rafı',
+    addCoffeeTitle: 'Yeni Kahve Ekle',
+    editCoffeeTitle: 'Kahveyi Düzenle',
+    coffeeNameLabel: 'Kahve Adı',
+    processLabel: 'İşlem Türü',
+    varietalLabel: 'Çeşit / Varyete',
+    roastLevelLabel: 'Kavrum Derecesi',
+    restedDaysLabel: 'Dinlenme Süresi (Gün)',
+    tastingAttributesLabel: 'Tadım Notaları ve Özellikler',
+    addAttributePlaceholder: 'Nota ekleyin (örn. Karamel, Narenciye)',
+    addAttributeBtn: 'Ekle',
+    saveCoffeeBtn: 'Kahveyi Kaydet',
+    sceneIdleTitle: 'Başlamaya Hazır',
+    sceneDosingTitle: 'Kahve Ekleniyor',
+    scenePouringTitle: 'Su Dökülüyor',
+    sceneWaitingTitle: 'Demleniyor · Beklemede',
+    sceneDrainingTitle: 'Valf Açıldı · Süzülüyor',
+    scenePlungingTitle: 'Piston İndiriliyor',
+    sceneReadyTitle: 'Kahveniz Hazır!',
+    sceneReadySubtitle: 'Kahveniz taze demlendi ve servise hazır. Afiyet olsun!',
+    sceneCinemaBtn: '3D Tam Ekran',
+    sceneExitCinemaBtn: '3D Görünümden Çık',
+    sceneHideControls: 'Kontrolleri Gizle',
+    sceneShowControls: 'Kontrolleri Göster',
+    sceneModeAuto: 'Canlı Takip',
+    sceneModeDose: 'Kahve',
+    sceneModePour: 'Su',
+    sceneModeWait: 'Bekleme',
+    sceneModeReady: 'Hazır',
+    startTimerBtn: 'Demlemeyi Başlat',
+    addCoffeeStepHeading: (g) => `${g} g Kahve Ekle`,
+    releaseValveHeading: 'Valfi Aç ve Süz',
+    plungePressHeading: 'Pistonu Yavaşça İndir',
+    finishBrewBtn: 'Demlemeyi Bitir',
+    saveBrewToLogBtn: 'Demlemeyi Kaydet',
+    audioCuesLabel: 'Sesli Uyarı',
+    audioCuesMutedLabel: 'Sessiz',
+    voiceCuesLabel: 'Sesli Rehber',
+    audioCuesAria: 'Adım ses uyarılarını aç veya kapat',
+    voiceCuesAria: 'Eller serbest sesli yönlendirmeyi aç veya kapat',
+    voiceReadyTest: 'Sesli demleme rehberi açıldı.',
+    adminKicker: 'İçerik Kontrolü',
+    adminTitle: 'İpucu ve İçerik Yönetimi',
+    adminSubtitle:
+      'Uygulamadaki tüm barista notlarını ve tadım rehberlerini buradan düzenleyebilir, gizleyebilir veya yenisini ekleyebilirsiniz.',
+    adminAddTip: 'Yeni İpucu',
+    adminResetTips: 'Varsayılanlara Dön',
+    adminAllPlacements: 'Tüm Bölümler',
+    adminPlacementLabels: {
+      calculator_advice: 'Hesaplayıcı · Barista Notu',
+      home_flow: 'Ana Sayfa · Döküş Tekniği',
+      recipes_curator: 'Tarifler · Günün Barista Notu',
+      recipes_taste: 'Tarifler · Tadım ve Ayar Rehberi',
+      custom: 'Özel İpucu',
+    },
+    adminTitleEn: 'Başlık (EN)',
+    adminTitleTr: 'Başlık (TR)',
+    adminBodyEn: 'İçerik (EN)',
+    adminBodyTr: 'İçerik (TR)',
+    adminPlacementLabel: 'Görüneceği Yer',
+    adminVisibleLabel: 'Yayında',
+    adminHiddenLabel: 'Gizli',
+    adminSaveTip: 'Değişiklikleri Kaydet',
+    adminEditTip: 'İpucunu Düzenle',
+    adminCreateTip: 'Yeni İpucu Ekle',
+    adminSavedToast: 'İpucu canlı olarak güncellendi',
+    pourSequenceLabel: 'Döküş Sıralaması',
+    customizeStepsBtn: 'Adımları Düzenle',
+    hideStepEditorBtn: 'Düzenlemeyi Bitir',
+    addStepBtn: 'Adım Ekle',
+    resetPresetBtn: 'Varsayılana Dön',
+    normalizeWaterBtn: '%100’e Eşitle',
+    waterTotalPctLabel: 'Toplam Su',
+    ingredientOrderLabel: 'Sıralama',
+    waterFirstOption: 'Önce Su',
+    coffeeFirstOption: 'Önce Kahve',
+    stepActionLabel: 'Aşama',
+    stepWaterPctLabel: 'Su %',
+    stepDurationSecLabel: 'Sn',
+    customSequenceBadge: 'Özel',
+    brewerSwitcherLabel: 'Ekipman Seç',
+    stageLabels: {
+      dose_coffee: 'Kahve Ekle',
+      pour_water: 'Su Dök',
+      swirl: 'Nazik Çalkalama',
+      stir: 'Nazik Karıştırma',
+      break_crust: 'Kabuğu Kır ve Köpüğü Al',
+      steep: 'Demlenmeye Bırak',
+      release: 'Valf Açılışı',
+      plunge: 'Yavaş Piston',
+    },
+    sceneSwirlTitle: 'Nazikçe Çalkalanıyor',
+    sceneStirTitle: 'Yüzey Karıştırılıyor',
+    sceneBreakCrustTitle: 'Kabuk Kırılıyor · Köpük Alınıyor',
+    swirlStepHeading: 'Demleyiciyi Nazikçe Çalkala',
+    stirStepHeading: 'Kahveyi Nazikçe Karıştır',
+    breakCrustStepHeading: 'Kabuğu Kır ve Köpüğü Al',
+  },
+};

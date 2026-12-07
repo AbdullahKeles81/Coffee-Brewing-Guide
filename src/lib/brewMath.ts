@@ -1,0 +1,504 @@
+import {
+  compileSequenceToMilestones,
+  getAgitationKindFromStage,
+  getSequenceTotalDurationSec,
+  resolvePourSequence,
+} from './pourSequences.ts';
+import type {
+  BrewMilestone,
+  ActiveSessionConfig,
+  BrewEquipmentKind,
+  BrewVisualPhase,
+  PourSequence,
+} from '../types/brew.ts';
+
+export interface RatioBreakdown {
+  totalWater: number;
+  retainedWater: number;
+  netYield: number;
+  bloomWater: number;
+  firstPourWater: number;
+  secondPourWater: number;
+  accumFirst: number;
+  accumFinal: number;
+}
+
+export const GRIND_BURR_NOTES: Record<string, string> = {
+  Fine: '',
+  'Med-Fine': '',
+  Medium: '',
+  'Med-Coarse': '',
+  Coarse: '',
+};
+
+export function round1(val: number): number {
+  return Math.round(val * 10) / 10;
+}
+
+export function round2(val: number): number {
+  return Math.round(val * 100) / 100;
+}
+
+export function formatRatio(ratio: number): string {
+  if (Math.abs(ratio - 13.333) < 0.02 || Math.abs(ratio - 13.3) < 0.02) {
+    return '1:13.3';
+  }
+  return Number.isInteger(Math.round(ratio * 100) / 10)
+    ? `1:${ratio.toFixed(1)}`
+    : `1:${ratio.toFixed(2)}`;
+}
+
+export const CARAFE_CAPACITY_ML = 800;
+
+/**
+ * Scales visual coffee/water fill against an 800 ml carafe/press capacity.
+ * Recipes larger than 800 ml cap cleanly at 1.0 (do not scale past 800 ml).
+ */
+export function calculateVesselFillRatio(
+  waterMl: number,
+  capacityMl = CARAFE_CAPACITY_ML
+): number {
+  if (waterMl <= 0 || capacityMl <= 0) return 0;
+  return Math.min(1, Math.max(0, waterMl / capacityMl));
+}
+
+export function formatWaterAmount(ml: number): string {
+  const r = round2(ml);
+  if (Math.abs(r - Math.round(r)) < 0.01) {
+    return String(Math.round(r));
+  }
+  return r.toFixed(2);
+}
+
+export function normalizeEquipmentKind(
+  methodId: string,
+  dripperType?: string
+): BrewEquipmentKind {
+  const id = (methodId || '').toLowerCase();
+  if (id === 'clever' || id.includes('clever')) return 'clever';
+  if (id === 'frenchpress' || id.includes('french') || id.includes('press')) return 'frenchpress';
+
+  if (dripperType) {
+    const dt = dripperType.toLowerCase();
+    if (dt.includes('steep') || dt.includes('release') || dt.includes('hybrid')) {
+      return 'clever';
+    }
+    if (dt.includes('immersion') || dt.includes('press')) {
+      return 'frenchpress';
+    }
+  }
+  return 'v60';
+}
+
+export function formatTime(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+export function parseDurationToSeconds(timeStr: string): number {
+  const cleaned = timeStr.trim();
+  const parts = cleaned.split(':').map((p) => parseInt(p, 10));
+  if (parts.length === 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
+    return Math.max(60, parts[0] * 60 + parts[1]);
+  }
+  return 180;
+}
+
+export function parseRatioString(ratioStr: string): number {
+  const normalized = ratioStr.replace(/,/g, '.');
+  const match = normalized.match(/1\s*:\s*([0-9]+(?:\.[0-9]+)?)/);
+  if (match) {
+    const num = parseFloat(match[1]);
+    if (!Number.isNaN(num) && num >= 5 && num <= 30) return num;
+  }
+  return 16.0;
+}
+
+export function parseDosePair(doseStr: string): { coffee: number; water: number } | null {
+  const normalized = doseStr.replace(/,/g, '.');
+  const match = normalized.match(/([0-9]+(?:\.[0-9]+)?)\s*g?\s*[/→:]\s*([0-9]+(?:\.[0-9]+)?)/);
+  if (match) {
+    const coffee = parseFloat(match[1]);
+    const water = parseFloat(match[2]);
+    if (!Number.isNaN(coffee) && !Number.isNaN(water) && coffee > 0 && water > 0) {
+      return { coffee, water };
+    }
+  }
+  return null;
+}
+
+export function celsiusToFahrenheit(tempC: number): number {
+  return Math.round((tempC * 9) / 5 + 32);
+}
+
+/**
+ * Exact formula reproduced from Ratio_Calculator.html (preserves 2-decimal precision e.g. 266.66 ml)
+ */
+export function calculateRatioBreakdown(doseGrams: number, ratio: number): RatioBreakdown {
+  const safeDose = Math.max(5, doseGrams);
+  const safeRatio = Math.max(10, ratio);
+  const totalWater = round2(safeDose * safeRatio);
+  const retainedWater = safeDose * 2.1;
+  const netYield = Math.max(0, Math.round(totalWater - retainedWater));
+
+  const bloomWater = round1(safeDose * 3.0);
+  const remainingWater = Math.max(0, totalWater - bloomWater);
+  const firstPourWater = round1(remainingWater * 0.52);
+  const secondPourWater = round1(Math.max(0, remainingWater - firstPourWater));
+  const accumFirst = round1(bloomWater + firstPourWater);
+
+  return {
+    totalWater,
+    retainedWater: round1(retainedWater),
+    netYield,
+    bloomWater,
+    firstPourWater,
+    secondPourWater,
+    accumFirst,
+    accumFinal: totalWater,
+  };
+}
+
+export function calculateDoseForYield(totalWaterMl: number, ratioVal: number): number {
+  if (ratioVal <= 0) return 15.0;
+  return round1(totalWaterMl / ratioVal);
+}
+
+export function buildMilestonesForBrew(
+  coffeeGrams: number,
+  waterGrams: number,
+  methodId: string,
+  targetDurationSec: number,
+  dripperType?: string
+): BrewMilestone[] {
+  const equipment = normalizeEquipmentKind(methodId, dripperType);
+  const totalSec = Math.max(60, Math.round(targetDurationSec));
+  const waterRounded = round2(waterGrams);
+  const coffeeRounded = round1(coffeeGrams);
+  const bloomTarget = Math.min(waterRounded, Math.round(coffeeRounded * 3));
+  const midTarget = Math.min(
+    waterRounded,
+    Math.round(bloomTarget + (waterRounded - bloomTarget) * 0.52)
+  );
+
+  // CLEVER DRIPPER (or Steep & Release custom dripper): Water FIRST -> Coffee -> Covered Steep -> Valve Release
+  if (equipment === 'clever') {
+    const waterEnd = Math.min(20, Math.max(10, Math.round(totalSec * 0.12)));
+    const doseEnd = waterEnd + Math.min(15, Math.max(8, Math.round(totalSec * 0.08)));
+    const steepEnd = Math.min(
+      totalSec - 15,
+      Math.max(doseEnd + 15, Math.round(totalSec * 0.72))
+    );
+    return [
+      {
+        id: 'm1',
+        stepNumber: 1,
+        title: 'Step 1: Add Water First',
+        titleTr: 'Adım 1: Önce Suyu Ekle',
+        phaseSubtitle: 'Water First',
+        phaseSubtitleTr: 'Önce Sıcak Su',
+        targetWeightGrams: waterRounded,
+        pourAmountGrams: waterRounded,
+        startSec: 0,
+        endSec: waterEnd,
+        pourDurationSec: Math.max(6, waterEnd - 3),
+        cue: 'Pour the full hot water weight into the closed Clever Dripper first to keep the filter unclogged.',
+        cueTr: 'Filtre tıkanmasını önlemek için önce tüm sıcak suyu kapalı Clever Dripper içine dökün.',
+        stageKind: 'pour_water',
+      },
+      {
+        id: 'm2',
+        stepNumber: 2,
+        title: 'Step 2: Add Coffee & Stir',
+        titleTr: 'Adım 2: Kahveyi Ekle ve Karıştır',
+        phaseSubtitle: 'Coffee Dosing',
+        phaseSubtitleTr: 'Kahve Ekleme',
+        targetWeightGrams: waterRounded,
+        pourAmountGrams: 0,
+        startSec: waterEnd,
+        endSec: doseEnd,
+        cue: `Pour ${coffeeRounded}g of medium grounds onto the water and stir gently so all grounds submerge.`,
+        cueTr: `${coffeeRounded}g orta öğütülmüş kahveyi suyun üzerine dökün ve tüm taneler ıslanacak şekilde nazikçe karıştırın.`,
+        stageKind: 'dose_coffee',
+      },
+      {
+        id: 'm3',
+        stepNumber: 3,
+        title: 'Step 3: Covered Steep',
+        titleTr: 'Adım 3: Kapaklı Demleme',
+        phaseSubtitle: 'Full Immersion Steep',
+        phaseSubtitleTr: 'Tam Daldırma Bekleme',
+        targetWeightGrams: waterRounded,
+        pourAmountGrams: 0,
+        startSec: doseEnd,
+        endSec: steepEnd,
+        cue: 'Close the Clever lid and let steep undisturbed for sweet, syrupy extraction.',
+        cueTr: 'Clever kapağını kapatın ve dengeli tatlılık için karıştırmadan demlenmeye bırakın.',
+        stageKind: 'steep',
+      },
+      {
+        id: 'm4',
+        stepNumber: 4,
+        title: 'Step 4: Valve Release & Drawdown',
+        titleTr: 'Adım 4: Valf Açılışı ve Süzülme',
+        phaseSubtitle: 'Clean Drawdown',
+        phaseSubtitleTr: 'Sürahiye Süzülme',
+        targetWeightGrams: waterRounded,
+        pourAmountGrams: 0,
+        startSec: steepEnd,
+        endSec: totalSec,
+        cue: 'Place the Clever Dripper onto the glass server to open the bottom valve and draw down cleanly.',
+        cueTr: 'Clever Dripper’ı cam sürahinin üzerine yerleştirerek alt valfi açın ve temizce süzülmesini bekleyin.',
+        stageKind: 'release',
+      },
+    ];
+  }
+
+  // FRENCH PRESS (or Full Immersion custom dripper): Water FIRST -> Coffee -> Immersion Steep -> Slow Plunge
+  if (equipment === 'frenchpress') {
+    const waterEnd = Math.min(25, Math.max(10, Math.round(totalSec * 0.12)));
+    const doseEnd = waterEnd + Math.min(15, Math.max(8, Math.round(totalSec * 0.08)));
+    const plungeStart = Math.min(
+      totalSec - 12,
+      Math.max(doseEnd + 15, Math.round(totalSec * 0.85))
+    );
+    return [
+      {
+        id: 'm1',
+        stepNumber: 1,
+        title: 'Step 1: Add Hot Water First',
+        titleTr: 'Adım 1: Önce Sıcak Suyu Ekle',
+        phaseSubtitle: 'Water First',
+        phaseSubtitleTr: 'Önce Sıcak Su',
+        targetWeightGrams: waterRounded,
+        pourAmountGrams: waterRounded,
+        startSec: 0,
+        endSec: waterEnd,
+        pourDurationSec: Math.max(6, waterEnd - 3),
+        cue: 'Pour the full hot water weight into the preheated French Press carafe first.',
+        cueTr: 'Önceden ısıtılmış French Press içine önce tüm sıcak suyu dökün.',
+        stageKind: 'pour_water',
+      },
+      {
+        id: 'm2',
+        stepNumber: 2,
+        title: 'Step 2: Add Coarse Coffee',
+        titleTr: 'Adım 2: Kahveyi Ekle',
+        phaseSubtitle: 'Coffee Dosing',
+        phaseSubtitleTr: 'Kahve Ekleme',
+        targetWeightGrams: waterRounded,
+        pourAmountGrams: 0,
+        startSec: waterEnd,
+        endSec: doseEnd,
+        cue: `Pour ${coffeeRounded}g of coarse grounds into the water and gently wet the top crust.`,
+        cueTr: `${coffeeRounded}g kalın öğütülmüş kahveyi suyun üzerine dökün ve yüzeydeki taneleri nazikçe ıslatın.`,
+        stageKind: 'dose_coffee',
+      },
+      {
+        id: 'm3',
+        stepNumber: 3,
+        title: 'Step 3: Immersion Steep',
+        titleTr: 'Adım 3: Daldırma Demleme',
+        phaseSubtitle: 'Body Extraction',
+        phaseSubtitleTr: 'Gövde Ekstraksiyonu',
+        targetWeightGrams: waterRounded,
+        pourAmountGrams: 0,
+        startSec: doseEnd,
+        endSec: plungeStart,
+        cue: 'Rest the lid on top with plunger raised and steep undisturbed for velvety body.',
+        cueTr: 'Kapağı piston yukarıda olacak şekilde kapatın ve kadifemsi gövde için bekleyin.',
+        stageKind: 'steep',
+      },
+      {
+        id: 'm4',
+        stepNumber: 4,
+        title: 'Step 4: Slow Plunge & Serve',
+        titleTr: 'Adım 4: Piston İndirme ve Servis',
+        phaseSubtitle: 'Mesh Plunge',
+        phaseSubtitleTr: 'Yavaş Süzme',
+        targetWeightGrams: waterRounded,
+        pourAmountGrams: 0,
+        startSec: plungeStart,
+        endSec: totalSec,
+        cue: 'Press the metal mesh plunger smoothly down to separate grounds and serve immediately.',
+        cueTr: 'Metal filtre pistonunu yavaşça aşağı indirin ve taze kahvenizi servis edin.',
+        stageKind: 'plunge',
+      },
+    ];
+  }
+
+  // HARIO V60 / POUR-OVER: Coffee FIRST -> Bloom (pour ~10s, then park kettle & bloom!) -> Main Pour -> Final Pour & Drawdown
+  const doseEnd = Math.min(12, Math.max(6, Math.round(totalSec * 0.08)));
+  const bloomEnd = Math.min(
+    Math.round(totalSec * 0.42),
+    Math.max(doseEnd + 20, Math.min(48, Math.round(totalSec * 0.27)))
+  );
+  const mainPourEnd = Math.min(
+    totalSec - 15,
+    Math.max(bloomEnd + 18, Math.round(totalSec * 0.62))
+  );
+  const bloomSpan = bloomEnd - doseEnd;
+  const mainSpan = mainPourEnd - bloomEnd;
+  const finalSpan = totalSec - mainPourEnd;
+
+  return [
+    {
+      id: 'm1',
+      stepNumber: 1,
+      title: 'Step 1: Add Coffee Grounds',
+      titleTr: 'Adım 1: Kahveyi Ekle',
+      phaseSubtitle: 'Coffee Dosing',
+      phaseSubtitleTr: 'Önce Kahve',
+      targetWeightGrams: 0,
+      pourAmountGrams: 0,
+      startSec: 0,
+      endSec: doseEnd,
+      cue: `Add ${coffeeRounded}g of medium-fine coffee into the rinsed V60 filter and level the bed.`,
+      cueTr: `Islatılmış V60 filtresine önce ${coffeeRounded}g orta-ince kahveyi dökün ve yatağı düzleyin.`,
+      stageKind: 'dose_coffee',
+    },
+    {
+      id: 'm2',
+      stepNumber: 2,
+      title: 'Step 2: Wet & Bloom',
+      titleTr: 'Adım 2: Islatma ve Bloom',
+      phaseSubtitle: 'Degassing Bloom',
+      phaseSubtitleTr: 'Gaz Salınımı (Bloom)',
+      targetWeightGrams: bloomTarget,
+      pourAmountGrams: bloomTarget,
+      startSec: doseEnd,
+      endSec: bloomEnd,
+      // Pour bloom water in ~10s, then park kettle on coaster to visibly bloom & drip!
+      pourDurationSec: Math.max(5, Math.min(11, Math.round(bloomSpan * 0.3))),
+      cue: 'Saturate all grounds evenly with hot water, then pause and let CO₂ bloom gently.',
+      cueTr: 'Tüm kahve yatağını eşitçe ıslatın, ardından durup CO₂ gaz salınımını (bloom) bekleyin.',
+      stageKind: 'pour_water',
+    },
+    {
+      id: 'm3',
+      stepNumber: 3,
+      title: 'Step 3: Main Spiral Pour',
+      titleTr: 'Adım 3: Ana Dairesel Döküş',
+      phaseSubtitle: 'Continuous Extraction',
+      phaseSubtitleTr: 'Ana Döküş',
+      targetWeightGrams: midTarget,
+      pourAmountGrams: Math.max(0, round1(midTarget - bloomTarget)),
+      startSec: bloomEnd,
+      endSec: mainPourEnd,
+      // Pour for ~60% of stage then let slurry settle briefly before final top-up
+      pourDurationSec: Math.max(8, Math.round(mainSpan * 0.6)),
+      cue: 'Pour in slow concentric spirals from center outward, keeping clear of the paper edges.',
+      cueTr: 'Kağıt kenarına değdirmeden merkezden dışa doğru yavaş dairesel hareketlerle dökün.',
+      stageKind: 'pour_water',
+    },
+    {
+      id: 'm4',
+      stepNumber: 4,
+      title: 'Step 4: Final Pour & Drawdown',
+      titleTr: 'Adım 4: Son Döküş ve Süzülme',
+      phaseSubtitle: 'Flat Bed Finish',
+      phaseSubtitleTr: 'Tamamlama ve Süzülme',
+      targetWeightGrams: waterRounded,
+      pourAmountGrams: Math.max(0, round1(waterRounded - midTarget)),
+      startSec: mainPourEnd,
+      endSec: totalSec,
+      // Top up during first ~35% of stage, then park kettle for authentic clean drawdown!
+      pourDurationSec: Math.max(8, Math.round(finalSpan * 0.35)),
+      cue: 'Top up steadily to final target weight, then park the kettle for a clean drawdown to a flat bed.',
+      cueTr: 'Hedef su ağırlığına kadar merkezden tamamlayın, ardından temiz süzülme için bekleyin.',
+      stageKind: 'pour_water',
+    },
+  ];
+}
+
+export function createSessionConfig(params: {
+  title: string;
+  subtitle: string;
+  methodId: string;
+  methodLabel: string;
+  dripperType?: string;
+  coffeeGrams: number;
+  waterGrams: number;
+  tempC: number;
+  grindLabel: string;
+  grindDetail: string;
+  roastName: string;
+  targetDurationSec?: number;
+  pourSequence?: PourSequence;
+  pourSequenceId?: string;
+  lang?: 'en' | 'tr';
+}): ActiveSessionConfig {
+  const ratioNum = params.waterGrams / Math.max(1, params.coffeeGrams);
+  const waterClean = round2(params.waterGrams);
+  const equipmentKind = normalizeEquipmentKind(params.methodId, params.dripperType);
+  const resolvedSequence = resolvePourSequence(
+    equipmentKind,
+    params.pourSequence,
+    params.pourSequenceId
+  );
+  const finalDurationSec =
+    params.targetDurationSec && params.targetDurationSec >= 30
+      ? Math.round(params.targetDurationSec)
+      : getSequenceTotalDurationSec(resolvedSequence);
+
+  const milestones = compileSequenceToMilestones(
+    resolvedSequence,
+    params.coffeeGrams,
+    waterClean,
+    finalDurationSec
+  );
+
+  return {
+    id: `session_${Date.now()}`,
+    title: params.title,
+    subtitle: params.subtitle,
+    methodId: params.methodId,
+    methodLabel: params.methodLabel,
+    equipmentKind,
+    coffeeGrams: round1(params.coffeeGrams),
+    waterGrams: waterClean,
+    ratioText: `${round1(params.coffeeGrams)}g : ${formatWaterAmount(waterClean)}g`,
+    tempC: params.tempC,
+    tempLabel: `${params.tempC}°C (${celsiusToFahrenheit(params.tempC)}°F)`,
+    grindLabel: params.grindLabel,
+    grindDetail:
+      params.grindDetail && !/μm|um\b/i.test(params.grindDetail)
+        ? `${params.grindDetail} • ${formatRatio(ratioNum)}`
+        : formatRatio(ratioNum),
+    roastName: params.roastName,
+    targetDurationSec: milestones[milestones.length - 1]?.endSec || finalDurationSec,
+    milestones,
+    pourSequenceName:
+      params.lang === 'tr' ? resolvedSequence.nameTr : resolvedSequence.nameEn,
+    pourSequence: resolvedSequence,
+  };
+}
+
+export function deriveBrewVisualPhase(params: {
+  hasStarted: boolean;
+  isReady: boolean;
+  isRunning: boolean;
+  activeStep: Pick<BrewMilestone, 'pourAmountGrams' | 'targetWeightGrams' | 'stageKind'> | undefined;
+  currentWeight: number;
+}): BrewVisualPhase {
+  if (params.isReady) return 'ready';
+  if (!params.hasStarted) return 'idle';
+  if (!params.isRunning || !params.activeStep) return 'waiting';
+
+  const kind = params.activeStep.stageKind;
+  if (kind === 'dose_coffee') return 'dosing';
+  if (getAgitationKindFromStage(kind)) return 'agitating';
+  if (kind === 'release' || kind === 'plunge') return 'draining';
+  if (kind === 'steep') return 'waiting';
+
+  if (
+    params.activeStep.pourAmountGrams > 0 &&
+    params.currentWeight < params.activeStep.targetWeightGrams
+  ) {
+    return 'pouring';
+  }
+  return 'waiting';
+}
+

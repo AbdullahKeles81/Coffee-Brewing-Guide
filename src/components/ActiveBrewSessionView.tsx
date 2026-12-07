@@ -1,0 +1,891 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Icon } from './Icon.tsx';
+import { BrewRitual3DCanvas } from './BrewRitual3DCanvas.tsx';
+import {
+  calculateVesselFillRatio,
+  celsiusToFahrenheit,
+  deriveBrewVisualPhase,
+  formatTime,
+  formatWaterAmount,
+  normalizeEquipmentKind,
+} from '../lib/brewMath.ts';
+import {
+  cancelBrewSpeech,
+  formatVoiceCallout,
+  playBrewChime,
+  resolveBrewTickCue,
+  speakBrewCue,
+  stageKindToCueKind,
+  unlockBrewAudio,
+  type BrewCueKind,
+} from '../lib/brewAudioCues.ts';
+import {
+  detectIngredientOrder,
+  getAgitationKindFromStage,
+  hasCoffeeBeenDosedAtStep,
+} from '../lib/pourSequences.ts';
+import { localizeGrind } from '../lib/baristaGuides.ts';
+import type { ActiveSessionConfig, BrewLogEntry, BrewMilestone, Language } from '../types/brew.ts';
+import type { Translations } from '../i18n/translations.ts';
+
+interface ActiveBrewSessionViewProps {
+  session: ActiveSessionConfig;
+  lang: Language;
+  t: Translations;
+  tempUnit: 'C' | 'F';
+  onFinishAndLog: (entry: BrewLogEntry) => void;
+}
+
+const RING_CIRCUMFERENCE = 640.88; // 2 * PI * 102
+const AUDIO_PREF_KEY = 'drip_ratio_audio_cues_v1';
+const VOICE_PREF_KEY = 'drip_ratio_voice_cues_v1';
+
+function readBoolPref(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+export function ActiveBrewSessionView({
+  session,
+  lang,
+  t,
+  tempUnit,
+  onFinishAndLog,
+}: ActiveBrewSessionViewProps) {
+  // Start IDLE (not running!) so water NEVER pours until the user taps Start Brew
+  const [hasStarted, setHasStarted] = useState<boolean>(false);
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
+  const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [activeStepIdx, setActiveStepIdx] = useState<number>(0);
+  const [currentWeight, setCurrentWeight] = useState<number>(0);
+  const [isBrewReady, setIsBrewReady] = useState<boolean>(false);
+
+  // Hands-free audio chimes (ON by default) & optional voice callouts (1-tap opt-in)
+  const [audioEnabled, setAudioEnabled] = useState<boolean>(() => readBoolPref(AUDIO_PREF_KEY, true));
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => readBoolPref(VOICE_PREF_KEY, false));
+  const audioPrefRef = useRef({ audioEnabled, voiceEnabled, lang });
+
+  useEffect(() => {
+    audioPrefRef.current = { audioEnabled, voiceEnabled, lang };
+    try {
+      localStorage.setItem(AUDIO_PREF_KEY, String(audioEnabled));
+      localStorage.setItem(VOICE_PREF_KEY, String(voiceEnabled));
+    } catch {
+      // ignore storage errors
+    }
+  }, [audioEnabled, voiceEnabled, lang]);
+
+  useEffect(() => {
+    return () => {
+      cancelBrewSpeech();
+    };
+  }, []);
+
+  const triggerCue = (kind: BrewCueKind, milestone?: BrewMilestone) => {
+    const { audioEnabled: chimesOn, voiceEnabled: voiceOn, lang: activeLang } = audioPrefRef.current;
+    if (chimesOn) {
+      playBrewChime(kind);
+    }
+    if (voiceOn && kind !== 'countdown_tick' && kind !== 'start') {
+      const phrase = formatVoiceCallout(kind, activeLang, {
+        coffeeGrams: session.coffeeGrams,
+        milestone,
+      });
+      speakBrewCue(phrase, activeLang);
+    }
+  };
+
+  // Finish & Log Modal
+  const [logModalOpen, setLogModalOpen] = useState(false);
+  const [logScore, setLogScore] = useState<number>(9.2);
+  const [logNotes, setLogNotes] = useState<string>(
+    lang === 'tr'
+      ? 'Temiz, tatlı ve dengeli fincan; düz kahve yatağı.'
+      : 'Clean, sweet, and balanced cup with a flat coffee bed.'
+  );
+
+  const equipment = session.equipmentKind || normalizeEquipmentKind(session.methodId);
+  const milestones = session.milestones;
+  const activeStep = milestones[Math.min(activeStepIdx, milestones.length - 1)];
+  const prevStepTarget = activeStepIdx > 0 ? milestones[activeStepIdx - 1].targetWeightGrams : 0;
+  const isFinalStep = activeStepIdx >= milestones.length - 1;
+  const isComplete = isBrewReady || (hasStarted && elapsedSec >= session.targetDurationSec && isFinalStep);
+
+  const hasCoffeeDosed = hasCoffeeBeenDosedAtStep(milestones, activeStepIdx);
+  const agitationKind = getAgitationKindFromStage(activeStep?.stageKind);
+  const ingredientOrder = session.pourSequence
+    ? detectIngredientOrder(session.pourSequence)
+    : equipment === 'v60'
+      ? 'coffee_first'
+      : 'water_first';
+
+  const visualPhase = deriveBrewVisualPhase({
+    hasStarted,
+    isReady: isComplete,
+    isRunning,
+    activeStep,
+    currentWeight,
+  });
+  const fillProgress = calculateVesselFillRatio(currentWeight);
+
+  // Display live weight on both the UI card AND the 3D digital scale OLED
+  const displayScaleWeight = !hasStarted
+    ? 0
+    : activeStep.stageKind === 'dose_coffee'
+      ? currentWeight <= 0
+        ? session.coffeeGrams
+        : Math.round((currentWeight + session.coffeeGrams) * 10) / 10
+      : currentWeight;
+
+  useEffect(() => {
+    if (!isRunning) return;
+    const id = window.setInterval(() => {
+      setElapsedSec((prev) => {
+        const next = prev + 1;
+        const cueEvent = resolveBrewTickCue(
+          next,
+          milestones,
+          activeStepIdx,
+          session.targetDurationSec
+        );
+        if (cueEvent) {
+          if (cueEvent.kind === 'complete') {
+            setIsRunning(false);
+            setCurrentWeight(session.waterGrams);
+            setIsBrewReady(true);
+            triggerCue('complete');
+          } else if (cueEvent.kind === 'countdown_tick') {
+            triggerCue('countdown_tick');
+          } else {
+            setActiveStepIdx(cueEvent.stepIndex);
+            triggerCue(cueEvent.kind, cueEvent.milestone);
+          }
+        }
+        return next;
+      });
+
+      // Smooth scale weight progression during water pour milestones (respects realistic pourDurationSec so V60 parks to bloom & draw down!)
+      setCurrentWeight((w) => {
+        const step = milestones[Math.min(activeStepIdx, milestones.length - 1)];
+        if (!step || step.pourAmountGrams <= 0) return w;
+        const target = step.targetWeightGrams;
+        if (w >= target) return target;
+        const stepSpanSec = Math.max(4, step.pourDurationSec ?? Math.max(8, step.endSec - step.startSec));
+        const stepDelta = Math.max(1, target - prevStepTarget);
+        const rate = Math.max(1.2, stepDelta / stepSpanSec);
+        return Math.min(target, Math.round((w + rate) * 100) / 100);
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isRunning, activeStepIdx, milestones, prevStepTarget, session.waterGrams, session.targetDurationSec]);
+
+  const progressRatio = Math.min(elapsedSec / Math.max(1, session.targetDurationSec), 1);
+  const dashOffset = RING_CIRCUMFERENCE * (1 - progressRatio);
+
+  const nextBoundarySec = isFinalStep ? session.targetDurationSec : activeStep.endSec;
+  const countdownRemaining =
+    isRunning && !isComplete && nextBoundarySec - elapsedSec >= 1 && nextBoundarySec - elapsedSec <= 3
+      ? nextBoundarySec - elapsedSec
+      : null;
+
+  const weightRemaining =
+    activeStep.pourAmountGrams > 0
+      ? Math.max(0, Math.round(activeStep.targetWeightGrams - currentWeight))
+      : 0;
+  const stepWeightSpan = Math.max(1, activeStep.targetWeightGrams - prevStepTarget);
+  const weightPct = !hasStarted
+    ? 0
+    : activeStep.pourAmountGrams === 0
+      ? 100
+      : Math.min(100, Math.max(0, ((currentWeight - prevStepTarget) / stepWeightSpan) * 100));
+
+  const handleToggleAudio = () => {
+    unlockBrewAudio();
+    setAudioEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        playBrewChime('start');
+      }
+      return next;
+    });
+  };
+
+  const handleToggleVoice = () => {
+    unlockBrewAudio();
+    setVoiceEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        speakBrewCue(t.voiceReadyTest, lang);
+      } else {
+        cancelBrewSpeech();
+      }
+      return next;
+    });
+  };
+
+  const handleTogglePlay = () => {
+    unlockBrewAudio();
+    if (isComplete) {
+      setLogModalOpen(true);
+      return;
+    }
+    if (!hasStarted) {
+      setHasStarted(true);
+      setIsRunning(true);
+      if (audioEnabled) {
+        playBrewChime('start');
+      }
+      if (voiceEnabled && milestones[0]) {
+        const firstCueKind = stageKindToCueKind(milestones[0].stageKind);
+        const phrase = formatVoiceCallout(firstCueKind, lang, {
+          coffeeGrams: session.coffeeGrams,
+          milestone: milestones[0],
+        });
+        speakBrewCue(phrase, lang);
+      }
+      return;
+    }
+    setIsRunning((r) => !r);
+  };
+
+  const handleReset = () => {
+    cancelBrewSpeech();
+    setHasStarted(false);
+    setElapsedSec(0);
+    setActiveStepIdx(0);
+    setCurrentWeight(0);
+    setIsBrewReady(false);
+    setIsRunning(false);
+  };
+
+  const handleNextStep = () => {
+    unlockBrewAudio();
+    if (isComplete) {
+      setLogModalOpen(true);
+      return;
+    }
+    if (!hasStarted) {
+      setHasStarted(true);
+      setIsRunning(true);
+      triggerCue('start');
+      if (voiceEnabled && milestones[0]) {
+        const firstCueKind = stageKindToCueKind(milestones[0].stageKind);
+        speakBrewCue(
+          formatVoiceCallout(firstCueKind, lang, {
+            coffeeGrams: session.coffeeGrams,
+            milestone: milestones[0],
+          }),
+          lang
+        );
+      }
+      return;
+    }
+    if (isFinalStep) {
+      setIsRunning(false);
+      setCurrentWeight(session.waterGrams);
+      setElapsedSec((prev) => Math.max(prev, session.targetDurationSec));
+      setIsBrewReady(true);
+      triggerCue('complete');
+      return;
+    }
+    const nextIdx = Math.min(milestones.length - 1, activeStepIdx + 1);
+    const nextStep = milestones[nextIdx];
+    setCurrentWeight(activeStep.targetWeightGrams);
+    setElapsedSec((prev) => Math.max(prev, activeStep.endSec));
+    setActiveStepIdx(nextIdx);
+    if (nextStep) {
+      triggerCue(stageKindToCueKind(nextStep.stageKind), nextStep);
+    }
+  };
+
+  const handleSaveLog = (e: React.FormEvent) => {
+    e.preventDefault();
+    const durationSec = Math.max(elapsedSec, 60);
+    const ratioNum = session.waterGrams / Math.max(1, session.coffeeGrams);
+    const entry: BrewLogEntry = {
+      id: `log_${Date.now()}`,
+      score: Math.min(10, Math.max(1, logScore)),
+      coffeeName: session.roastName,
+      methodId: session.methodId,
+      methodLabel: session.methodLabel,
+      dateLabel: 'Just now',
+      dateLabelTr: 'Az önce',
+      durationSec,
+      durationLabel: formatTime(durationSec),
+      coffeeGrams: session.coffeeGrams,
+      waterGrams: session.waterGrams,
+      tempC: session.tempC,
+      tds: `${(1.32 + (logScore - 8) * 0.04).toFixed(2)}%`,
+      notes: logNotes.trim() || 'Clean extraction.',
+      notesTr: logNotes.trim() || 'Temiz ve dengeli demleme.',
+      grind: session.grindLabel,
+      ratio: `1:${ratioNum.toFixed(1)}`,
+      pourSequenceName: session.pourSequence?.nameEn || session.pourSequenceName,
+      pourSequenceNameTr: session.pourSequence?.nameTr || session.pourSequenceName,
+      pourSequence: session.pourSequence,
+    };
+    setLogModalOpen(false);
+    onFinishAndLog(entry);
+  };
+
+  const displayTempNum =
+    tempUnit === 'C' ? session.tempC : celsiusToFahrenheit(session.tempC);
+  const displayTempUnitLabel =
+    lang === 'tr'
+      ? tempUnit === 'C'
+        ? 'Santigrat'
+        : 'Fahrenhayt'
+      : tempUnit === 'C'
+        ? 'Celsius'
+        : 'Fahrenheit';
+
+  const activeHeadline =
+    activeStep.stageKind === 'dose_coffee'
+      ? t.addCoffeeStepHeading(session.coffeeGrams)
+      : activeStep.stageKind === 'release'
+        ? t.releaseValveHeading
+        : activeStep.stageKind === 'plunge'
+          ? t.plungePressHeading
+          : activeStep.stageKind === 'swirl'
+            ? t.swirlStepHeading
+            : activeStep.stageKind === 'stir'
+              ? t.stirStepHeading
+              : activeStep.stageKind === 'break_crust'
+                ? t.breakCrustStepHeading
+                : activeStep.pourAmountGrams > 0
+                  ? t.pourTo(Math.round(activeStep.targetWeightGrams))
+                  : t.steepAt(Math.round(activeStep.targetWeightGrams));
+
+  return (
+    <div className="flex flex-col w-full pb-12">
+      {/* Top Session Meta Header */}
+      <section className="px-4 sm:px-6 pt-4 pb-3">
+        <div className="flex items-center justify-between gap-3 bg-surface-container-low px-4 py-2.5 rounded-xl">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                isComplete ? 'bg-primary' : isRunning ? 'bg-secondary' : 'bg-outline'
+              }`}
+              aria-hidden="true"
+            />
+            <div className="flex flex-col truncate">
+              <span className="font-mono text-[10px] text-on-surface-variant uppercase tracking-[0.08em] font-semibold">
+                {t.activeRitual}
+              </span>
+              <span
+                data-testid="session-header-title"
+                className="text-[17px] text-on-surface font-semibold truncate"
+              >
+                {session.title} • {session.pourSequenceName || session.subtitle}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+            <button
+              type="button"
+              data-testid="audio-cues-toggle"
+              aria-pressed={audioEnabled}
+              aria-label={t.audioCuesAria}
+              onClick={handleToggleAudio}
+              className={`h-8 px-2.5 rounded-full flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold transition-colors ${
+                audioEnabled
+                  ? 'bg-secondary-fixed text-on-secondary-fixed'
+                  : 'bg-surface-container-highest text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <Icon name={audioEnabled ? 'volume_up' : 'volume_off'} size={14} />
+              <span className="hidden sm:inline">
+                {audioEnabled ? t.audioCuesLabel : t.audioCuesMutedLabel}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="voice-cues-toggle"
+              aria-pressed={voiceEnabled}
+              aria-label={t.voiceCuesAria}
+              onClick={handleToggleVoice}
+              className={`h-8 px-2.5 rounded-full flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold transition-colors ${
+                voiceEnabled
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-surface-container-highest text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <Icon name={voiceEnabled ? 'voice_on' : 'voice_off'} size={14} />
+              <span className="hidden sm:inline">{t.voiceCuesLabel}</span>
+            </button>
+
+            <div className="bg-surface-container-highest px-3 py-1 rounded-full shrink-0">
+              <span className="font-mono text-[13px] text-on-surface font-semibold tabular-nums">
+                {session.ratioText}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Equipment-Specific 3D Brew Ritual Viewport (V60 / Clever / French Press + Dynamic Scale LCD) */}
+      <section className="px-4 sm:px-6 pb-5">
+        <BrewRitual3DCanvas
+          equipment={equipment}
+          visualPhase={visualPhase}
+          fillProgress={fillProgress}
+          elapsedSec={elapsedSec}
+          liveWeightGrams={displayScaleWeight}
+          coffeeDoseGrams={session.coffeeGrams}
+          targetWaterGrams={session.waterGrams}
+          roastName={session.roastName}
+          methodLabel={session.methodLabel}
+          hasCoffeeDosed={hasCoffeeDosed}
+          agitationKind={agitationKind}
+          ingredientOrder={ingredientOrder}
+          lang={lang}
+          t={t}
+          onSaveToLog={() => setLogModalOpen(true)}
+        />
+      </section>
+
+      {/* Responsive Desktop Split: Left (Stopwatch + Phase Focus), Right (Brew Plan + Specs) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 px-4 sm:px-6 items-start">
+        <div className="lg:col-span-6 flex flex-col gap-5">
+          {/* Stopwatch & Progress Focal Area */}
+          <section className="py-2 flex flex-col items-center">
+            <div className="relative w-64 h-64 flex items-center justify-center">
+              <svg className="w-full h-full -rotate-90" viewBox="0 0 240 240" aria-hidden="true">
+                <circle
+                  className="text-surface-container-highest"
+                  cx="120"
+                  cy="120"
+                  fill="none"
+                  r="102"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeWidth="6"
+                />
+                <circle
+                  className="text-secondary transition-all duration-300"
+                  cx="120"
+                  cy="120"
+                  fill="none"
+                  r="102"
+                  stroke="currentColor"
+                  strokeDasharray={RING_CIRCUMFERENCE}
+                  strokeDashoffset={dashOffset}
+                  strokeLinecap="round"
+                  strokeWidth="6"
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center select-none">
+                <span className="font-mono text-[11px] text-on-surface-variant uppercase tracking-[0.12em] font-semibold mb-1">
+                  {t.totalElapsed}
+                </span>
+                <span
+                  data-testid="session-timer"
+                  className="font-mono text-[42px] leading-[46px] text-on-surface font-medium tracking-tight tabular-nums"
+                >
+                  {formatTime(elapsedSec)}
+                </span>
+                <div className="flex items-center gap-1 mt-2 bg-surface-container px-3 py-0.5 rounded-full">
+                  <Icon
+                    name={countdownRemaining !== null ? 'volume_up' : 'water_drop'}
+                    size={14}
+                    className="text-secondary"
+                  />
+                  <span
+                    data-testid="session-target-badge"
+                    className="font-mono text-[11px] text-on-surface-variant uppercase tabular-nums"
+                  >
+                    {countdownRemaining !== null
+                      ? `${t.nextLabel} • ${countdownRemaining}${lang === 'tr' ? 'sn' : 's'}`
+                      : `${t.targetPrefix} ${formatTime(session.targetDurationSec)}`}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Dynamic Phase Focus Hero Card */}
+          <section>
+            <div className="bg-surface-container-lowest rounded-xl p-5 sm:p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-mono text-[11px] text-secondary uppercase font-semibold tracking-[0.08em] whitespace-nowrap">
+                    {t.phaseOf(activeStepIdx + 1, milestones.length)}
+                  </span>
+                  <span className="text-on-surface-variant text-[12px]">•</span>
+                  <span className="text-[12px] text-on-surface-variant truncate">
+                    {lang === 'tr' ? activeStep.phaseSubtitleTr : activeStep.phaseSubtitle}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 bg-secondary-fixed px-2.5 py-0.5 rounded-full shrink-0">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-on-secondary-fixed font-semibold">
+                    {isComplete ? t.completeBadge : hasStarted ? t.liveBadge : t.sceneIdleTitle}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-baseline justify-between gap-2 py-1">
+                <div>
+                  <span className="text-[24px] sm:text-[26px] text-on-surface font-semibold block tracking-tight">
+                    {activeHeadline}
+                  </span>
+                  <p className="text-[12px] text-on-surface-variant mt-0.5">
+                    {t.scaleReading}{' '}
+                    <span
+                      data-testid="session-weight"
+                      className="font-mono text-[14px] text-on-surface font-semibold tabular-nums"
+                    >
+                      {formatWaterAmount(displayScaleWeight)}g
+                    </span>
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="font-mono text-[13px] text-secondary font-semibold bg-secondary-fixed/50 px-2.5 py-1 rounded-lg block tabular-nums">
+                    {!hasStarted
+                      ? `${session.coffeeGrams}g / ${formatWaterAmount(session.waterGrams)}ml`
+                      : weightRemaining > 0
+                        ? t.leftSuffix(weightRemaining)
+                        : t.completeCheck}
+                  </span>
+                </div>
+              </div>
+
+              {/* Live Gram Visual Gauge Bar */}
+              <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden my-4">
+                <div
+                  className="bg-secondary h-full rounded-full transition-all duration-300"
+                  style={{ width: `${weightPct}%` }}
+                />
+              </div>
+
+              {/* Sensorial Field Note Instruction */}
+              <div className="bg-surface-container-low rounded-lg p-3.5 flex items-start gap-2.5">
+                <Icon name="psychology_alt" size={19} className="text-secondary mt-0.5" />
+                <div className="flex flex-col">
+                  <span className="font-mono text-[10px] text-on-surface-variant uppercase tracking-[0.08em] font-semibold mb-0.5">
+                    {t.baristaTactileCue}
+                  </span>
+                  <p className="text-[13px] text-on-surface leading-relaxed">
+                    {lang === 'tr' ? activeStep.cueTr : activeStep.cue}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* Right Column: Ritual Step Progression Timeline + Specs */}
+        <div className="lg:col-span-6 flex flex-col gap-5">
+          <section>
+            <div className="flex items-center justify-between mb-3 px-1">
+              <h2 className="text-[18px] text-on-surface font-semibold">{t.brewPlan}</h2>
+              <span className="font-mono text-[11px] text-on-surface-variant uppercase tracking-[0.08em] font-semibold">
+                {t.milestonesCount(milestones.length)}
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              {milestones.map((step, idx) => {
+                const isDone = hasStarted && idx < activeStepIdx;
+                const isCurrent = idx === activeStepIdx;
+                const titleText = lang === 'tr' ? step.titleTr : step.title;
+                const subText =
+                  step.stageKind === 'dose_coffee'
+                    ? `${session.coffeeGrams}g • ${formatTime(step.startSec)}–${formatTime(step.endSec)}`
+                    : step.pourAmountGrams > 0
+                      ? `${formatWaterAmount(step.targetWeightGrams)}g • ${formatTime(step.startSec)}–${formatTime(step.endSec)}`
+                      : `${lang === 'tr' ? step.phaseSubtitleTr : step.phaseSubtitle} • ${formatTime(step.endSec)}`;
+
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    onClick={() => {
+                      unlockBrewAudio();
+                      setHasStarted(true);
+                      setIsRunning(true);
+                      setIsBrewReady(false);
+                      setActiveStepIdx(idx);
+                      setElapsedSec(step.startSec);
+                      setCurrentWeight(idx === 0 ? 0 : milestones[idx - 1].targetWeightGrams);
+                      triggerCue(stageKindToCueKind(step.stageKind), step);
+                    }}
+                    className={`w-full text-left rounded-xl p-4 flex items-center justify-between gap-3 transition-all ${
+                      isCurrent
+                        ? 'bg-surface-container-lowest shadow-sm ring-1 ring-secondary/25'
+                        : isDone
+                          ? 'bg-surface-container-low opacity-80'
+                          : 'bg-surface-container-low hover:bg-surface-container'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      {isDone ? (
+                        <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-on-primary shrink-0">
+                          <Icon name="check" size={17} />
+                        </div>
+                      ) : isCurrent ? (
+                        <div className="w-9 h-9 rounded-full bg-secondary flex items-center justify-center text-on-secondary shrink-0 shadow-sm">
+                          <Icon
+                            name={
+                              step.stageKind === 'dose_coffee'
+                                ? 'grain'
+                                : step.stageKind === 'swirl' ||
+                                    step.stageKind === 'stir' ||
+                                    step.stageKind === 'break_crust'
+                                  ? 'replay'
+                                  : 'water_drop'
+                            }
+                            size={17}
+                          />
+                        </div>
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface-variant shrink-0">
+                          <span className="font-mono text-[13px] font-semibold">
+                            {step.stepNumber}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="flex flex-col min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`text-[15px] font-semibold truncate ${
+                              isDone
+                                ? 'text-on-surface line-through decoration-on-surface-variant/40'
+                                : 'text-on-surface'
+                            }`}
+                          >
+                            {titleText}
+                          </span>
+                          {isCurrent && hasStarted && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-secondary shrink-0" />
+                          )}
+                        </div>
+                        <span
+                          className={`text-[12px] truncate ${
+                            isCurrent ? 'text-secondary font-medium' : 'text-on-surface-variant'
+                          }`}
+                        >
+                          {isCurrent && hasStarted
+                            ? `${
+                                step.stageKind === 'dose_coffee'
+                                  ? `${session.coffeeGrams}g`
+                                  : `${formatWaterAmount(step.targetWeightGrams)}g`
+                              } • ${t.currentStageLabel}`
+                            : subText}
+                        </span>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`font-mono text-[11px] uppercase tracking-[0.08em] shrink-0 tabular-nums ${
+                        isCurrent
+                          ? 'text-secondary font-semibold'
+                          : 'text-on-surface-variant font-medium'
+                      }`}
+                    >
+                      {isDone
+                        ? t.doneLabel
+                        : isCurrent && hasStarted
+                          ? t.active
+                          : formatTime(step.startSec)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Tactile Extraction Visual Context (2-card bento) */}
+          <section className="grid grid-cols-2 gap-3">
+            <div className="bg-surface-container-low p-4 rounded-xl flex flex-col justify-between">
+              <div className="flex items-center gap-1.5 text-on-surface-variant mb-2">
+                <Icon name="thermostat" size={17} />
+                <span className="font-mono text-[11px] uppercase tracking-[0.08em] font-semibold">
+                  {t.waterTemp}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[24px] text-on-surface font-semibold tabular-nums">
+                  {displayTempNum}°
+                </span>
+                <span className="font-mono text-[11px] text-on-surface-variant">
+                  {displayTempUnitLabel}
+                </span>
+              </div>
+              <span className="text-[12px] text-on-surface-variant mt-1 truncate">
+                {session.roastName}
+              </span>
+            </div>
+
+            <div className="bg-surface-container-low p-4 rounded-xl flex flex-col justify-between">
+              <div className="flex items-center gap-1.5 text-on-surface-variant mb-2">
+                <Icon name="grain" size={17} />
+                <span className="font-mono text-[11px] uppercase tracking-[0.08em] font-semibold">
+                  {t.grindSpec}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[22px] text-on-surface font-semibold truncate">
+                  {localizeGrind(session.grindLabel, lang)}
+                </span>
+              </div>
+              <span className="text-[12px] text-on-surface-variant mt-1 truncate">
+                {session.grindDetail}
+              </span>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* Floating Fixed Brew Controls Bar */}
+      <div className="fixed bottom-5 left-0 right-0 px-4 z-40 pointer-events-none">
+        <div className="max-w-md mx-auto bg-surface-container-lowest/95 backdrop-blur-md rounded-xl p-2.5 shadow-xl border border-outline-variant/30 flex items-center justify-between gap-2 pointer-events-auto">
+          <button
+            type="button"
+            aria-label="Reset Timer"
+            onClick={handleReset}
+            className="w-12 h-12 rounded-lg bg-surface-container-low text-on-surface flex items-center justify-center active:scale-95 transition-transform hover:bg-surface-container shrink-0"
+          >
+            <Icon name="restart_alt" size={19} />
+          </button>
+
+          <button
+            type="button"
+            data-testid="session-play-btn"
+            onClick={handleTogglePlay}
+            className={`flex-1 h-12 rounded-lg flex items-center justify-center gap-2 active:scale-95 transition-all text-[15px] font-semibold shadow-sm ${
+              isRunning
+                ? 'bg-primary text-on-primary'
+                : 'bg-secondary text-on-secondary'
+            }`}
+          >
+            <Icon name={isRunning ? 'pause' : 'play_arrow'} size={18} />
+            <span>
+              {!hasStarted ? t.startTimerBtn : isRunning ? t.pauseFlow : t.resumePour}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="session-next-btn"
+            onClick={handleNextStep}
+            className="h-12 px-4 rounded-lg bg-secondary text-on-secondary flex items-center justify-center gap-1 active:scale-95 transition-transform font-mono text-[13px] font-semibold shrink-0"
+          >
+            <span>
+              {isComplete ? t.saveBrewToLogBtn : isFinalStep ? t.finishBrewBtn : t.nextLabel}
+            </span>
+            <Icon name={isComplete || isFinalStep ? 'check_circle' : 'skip_next'} size={17} />
+          </button>
+        </div>
+      </div>
+
+      {/* Finish & Save to Brew Log Modal */}
+      {logModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="finishLogTitle"
+          className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-primary/40 backdrop-blur-sm p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLogModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-secondary font-semibold block">
+                  {session.methodLabel} · {formatTime(elapsedSec)}
+                </span>
+                <h3 id="finishLogTitle" className="text-[18px] text-on-surface font-semibold">
+                  {t.saveToLogTitle}
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label={t.closeLabel}
+                onClick={() => setLogModalOpen(false)}
+                className="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant"
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+
+            <form className="flex flex-col gap-4" onSubmit={handleSaveLog}>
+              <div className="flex items-center justify-between bg-surface-container-low rounded-xl p-3.5 font-mono text-[13px] tabular-nums">
+                <span>
+                  {session.coffeeGrams}g → {formatWaterAmount(session.waterGrams)}g
+                </span>
+                <span className="text-secondary font-semibold">
+                  {displayTempNum}°{tempUnit}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="finishScoreSlider"
+                    className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold"
+                  >
+                    {t.cupScoreLabel}
+                  </label>
+                  <span className="font-mono text-[16px] font-bold text-secondary tabular-nums">
+                    ★ {logScore.toFixed(1)} / 10
+                  </span>
+                </div>
+                <input
+                  id="finishScoreSlider"
+                  type="range"
+                  min={5}
+                  max={10}
+                  step={0.1}
+                  value={logScore}
+                  onChange={(e) => setLogScore(parseFloat(e.target.value))}
+                  className="w-full accent-secondary"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="finishNotesInput"
+                  className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold"
+                >
+                  {t.tastingNotesLabel}
+                </label>
+                <textarea
+                  id="finishNotesInput"
+                  rows={3}
+                  value={logNotes}
+                  onChange={(e) => setLogNotes(e.target.value)}
+                  className="w-full p-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface text-[13px] focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setLogModalOpen(false)}
+                  className="flex-1 h-11 rounded-xl bg-surface-container text-on-surface text-[14px] font-medium"
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  type="submit"
+                  className="flex-[2] h-11 rounded-xl bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90"
+                >
+                  {t.saveLogEntry}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,252 @@
+import * as THREE from 'three';
+
+export interface BrewProceduralTextures {
+  woodAlbedo: THREE.CanvasTexture;
+  woodBump: THREE.CanvasTexture;
+  groundsAlbedo: THREE.CanvasTexture;
+  groundsBump: THREE.CanvasTexture;
+  carafeScale: THREE.CanvasTexture;
+  contactShadow: THREE.CanvasTexture;
+  steamPuff: THREE.CanvasTexture;
+  scaleDisplay: THREE.CanvasTexture;
+  updateScaleDisplay: (timeStr: string, weightGrams: number, activeLabel: string) => void;
+  dispose: () => void;
+}
+
+export function createBrewProceduralTextures(maxAnisotropy: number): BrewProceduralTextures {
+  // 1. Warm Oak Countertop Albedo & Bump
+  const woodCanvas = document.createElement('canvas');
+  woodCanvas.width = 512;
+  woodCanvas.height = 512;
+  const wCtx = woodCanvas.getContext('2d')!;
+  wCtx.fillStyle = '#ddd2c2';
+  wCtx.fillRect(0, 0, 512, 512);
+
+  const woodBumpCanvas = document.createElement('canvas');
+  woodBumpCanvas.width = 512;
+  woodBumpCanvas.height = 512;
+  const wbCtx = woodBumpCanvas.getContext('2d')!;
+  wbCtx.fillStyle = '#808080';
+  wbCtx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 140; i++) {
+    const y = (i / 140) * 512;
+    const wave = Math.sin(i * 0.25) * 6;
+    const tone = i % 3 === 0 ? 'rgba(148,118,86,0.12)' : 'rgba(255,248,238,0.10)';
+    wCtx.strokeStyle = tone;
+    wCtx.lineWidth = 1.5 + (i % 4);
+    wCtx.beginPath();
+    wCtx.moveTo(0, y);
+    wCtx.bezierCurveTo(170, y + wave, 340, y - wave, 512, y);
+    wCtx.stroke();
+
+    wbCtx.strokeStyle = i % 2 === 0 ? 'rgba(190,190,190,0.22)' : 'rgba(70,70,70,0.22)';
+    wbCtx.lineWidth = 1.5;
+    wbCtx.beginPath();
+    wbCtx.moveTo(0, y);
+    wbCtx.bezierCurveTo(170, y + wave, 340, y - wave, 512, y);
+    wbCtx.stroke();
+  }
+
+  const woodAlbedo = new THREE.CanvasTexture(woodCanvas);
+  woodAlbedo.colorSpace = THREE.SRGBColorSpace;
+  woodAlbedo.wrapS = THREE.RepeatWrapping;
+  woodAlbedo.wrapT = THREE.RepeatWrapping;
+  woodAlbedo.repeat.set(3, 3);
+  woodAlbedo.anisotropy = maxAnisotropy;
+
+  const woodBump = new THREE.CanvasTexture(woodBumpCanvas);
+  woodBump.wrapS = THREE.RepeatWrapping;
+  woodBump.wrapT = THREE.RepeatWrapping;
+  woodBump.repeat.set(3, 3);
+
+  // 2. Coffee Grounds Texture & Bump
+  const gCanvas = document.createElement('canvas');
+  gCanvas.width = 256;
+  gCanvas.height = 256;
+  const gCtx = gCanvas.getContext('2d')!;
+  gCtx.fillStyle = '#3b2416';
+  gCtx.fillRect(0, 0, 256, 256);
+
+  const gbCanvas = document.createElement('canvas');
+  gbCanvas.width = 256;
+  gbCanvas.height = 256;
+  const gbCtx = gbCanvas.getContext('2d')!;
+  gbCtx.fillStyle = '#808080';
+  gbCtx.fillRect(0, 0, 256, 256);
+
+  // Deterministic pseudo-random specks for realistic coffee bed
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 2400; i++) {
+    const x = rand() * 256;
+    const y = rand() * 256;
+    const r = 0.8 + rand() * 2.2;
+    const shade = rand();
+    gCtx.fillStyle =
+      shade > 0.72 ? '#6e4223' : shade > 0.35 ? '#4a2b19' : '#26150c';
+    gCtx.beginPath();
+    gCtx.arc(x, y, r, 0, Math.PI * 2);
+    gCtx.fill();
+
+    const bv = Math.floor(85 + shade * 130);
+    gbCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    gbCtx.beginPath();
+    gbCtx.arc(x, y, r, 0, Math.PI * 2);
+    gbCtx.fill();
+  }
+
+  const groundsAlbedo = new THREE.CanvasTexture(gCanvas);
+  groundsAlbedo.colorSpace = THREE.SRGBColorSpace;
+  groundsAlbedo.anisotropy = maxAnisotropy;
+
+  const groundsBump = new THREE.CanvasTexture(gbCanvas);
+
+  // 3. Carafe & French Press 800 ml Measurement Markings
+  const scaleCanvas = document.createElement('canvas');
+  scaleCanvas.width = 512;
+  scaleCanvas.height = 256;
+  const sCtx = scaleCanvas.getContext('2d')!;
+  sCtx.clearRect(0, 0, 512, 256);
+  sCtx.shadowColor = 'rgba(38, 28, 18, 0.42)';
+  sCtx.shadowBlur = 3;
+  sCtx.shadowOffsetY = 1;
+  sCtx.strokeStyle = 'rgba(255, 252, 245, 0.94)';
+  sCtx.fillStyle = 'rgba(255, 252, 245, 0.96)';
+  sCtx.lineWidth = 3;
+  sCtx.font = '600 19px "Space Grotesk", monospace';
+
+  const marks = [
+    { y: 38, label: '800 ml' },
+    { y: 92, label: '600 ml' },
+    { y: 146, label: '400 ml' },
+    { y: 200, label: '200 ml' },
+  ];
+  marks.forEach((m) => {
+    sCtx.beginPath();
+    sCtx.moveTo(208, m.y);
+    sCtx.lineTo(258, m.y);
+    sCtx.stroke();
+    sCtx.fillText(m.label, 270, m.y + 6);
+  });
+  // Intermediate 100 ml ticks (700, 500, 300, 100 ml)
+  [65, 119, 173, 227].forEach((y) => {
+    sCtx.beginPath();
+    sCtx.moveTo(226, y);
+    sCtx.lineTo(254, y);
+    sCtx.stroke();
+  });
+
+  const carafeScale = new THREE.CanvasTexture(scaleCanvas);
+  carafeScale.colorSpace = THREE.SRGBColorSpace;
+  carafeScale.anisotropy = maxAnisotropy;
+
+  // 4. Soft Radial Contact Shadow
+  const shCanvas = document.createElement('canvas');
+  shCanvas.width = 256;
+  shCanvas.height = 256;
+  const shCtx = shCanvas.getContext('2d')!;
+  const grad = shCtx.createRadialGradient(128, 128, 18, 128, 128, 124);
+  grad.addColorStop(0, 'rgba(28, 22, 16, 0.52)');
+  grad.addColorStop(0.55, 'rgba(28, 22, 16, 0.22)');
+  grad.addColorStop(1, 'rgba(28, 22, 16, 0)');
+  shCtx.fillStyle = grad;
+  shCtx.fillRect(0, 0, 256, 256);
+  const contactShadow = new THREE.CanvasTexture(shCanvas);
+
+  // 5. Soft Procedural Steam Puff
+  const stCanvas = document.createElement('canvas');
+  stCanvas.width = 128;
+  stCanvas.height = 128;
+  const stCtx = stCanvas.getContext('2d')!;
+  const stGrad = stCtx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  stGrad.addColorStop(0, 'rgba(255, 252, 248, 0.65)');
+  stGrad.addColorStop(0.45, 'rgba(255, 250, 242, 0.28)');
+  stGrad.addColorStop(1, 'rgba(255, 250, 242, 0)');
+  stCtx.fillStyle = stGrad;
+  stCtx.fillRect(0, 0, 128, 128);
+  const steamPuff = new THREE.CanvasTexture(stCanvas);
+  steamPuff.colorSpace = THREE.SRGBColorSpace;
+
+  // 6. Dynamic Live OLED Digital Brew Scale Texture (512x128 for razor-sharp timer & gram digits)
+  const ledCanvas = document.createElement('canvas');
+  ledCanvas.width = 512;
+  ledCanvas.height = 128;
+  const lCtx = ledCanvas.getContext('2d')!;
+  const scaleDisplay = new THREE.CanvasTexture(ledCanvas);
+  scaleDisplay.colorSpace = THREE.SRGBColorSpace;
+  scaleDisplay.anisotropy = maxAnisotropy;
+
+  let lastDrawKey = '';
+  const updateScaleDisplay = (timeStr: string, weightGrams: number, activeLabel: string) => {
+    const roundedWeight = Math.max(0, Math.round(weightGrams * 10) / 10);
+    const weightStr = `${roundedWeight.toFixed(1)} g`;
+    const key = `${timeStr}|${weightStr}|${activeLabel}`;
+    if (key === lastDrawKey) return;
+    lastDrawKey = key;
+
+    // Deep OLED screen background with subtle glass divider
+    lCtx.fillStyle = '#0f0e0d';
+    lCtx.fillRect(0, 0, 512, 128);
+
+    lCtx.strokeStyle = 'rgba(255, 210, 165, 0.18)';
+    lCtx.lineWidth = 2;
+    lCtx.strokeRect(4, 4, 504, 120);
+
+    // Subtle center vertical separator
+    lCtx.beginPath();
+    lCtx.moveTo(222, 22);
+    lCtx.lineTo(222, 106);
+    lCtx.stroke();
+
+    // Left panel: Live Timer
+    lCtx.textAlign = 'left';
+    lCtx.fillStyle = '#a89f93';
+    lCtx.font = '600 18px "Space Grotesk", monospace';
+    lCtx.fillText('TIME', 26, 36);
+
+    lCtx.fillStyle = '#fca962';
+    lCtx.font = '700 48px "Space Grotesk", monospace';
+    lCtx.fillText(timeStr, 24, 96);
+
+    // Right panel: Live Weight in grams
+    lCtx.textAlign = 'right';
+    lCtx.fillStyle = '#a89f93';
+    lCtx.font = '600 18px "Space Grotesk", monospace';
+    lCtx.fillText(activeLabel.toUpperCase(), 486, 36);
+
+    lCtx.fillStyle = '#ffffff';
+    lCtx.font = '700 50px "Space Grotesk", monospace';
+    lCtx.fillText(weightStr, 488, 96);
+
+    scaleDisplay.needsUpdate = true;
+  };
+
+  // Initial 00:00 | 0.0 g reading
+  updateScaleDisplay('00:00', 0, 'READY');
+
+  return {
+    woodAlbedo,
+    woodBump,
+    groundsAlbedo,
+    groundsBump,
+    carafeScale,
+    contactShadow,
+    steamPuff,
+    scaleDisplay,
+    updateScaleDisplay,
+    dispose: () => {
+      woodAlbedo.dispose();
+      woodBump.dispose();
+      groundsAlbedo.dispose();
+      groundsBump.dispose();
+      carafeScale.dispose();
+      contactShadow.dispose();
+      steamPuff.dispose();
+      scaleDisplay.dispose();
+    },
+  };
+}
