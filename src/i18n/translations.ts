@@ -198,6 +198,7 @@ export interface Translations {
   processLabel: string;
   varietalLabel: string;
   roastLevelLabel: string;
+  roastDateLabel: string;
   restedDaysLabel: string;
   tastingAttributesLabel: string;
   addAttributePlaceholder: string;
@@ -490,6 +491,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     processLabel: 'Process',
     varietalLabel: 'Varietal',
     roastLevelLabel: 'Roast Level',
+    roastDateLabel: 'Roast Date',
     restedDaysLabel: 'Days Rested',
     tastingAttributesLabel: 'Flavor Notes & Attributes',
     addAttributePlaceholder: 'Add note (e.g. Caramel, Citrus)',
@@ -792,6 +794,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     processLabel: 'İşlem Türü',
     varietalLabel: 'Çeşit / Varyete',
     roastLevelLabel: 'Kavrum Derecesi',
+    roastDateLabel: 'Kavrum Tarihi',
     restedDaysLabel: 'Dinlenme Süresi (Gün)',
     tastingAttributesLabel: 'Tadım Notaları ve Özellikler',
     addAttributePlaceholder: 'Nota ekleyin (örn. Karamel, Narenciye)',

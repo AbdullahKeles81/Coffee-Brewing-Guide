@@ -15,6 +15,7 @@ export interface BrewSceneRig {
   dripperGroup: THREE.Group;
   groundsBedMesh: THREE.Mesh;
   bloomFoamRing: THREE.Mesh;
+  bloomBubblesInstanced: THREE.InstancedMesh;
   // Clever Coffee Dripper
   cleverGroup: THREE.Group;
   cleverLidGroup: THREE.Group;
@@ -45,6 +46,7 @@ export interface BrewSceneRig {
 export const DROPLET_COUNT = 22;
 export const GROUNDS_PARTICLE_COUNT = 44;
 export const STEAM_COUNT = 26;
+export const BLOOM_BUBBLE_COUNT = 18;
 
 export const CARAFE_LIQUID_BASE_Y = 0.032;
 export const CARAFE_MAX_LIQUID_HEIGHT = 0.972; // 0.032 + 0.972 = 1.004 (exact 800 ml mark)
@@ -668,11 +670,11 @@ export function buildBrewSceneRig(
   dripperGroup.add(paperFilter);
 
   const groundsBedMesh = new THREE.Mesh(
-    track(new THREE.CircleGeometry(0.43, 32)),
+    track(new THREE.SphereGeometry(0.43, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)),
     groundsMat
   );
-  groundsBedMesh.rotation.x = -Math.PI / 2;
-  groundsBedMesh.position.y = 0.54;
+  groundsBedMesh.position.y = 0.53;
+  groundsBedMesh.scale.set(1, 0.04, 1);
   groundsBedMesh.visible = false;
   dripperGroup.add(groundsBedMesh);
 
@@ -684,6 +686,29 @@ export function buildBrewSceneRig(
   bloomFoamRing.position.y = 0.56;
   bloomFoamRing.visible = false;
   dripperGroup.add(bloomFoamRing);
+
+  const bubbleGeo = track(new THREE.SphereGeometry(0.022, 8, 8));
+  const bubbleMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xd99b56,
+      emissive: 0x6b3a14,
+      emissiveIntensity: 0.22,
+      roughness: 0.28,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.88,
+      clearcoat: 0.85,
+    })
+  );
+  const bloomBubblesInstanced = new THREE.InstancedMesh(
+    bubbleGeo,
+    bubbleMat,
+    BLOOM_BUBBLE_COUNT
+  );
+  bloomBubblesInstanced.frustumCulled = false;
+  bloomBubblesInstanced.renderOrder = 5;
+  bloomBubblesInstanced.visible = false;
+  dripperGroup.add(bloomBubblesInstanced);
 
   root.add(dripperGroup);
 
@@ -1240,6 +1265,7 @@ export function buildBrewSceneRig(
     dripperGroup,
     groundsBedMesh,
     bloomFoamRing,
+    bloomBubblesInstanced,
     cleverGroup,
     cleverLidGroup,
     cleverSlurryMesh,

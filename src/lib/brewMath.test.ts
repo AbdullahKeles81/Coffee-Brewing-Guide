@@ -424,4 +424,16 @@ test('computeBrewStateAtElapsedSec resolves step, weight, and completion across 
   assert.equal(doneJump.stepIndex, session.milestones.length - 1);
 });
 
+test('getRestedDaysFromRoastDate calculates calendar days from YYYY-MM-DD and falls back cleanly', async () => {
+  const { getRestedDaysFromRoastDate, toIsoDateOffset } = await import('./brewMath.ts');
+  const fixedNow = new Date(2026, 11, 8, 14, 30, 0);
+  assert.equal(toIsoDateOffset(0, fixedNow), '2026-12-08');
+  assert.equal(toIsoDateOffset(11, fixedNow), '2026-11-27');
+  assert.equal(getRestedDaysFromRoastDate('2026-11-27', 0, fixedNow), 11);
+  assert.equal(getRestedDaysFromRoastDate('2026-12-08', 5, fixedNow), 0);
+  assert.equal(getRestedDaysFromRoastDate('2026-12-20', 5, fixedNow), 0);
+  assert.equal(getRestedDaysFromRoastDate(undefined, 9, fixedNow), 9);
+  assert.equal(getRestedDaysFromRoastDate('invalid', 6, fixedNow), 6);
+});
+
 

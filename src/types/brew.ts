@@ -118,6 +118,7 @@ export interface RoastProfile {
   process: string;
   varietal: string;
   roastLevel: string;
+  roastDate?: string;
   restedDays: number;
   tastingNotes: string[];
   tastingNotesTr?: string[];

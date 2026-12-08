@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { DESIGN_ASSETS } from '../data/assets.ts';
+import { getRestedDaysFromRoastDate, toIsoDateOffset } from '../lib/brewMath.ts';
 import { compressImageFileToDataUrl } from '../lib/imageCompress.ts';
 import { Icon } from './Icon.tsx';
-import { NumericInput } from './NumericInput.tsx';
 import type { Language, RoastProfile } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
@@ -66,7 +66,10 @@ export function CoffeeManagerModal({
   const [process, setProcess] = useState(initialRoast?.process ?? 'Washed');
   const [varietal, setVarietal] = useState(initialRoast?.varietal ?? 'Heirloom');
   const [roastLevel, setRoastLevel] = useState(initialRoast?.roastLevel ?? 'Light Roast');
-  const [restedDays, setRestedDays] = useState<number>(initialRoast?.restedDays ?? 7);
+  const [roastDate, setRoastDate] = useState<string>(
+    () => initialRoast?.roastDate ?? toIsoDateOffset(initialRoast?.restedDays ?? 7)
+  );
+  const computedRestedDays = getRestedDaysFromRoastDate(roastDate, initialRoast?.restedDays ?? 7);
   const [attributes, setAttributes] = useState<string[]>(() => {
     if (!initialRoast) return lang === 'tr' ? ['Çikolata', 'Karamel'] : ['Chocolate', 'Caramel'];
     return lang === 'tr' && initialRoast.tastingNotesTr?.length
@@ -117,7 +120,7 @@ export function CoffeeManagerModal({
     const safeProcess = process.trim() || 'Washed';
     const safeVarietal = varietal.trim() || 'Single Lot';
     const safeRoast = roastLevel.trim() || 'Light Roast';
-    const safeDays = Math.max(0, Math.min(90, Number(restedDays) || 0));
+    const safeDays = computedRestedDays;
     const finalNotes = attributes.length > 0 ? attributes : [lang === 'tr' ? 'Dengeli' : 'Balanced'];
 
     const matchedProcess = PROCESS_PRESETS.find(
@@ -138,6 +141,7 @@ export function CoffeeManagerModal({
       process: matchedProcess ? matchedProcess.en : safeProcess,
       varietal: safeVarietal,
       roastLevel: matchedRoast ? matchedRoast.en : safeRoast,
+      roastDate: roastDate || undefined,
       restedDays: safeDays,
       tastingNotes: lang === 'en' ? finalNotes : initialRoast?.tastingNotes?.length ? finalNotes : finalNotes,
       tastingNotesTr: finalNotes,
@@ -319,21 +323,22 @@ export function CoffeeManagerModal({
 
             <div className="flex flex-col gap-1">
               <label
-                htmlFor="coffeeRestedInput"
+                htmlFor="coffeeRoastDateInput"
                 className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold"
               >
-                {t.restedDaysLabel}
+                {t.roastDateLabel}
               </label>
-              <NumericInput
-                id="coffeeRestedInput"
-                min={0}
-                step={1}
-                integer
-                value={restedDays}
-                fallbackValue={0}
-                onCommit={(val) => setRestedDays(val)}
-                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[13px] tabular-nums focus:outline-none focus:border-primary"
+              <input
+                id="coffeeRoastDateInput"
+                type="date"
+                max={toIsoDateOffset(0)}
+                value={roastDate}
+                onChange={(e) => setRoastDate(e.target.value)}
+                className="w-full h-10 px-2.5 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[12px] tabular-nums focus:outline-none focus:border-primary"
               />
+              <span className="text-[11px] text-secondary font-medium">
+                {t.restedDays(computedRestedDays)}
+              </span>
             </div>
           </div>
 

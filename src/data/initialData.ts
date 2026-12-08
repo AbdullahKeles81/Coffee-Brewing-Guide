@@ -1,5 +1,6 @@
 import { DESIGN_ASSETS } from './assets.ts';
 import { ADMIN_CONTENT_TIPS } from './adminContentConfig.ts';
+import { toIsoDateOffset } from '../lib/brewMath.ts';
 import type { DripperMethod, RoastProfile, Recipe, BrewLogEntry, BrewTip } from '../types/brew.ts';
 
 export const INITIAL_ROASTS: RoastProfile[] = [
@@ -11,6 +12,7 @@ export const INITIAL_ROASTS: RoastProfile[] = [
     process: 'Washed',
     varietal: 'Heirloom',
     roastLevel: 'Light Roast',
+    roastDate: toIsoDateOffset(8),
     restedDays: 8,
     tastingNotes: ['Bergamot', 'Jasmine', 'Peach Tea'],
     tastingNotesTr: ['Bergamot', 'Yasemin', 'Şeftali Çayı'],
@@ -24,6 +26,7 @@ export const INITIAL_ROASTS: RoastProfile[] = [
     process: 'Washed',
     varietal: 'Pink Bourbon',
     roastLevel: 'Light-Medium',
+    roastDate: toIsoDateOffset(11),
     restedDays: 11,
     tastingNotes: ['Blood Orange', 'Hibiscus', 'Cane Sugar'],
     tastingNotesTr: ['Kan Portakalı', 'Hibiskus', 'Şeker Kamışı'],
@@ -37,6 +40,7 @@ export const INITIAL_ROASTS: RoastProfile[] = [
     process: 'Double Washed',
     varietal: 'SL28 / SL34',
     roastLevel: 'Light Nordic',
+    roastDate: toIsoDateOffset(6),
     restedDays: 6,
     tastingNotes: ['Blackcurrant', 'Grapefruit', 'Honey'],
     tastingNotesTr: ['Frenk Üzümü', 'Greyfurt', 'Bal'],

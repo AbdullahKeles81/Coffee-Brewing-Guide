@@ -783,3 +783,32 @@ export function computeBrewStateAtElapsedSec(params: {
     isComplete: false,
   };
 }
+
+const MS_PER_DAY = 86_400_000;
+
+/** Formats a local calendar date offset by `daysAgo` as YYYY-MM-DD. */
+export function toIsoDateOffset(daysAgo: number, now = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - Math.max(0, Math.floor(daysAgo)));
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/** Computes rested days from an ISO YYYY-MM-DD roast date, falling back to `fallbackDays`. */
+export function getRestedDaysFromRoastDate(
+  roastDate?: string,
+  fallbackDays = 0,
+  now = new Date()
+): number {
+  if (roastDate) {
+    const match = roastDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (match) {
+      const roastUtc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      const diffDays = Math.floor((todayUtc - roastUtc) / MS_PER_DAY);
+      return Math.max(0, diffDays);
+    }
+  }
+  return Math.max(0, Math.round(fallbackDays));
+}

@@ -10,6 +10,7 @@ import {
   formatRatio,
   formatTime,
   formatWaterAmount,
+  getRestedDaysFromRoastDate,
   normalizeEquipmentKind,
   parseDosePair,
   parseRatioString,
@@ -319,7 +320,9 @@ export function BrewHomeView({
                 <div className="flex items-center gap-2">
                   <Icon name="calendar_today" size={16} className="text-secondary" />
                   <span className="text-[12px] text-on-surface-variant">
-                    {t.restedDays(activeRoast.restedDays)}
+                    {t.restedDays(
+                      getRestedDaysFromRoastDate(activeRoast.roastDate, activeRoast.restedDays)
+                    )}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">

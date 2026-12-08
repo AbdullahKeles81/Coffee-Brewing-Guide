@@ -6,6 +6,7 @@ import { Icon } from './Icon.tsx';
 import { calculateVesselFillRatio, formatTime } from '../lib/brewMath.ts';
 import { createBrewProceduralTextures } from './three/brewTextures.ts';
 import {
+  BLOOM_BUBBLE_COUNT,
   buildBrewSceneRig,
   CARAFE_LIQUID_BASE_Y,
   CARAFE_MAX_LIQUID_HEIGHT,
@@ -73,6 +74,19 @@ function detectSoftwareWebGL(): boolean {
   } catch {
     return true;
   }
+}
+
+function detectLowPowerDevice(isSoftwareGl: boolean): boolean {
+  if (isSoftwareGl) return true;
+  const isNarrowMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const lowCores =
+    typeof navigator !== 'undefined' &&
+    typeof navigator.hardwareConcurrency === 'number' &&
+    navigator.hardwareConcurrency <= 4;
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return Boolean(isNarrowMobile || lowCores || reducedMotion);
 }
 
 export function BrewRitual3DCanvas({
@@ -244,6 +258,7 @@ export function BrewRitual3DCanvas({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
+    const isLowPower = detectLowPowerDevice(isSoftwareGl);
     const bgHex = 0xe8dfd2;
 
     const scene = new THREE.Scene();
@@ -263,7 +278,9 @@ export function BrewRitual3DCanvas({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : isLowPower ? Math.min(window.devicePixelRatio, 1.35) : Math.min(window.devicePixelRatio, 2)
+    );
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(width, height, false);
@@ -284,9 +301,10 @@ export function BrewRitual3DCanvas({
 
     const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.95);
     keyLight.position.set(4.5, 7.2, 4.2);
+    const shadowSize = isLowPower ? 512 : 1024;
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.mapSize.width = shadowSize;
+    keyLight.shadow.mapSize.height = shadowSize;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 18;
     const d = 4.4;
@@ -321,6 +339,14 @@ export function BrewRitual3DCanvas({
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const textures = createBrewProceduralTextures(maxAniso);
     const rig = buildBrewSceneRig(textures, isSoftwareGl, equipment);
+    const activeDropletCount = isLowPower ? Math.ceil(DROPLET_COUNT * 0.5) : DROPLET_COUNT;
+    const activeGroundsCount = isLowPower ? Math.ceil(GROUNDS_PARTICLE_COUNT * 0.5) : GROUNDS_PARTICLE_COUNT;
+    const activeSteamCount = isLowPower ? Math.ceil(STEAM_COUNT * 0.5) : STEAM_COUNT;
+    const activeBubbleCount = isLowPower ? Math.ceil(BLOOM_BUBBLE_COUNT * 0.5) : BLOOM_BUBBLE_COUNT;
+    rig.dripInstanced.count = activeDropletCount;
+    rig.groundsInstanced.count = activeGroundsCount;
+    rig.steamInstanced.count = activeSteamCount;
+    rig.bloomBubblesInstanced.count = activeBubbleCount;
     scene.add(rig.root);
 
     // Replace waterStreamMesh geometry with an in-place deformable cylindrical tube
@@ -367,6 +393,14 @@ export function BrewRitual3DCanvas({
       steamSeeds[i * 3 + 2] = ((i * 37) % 100) / 100 - 0.5;
     }
 
+    const bubbleSeeds = new Float32Array(BLOOM_BUBBLE_COUNT * 4);
+    for (let i = 0; i < BLOOM_BUBBLE_COUNT; i++) {
+      bubbleSeeds[i * 4] = i / BLOOM_BUBBLE_COUNT;
+      bubbleSeeds[i * 4 + 1] = ((i * 137.5) % 360) * (Math.PI / 180);
+      bubbleSeeds[i * 4 + 2] = 0.06 + ((i * 43) % 100) / 360;
+      bubbleSeeds[i * 4 + 3] = 0.55 + ((i * 29) % 100) / 140;
+    }
+
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
@@ -391,10 +425,11 @@ export function BrewRitual3DCanvas({
     let dosingZ = 0.95;
     let dosingRotZ = 0;
 
-    // V60 dripper state
+    // V60 dripper & bloom dome state
     let v60X = 0;
     let v60Y = 1.69;
     let v60Z = -0.14;
+    let v60BedDomeScaleY = 0.04;
 
     // Clever dripper & lid state (starts cleanly seated on left ceramic dish in IDLE)
     let cleverX = -2.05;
@@ -632,7 +667,7 @@ export function BrewRitual3DCanvas({
       if (showGrains) {
         rig.dosingLipMarker.getWorldPosition(_dosingLipWorld);
       }
-      for (let i = 0; i < GROUNDS_PARTICLE_COUNT; i++) {
+      for (let i = 0; i < activeGroundsCount; i++) {
         if (!showGrains) {
           _dummy.position.set(0, -10, 0);
           _dummy.scale.setScalar(0.001);
@@ -678,18 +713,18 @@ export function BrewRitual3DCanvas({
         v60Z = THREE.MathUtils.damp(v60Z, targetV60Z, poseRate, dt);
         rig.dripperGroup.position.set(v60X, v60Y, v60Z);
 
-        // Coffee grounds bed appears once dosing starts or past idle
+        // Coffee grounds bed appears once dosing starts or past idle; swells into a dome during bloom degassing
         const hasGrounds = !isIdle && hasCoffee;
         rig.groundsBedMesh.visible = hasGrounds;
         rig.bloomFoamRing.visible = isPouring || isWaiting || isAgitating;
         const bedRise = isPouring
-          ? 0.59 + Math.sin(elapsed * 4.5) * 0.012
+          ? 0.57 + Math.sin(elapsed * 4.5) * 0.01
           : isAgitating
-            ? 0.58 + Math.sin(elapsed * 6.0) * 0.016
+            ? 0.56 + Math.sin(elapsed * 6.0) * 0.014
             : isWaiting && bloomWaitActive
-              ? 0.605 + Math.sin(elapsed * 2.2) * 0.018
+              ? 0.575 + Math.sin(elapsed * 2.2) * 0.012
               : isWaiting
-                ? 0.57 + Math.sin(elapsed * 1.8) * 0.015
+                ? 0.55 + Math.sin(elapsed * 1.8) * 0.01
                 : 0.53;
         rig.groundsBedMesh.position.y = THREE.MathUtils.damp(
           rig.groundsBedMesh.position.y,
@@ -697,15 +732,53 @@ export function BrewRitual3DCanvas({
           poseRate,
           dt
         );
-        rig.groundsBedMesh.rotation.x = -Math.PI / 2;
-        rig.groundsBedMesh.rotation.y = 0;
+        const targetDomeScaleY =
+          isWaiting && bloomWaitActive
+            ? 0.28 + Math.sin(elapsed * 2.4) * 0.045
+            : isPouring
+              ? 0.14 + Math.sin(elapsed * 4.5) * 0.025
+              : isAgitating || isWaiting
+                ? 0.1 + Math.sin(elapsed * 2.0) * 0.018
+                : 0.04;
+        v60BedDomeScaleY = THREE.MathUtils.damp(v60BedDomeScaleY, targetDomeScaleY, poseRate, dt);
+        rig.groundsBedMesh.scale.set(1, v60BedDomeScaleY, 1);
+        rig.groundsBedMesh.rotation.x = 0;
+        rig.groundsBedMesh.rotation.z = 0;
         if (isAgitating) {
-          rig.groundsBedMesh.rotation.z += dt * 2.4;
+          rig.groundsBedMesh.rotation.y += dt * 2.4;
           rig.bloomFoamRing.rotation.z += dt * 2.4;
         }
         const foamTargetScale = isWaiting && bloomWaitActive ? 1.08 + Math.sin(elapsed * 2.2) * 0.04 : 1.0;
         rig.bloomFoamRing.scale.set(foamTargetScale, foamTargetScale, 1);
-        rig.bloomFoamRing.position.y = rig.groundsBedMesh.position.y + 0.015;
+        rig.bloomFoamRing.position.y = rig.groundsBedMesh.position.y + v60BedDomeScaleY * 0.34 + 0.015;
+
+        // CO2 degassing bubbles on V60 coffee bed during bloom wait & initial pour
+        const showBloomBubbles = hasGrounds && ((isWaiting && bloomWaitActive) || isPouring);
+        rig.bloomBubblesInstanced.visible = showBloomBubbles;
+        if (showBloomBubbles) {
+          const bubbleSpeed = bloomWaitActive ? 1.45 : 1.05;
+          const domeApexY = rig.groundsBedMesh.position.y + v60BedDomeScaleY * 0.38;
+          for (let i = 0; i < activeBubbleCount; i++) {
+            const life = (bubbleSeeds[i * 4] + elapsed * bubbleSpeed) % 1;
+            const angle = bubbleSeeds[i * 4 + 1] + elapsed * 0.35;
+            const radius = bubbleSeeds[i * 4 + 2] * (bloomWaitActive ? 1.05 : 0.85);
+            const bScale = bubbleSeeds[i * 4 + 3];
+            const bx = Math.cos(angle) * radius;
+            const bz = Math.sin(angle) * radius;
+            const domeFalloff = Math.max(0, 1 - (radius / 0.43) * (radius / 0.43));
+            const by =
+              rig.groundsBedMesh.position.y +
+              (domeApexY - rig.groundsBedMesh.position.y) * domeFalloff +
+              life * 0.055;
+            const popScale = Math.sin(life * Math.PI) * bScale * (bloomWaitActive ? 1.15 : 0.75);
+            _dummy.position.set(bx, by, bz);
+            _dummy.rotation.set(0, 0, 0);
+            _dummy.scale.setScalar(Math.max(0.001, popScale));
+            _dummy.updateMatrix();
+            rig.bloomBubblesInstanced.setMatrixAt(i, _dummy.matrix);
+          }
+          rig.bloomBubblesInstanced.instanceMatrix.needsUpdate = true;
+        }
 
         // Carafe liquid stays 0 during idle & coffee dosing (before water), scaled proportionally to 800 ml capacity
         const targetCarafeFill =
@@ -983,7 +1056,7 @@ export function BrewRitual3DCanvas({
       }
 
       // Instanced Falling Coffee Droplets (V60 & Clever release only)
-      for (let i = 0; i < DROPLET_COUNT; i++) {
+      for (let i = 0; i < activeDropletCount; i++) {
         if (!dripsActive || (isWaiting && i % 2 === 1)) {
           _dummy.position.set(0, -10, 0);
           _dummy.scale.setScalar(0.001);
@@ -1002,7 +1075,7 @@ export function BrewRitual3DCanvas({
       rig.dripInstanced.instanceMatrix.needsUpdate = true;
 
       // Instanced Rising Steam Wisps
-      for (let i = 0; i < STEAM_COUNT; i++) {
+      for (let i = 0; i < activeSteamCount; i++) {
         if (steamIntensity <= 0.01) {
           _dummy.position.set(0, -10, 0);
           _dummy.scale.setScalar(0.001);
