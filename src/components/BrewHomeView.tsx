@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { DESIGN_ASSETS } from '../data/assets.ts';
 import { Icon } from './Icon.tsx';
+import { NumericInput } from './NumericInput.tsx';
 import { CoffeeManagerModal } from './CoffeeManagerModal.tsx';
 import {
   calculateDoseForYield,
@@ -1070,14 +1071,16 @@ export function BrewHomeView({
                   >
                     {t.waterTemp} (°C)
                   </label>
-                  <input
+                  <NumericInput
                     id="customTempInput"
-                    type="number"
-                    min={80}
+                    min={60}
                     max={100}
+                    step={1}
+                    integer
                     value={customTemp}
-                    onChange={(e) => setCustomTemp(parseInt(e.target.value, 10) || 93)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[14px] focus:outline-none focus:border-primary"
+                    fallbackValue={93}
+                    onCommit={(val) => setCustomTemp(val)}
+                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[14px] tabular-nums focus:outline-none focus:border-primary"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -1087,15 +1090,15 @@ export function BrewHomeView({
                   >
                     {t.baseYieldMl}
                   </label>
-                  <input
+                  <NumericInput
                     id="customYieldInput"
-                    type="number"
-                    min={100}
-                    max={600}
-                    step={10}
+                    min={50}
+                    step={1}
+                    integer
                     value={customYield}
-                    onChange={(e) => setCustomYield(parseInt(e.target.value, 10) || 250)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[14px] focus:outline-none focus:border-primary"
+                    fallbackValue={250}
+                    onCommit={(val) => setCustomYield(val)}
+                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[14px] tabular-nums focus:outline-none focus:border-primary"
                   />
                 </div>
               </div>

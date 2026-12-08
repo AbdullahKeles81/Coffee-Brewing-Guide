@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { DESIGN_ASSETS } from '../data/assets.ts';
 import { Icon } from './Icon.tsx';
+import { NumericInput } from './NumericInput.tsx';
 import type { Language, RoastProfile } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
@@ -320,14 +321,15 @@ export function CoffeeManagerModal({
               >
                 {t.restedDaysLabel}
               </label>
-              <input
+              <NumericInput
                 id="coffeeRestedInput"
-                type="number"
                 min={0}
-                max={90}
+                step={1}
+                integer
                 value={restedDays}
-                onChange={(e) => setRestedDays(parseInt(e.target.value, 10) || 0)}
-                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                fallbackValue={0}
+                onCommit={(val) => setRestedDays(val)}
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[13px] tabular-nums focus:outline-none focus:border-primary"
               />
             </div>
           </div>

@@ -348,10 +348,16 @@ export function BrewLogView({
                   <input
                     id="logCoffeeGrams"
                     type="number"
-                    step="0.5"
+                    inputMode="decimal"
+                    min="0.1"
+                    step="0.1"
                     value={coffeeGrams}
                     onChange={(e) => setCoffeeGrams(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px]"
+                    onBlur={() => {
+                      const n = parseFloat(coffeeGrams);
+                      if (!Number.isFinite(n) || n < 0.1) setCoffeeGrams('0.1');
+                    }}
+                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -364,10 +370,16 @@ export function BrewLogView({
                   <input
                     id="logWaterGrams"
                     type="number"
-                    step="5"
+                    inputMode="decimal"
+                    min="1"
+                    step="0.1"
                     value={waterGrams}
                     onChange={(e) => setWaterGrams(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px]"
+                    onBlur={() => {
+                      const n = parseFloat(waterGrams);
+                      if (!Number.isFinite(n) || n < 1) setWaterGrams('1');
+                    }}
+                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -380,12 +392,19 @@ export function BrewLogView({
                   <input
                     id="logScoreInput"
                     type="number"
+                    inputMode="decimal"
                     min="1"
                     max="10"
                     step="0.1"
                     value={score}
                     onChange={(e) => setScore(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px]"
+                    onBlur={() => {
+                      const n = parseFloat(score);
+                      if (!Number.isFinite(n)) setScore('9.0');
+                      else if (n < 1) setScore('1');
+                      else if (n > 10) setScore('10');
+                    }}
+                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
                   />
                 </div>
               </div>
@@ -401,9 +420,16 @@ export function BrewLogView({
                   <input
                     id="logTempInput"
                     type="number"
+                    inputMode="numeric"
+                    min="1"
+                    step="1"
                     value={tempC}
                     onChange={(e) => setTempC(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px]"
+                    onBlur={() => {
+                      const n = parseInt(tempC, 10);
+                      if (!Number.isFinite(n) || n < 1) setTempC('93');
+                    }}
+                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
                   />
                 </div>
                 <div className="flex flex-col gap-1">

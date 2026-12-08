@@ -41,8 +41,8 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         stageKind: 'dose_coffee',
         labelEn: 'Add Coffee Grounds',
         labelTr: 'Kahveyi Ekle',
-        cueEn: 'Add {coffee}g of medium-fine coffee into the rinsed V60 filter and level the bed.',
-        cueTr: 'Islatılmış V60 filtresine {coffee}g orta-ince kahve ekleyin ve yatağı düzleyin.',
+        cueEn: 'Add {coffee}g of medium-fine coffee into the rinsed V60 filter, level the bed, and tare the scale to 0g.',
+        cueTr: 'Islatılmış V60 filtresine {coffee} g orta-ince kahve ekleyin, yatağı düzleyin ve tartıyı sıfırlayın (dara).',
         durationSec: 12,
       },
       {
@@ -54,6 +54,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Tüm kahveyi eşitçe ıslatın, ardından durup CO₂ gaz salınımını bekleyin.',
         durationSec: 36,
         pourDurationSec: 10,
+        waitDurationSec: 26,
         waterPct: 20,
       },
       {
@@ -65,6 +66,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Kağıt kenarına değdirmeden merkezden dışa yavaş dairesel hareketlerle dökün.',
         durationSec: 62,
         pourDurationSec: 36,
+        waitDurationSec: 26,
         waterPct: 42,
       },
       {
@@ -76,6 +78,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Hedef su ağırlığına kadar tamamlayın, ardından düz yatak için süzülmeyi bekleyin.',
         durationSec: 70,
         pourDurationSec: 24,
+        waitDurationSec: 46,
         waterPct: 38,
       },
     ],
@@ -93,8 +96,8 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         stageKind: 'dose_coffee',
         labelEn: 'Add Coarse Coffee',
         labelTr: 'Kalın Öğütülmüş Kahveyi Ekle',
-        cueEn: 'Dose {coffee}g of coarse grounds into the V60 and shake gently to level.',
-        cueTr: 'V60 filtresine {coffee} g kalın öğütülmüş kahve ekleyin ve yüzeyi düzleyin.',
+        cueEn: 'Dose {coffee}g of coarse grounds into the V60, shake gently to level, then tare the scale to 0g.',
+        cueTr: 'V60 filtresine {coffee} g kalın öğütülmüş kahve ekleyin, yüzeyi düzleyin ve tartıyı sıfırlayın (dara).',
         durationSec: 10,
       },
       {
@@ -106,6 +109,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'İlk %20 döküş tat dengesini belirler. Eşitçe dökün ve süzülmesini bekleyin.',
         durationSec: 40,
         pourDurationSec: 10,
+        waitDurationSec: 30,
         waterPct: 20,
       },
       {
@@ -117,6 +121,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'İkinci %20 ile tatlılık-asidite aşamasını tamamlayın ve suyun inmesini bekleyin.',
         durationSec: 40,
         pourDurationSec: 10,
+        waitDurationSec: 30,
         waterPct: 20,
       },
       {
@@ -128,6 +133,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Gövde ve yoğunluk aşamasını dengeli dairesel döküşle başlatın.',
         durationSec: 40,
         pourDurationSec: 10,
+        waitDurationSec: 30,
         waterPct: 20,
       },
       {
@@ -139,6 +145,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Su seviyesini dengeli tutun ve son döküşten önce yüzeyin inmesini bekleyin.',
         durationSec: 40,
         pourDurationSec: 10,
+        waitDurationSec: 30,
         waterPct: 20,
       },
       {
@@ -150,6 +157,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Son %20 suyu sakin bir akışla tamamlayın ve tamamen süzülmesini bekleyin.',
         durationSec: 40,
         pourDurationSec: 10,
+        waitDurationSec: 30,
         waterPct: 20,
       },
     ],
@@ -167,8 +175,8 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         stageKind: 'dose_coffee',
         labelEn: 'Add Coffee Grounds',
         labelTr: 'Kahveyi Ekle',
-        cueEn: 'Add {coffee}g of medium-fine grounds and create a small center divot.',
-        cueTr: '{coffee}g orta-ince kahveyi ekleyin ve merkezde hafif bir çukur açın.',
+        cueEn: 'Add {coffee}g of medium-fine grounds, make a small center divot, and tare the scale to 0g.',
+        cueTr: '{coffee} g orta-ince kahveyi ekleyin, merkezde hafif bir çukur açın ve tartıyı sıfırlayın (dara).',
         durationSec: 10,
       },
       {
@@ -180,6 +188,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Toplam suyun %20’si ile tüm kahveyi nazikçe ıslatın ve gaz çıkışını bekleyin.',
         durationSec: 32,
         pourDurationSec: 10,
+        waitDurationSec: 22,
         waterPct: 20,
       },
       {
@@ -200,6 +209,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Kalan %80 suyu tek ve kesintisiz yavaş dairesel akışla döküp süzülmeye bırakın.',
         durationSec: 130,
         pourDurationSec: 65,
+        waitDurationSec: 65,
         waterPct: 80,
       },
     ],
@@ -217,8 +227,8 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         stageKind: 'dose_coffee',
         labelEn: 'Add Fine-Medium Coffee',
         labelTr: 'Kahveyi Ekle',
-        cueEn: 'Add {coffee}g of coffee into the hot rinsed V60 and level the bed.',
-        cueTr: 'Isıtılmış V60 filtresine {coffee}g kahve ekleyin ve yatağı düzleyin.',
+        cueEn: 'Add {coffee}g of coffee into the hot rinsed V60, level the bed, and tare the scale to 0g.',
+        cueTr: 'Isıtılmış V60 filtresine {coffee} g kahve ekleyin, yatağı düzleyin ve tartıyı sıfırlayın (dara).',
         durationSec: 10,
       },
       {
@@ -230,6 +240,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Tüm kahve tanelerini hızla ıslatmak için suyun %20’sini dökün.',
         durationSec: 32,
         pourDurationSec: 10,
+        waitDurationSec: 22,
         waterPct: 20,
       },
       {
@@ -250,6 +261,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Sıcaklığı korumak için sonraki %20 suyu düzenli bir akışla ekleyin.',
         durationSec: 28,
         pourDurationSec: 12,
+        waitDurationSec: 16,
         waterPct: 20,
       },
       {
@@ -261,6 +273,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Seviye hafifçe indiğinde sonraki %20 suyu yavaş spirallerle dökün.',
         durationSec: 28,
         pourDurationSec: 12,
+        waitDurationSec: 16,
         waterPct: 20,
       },
       {
@@ -272,6 +285,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Tatlı ve temiz ekstraksiyon için %20 suyu merkeze yakın ekleyin.',
         durationSec: 28,
         pourDurationSec: 12,
+        waitDurationSec: 16,
         waterPct: 20,
       },
       {
@@ -283,6 +297,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Hedef su ağırlığına ulaşmak için son %20 suyu tamamlayın.',
         durationSec: 26,
         pourDurationSec: 12,
+        waitDurationSec: 14,
         waterPct: 20,
       },
       {
@@ -317,6 +332,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Filtre tıkanmasını önlemek için önce tüm sıcak suyu kapalı Clever Dripper içine dökün.',
         durationSec: 18,
         pourDurationSec: 14,
+        waitDurationSec: 4,
         waterPct: 100,
       },
       {
@@ -324,8 +340,8 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         stageKind: 'dose_coffee',
         labelEn: 'Add Coffee Grounds',
         labelTr: 'Kahveyi Ekle',
-        cueEn: 'Pour {coffee}g of medium grounds onto the water surface evenly.',
-        cueTr: '{coffee}g orta öğütülmüş kahveyi sıcak suyun üzerine eşitçe dökün.',
+        cueEn: 'Pour {coffee}g of medium grounds onto the water surface evenly, then tare the scale to 0g.',
+        cueTr: '{coffee} g orta öğütülmüş kahveyi sıcak suyun üzerine eşitçe dökün ve tartıyı sıfırlayın (dara).',
         durationSec: 12,
       },
       {
@@ -370,8 +386,8 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         stageKind: 'dose_coffee',
         labelEn: 'Add Coffee First',
         labelTr: 'Önce Kahveyi Ekle',
-        cueEn: 'Add {coffee}g of medium coffee into the rinsed, closed Clever Dripper.',
-        cueTr: 'Islatılmış kapalı Clever Dripper içine önce {coffee}g orta öğütülmüş kahve ekleyin.',
+        cueEn: 'Add {coffee}g of medium coffee into the rinsed, closed Clever Dripper, then tare the scale to 0g.',
+        cueTr: 'Islatılmış kapalı Clever Dripper içine önce {coffee} g orta öğütülmüş kahve ekleyin ve tartıyı sıfırlayın (dara).',
         durationSec: 12,
       },
       {
@@ -383,6 +399,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Tüm kahve yatağını ıslatacak şekilde hedef sıcak suyu kesintisiz dökün.',
         durationSec: 18,
         pourDurationSec: 14,
+        waitDurationSec: 4,
         waterPct: 100,
       },
       {
@@ -427,8 +444,8 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         stageKind: 'dose_coffee',
         labelEn: 'Add Coffee Grounds',
         labelTr: 'Kahveyi Ekle',
-        cueEn: 'Add {coffee}g of medium grounds to the closed Clever filter.',
-        cueTr: 'Kapalı Clever filtresine {coffee}g orta öğütülmüş kahve ekleyin.',
+        cueEn: 'Add {coffee}g of medium grounds to the closed Clever filter, then tare the scale to 0g.',
+        cueTr: 'Kapalı Clever filtresine {coffee} g orta öğütülmüş kahve ekleyin ve tartıyı sıfırlayın (dara).',
         durationSec: 10,
       },
       {
@@ -440,6 +457,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Aromaları açmak için toplam suyun %25’i ile ön demleme yapın.',
         durationSec: 25,
         pourDurationSec: 10,
+        waitDurationSec: 15,
         waterPct: 25,
       },
       {
@@ -460,6 +478,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Kalan %75 sıcak suyu düzenli bir akışla ekleyin.',
         durationSec: 17,
         pourDurationSec: 13,
+        waitDurationSec: 4,
         waterPct: 75,
       },
       {
@@ -503,6 +522,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Önceden ısıtılmış French Press içine önce tüm sıcak suyu dökün.',
         durationSec: 22,
         pourDurationSec: 18,
+        waitDurationSec: 4,
         waterPct: 100,
       },
       {
@@ -510,8 +530,8 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         stageKind: 'dose_coffee',
         labelEn: 'Add Coarse Coffee',
         labelTr: 'Kalın Öğütülmüş Kahveyi Ekle',
-        cueEn: 'Pour {coffee}g of coarse grounds onto the water and gently wet the top crust.',
-        cueTr: '{coffee} g kalın öğütülmüş kahveyi suyun üzerine dökün ve yüzeyi ıslatın.',
+        cueEn: 'Pour {coffee}g of coarse grounds onto the water, gently wet the top crust, then tare the scale to 0g.',
+        cueTr: '{coffee} g kalın öğütülmüş kahveyi suyun üzerine dökün, yüzeyi ıslatın ve tartıyı sıfırlayın (dara).',
         durationSec: 14,
       },
       {
@@ -547,8 +567,8 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         stageKind: 'dose_coffee',
         labelEn: 'Add Coarse Coffee First',
         labelTr: 'Önce Kalın Öğütülmüş Kahveyi Ekle',
-        cueEn: 'Add {coffee}g of coarse grounds into the warm French Press carafe.',
-        cueTr: 'Isıtılmış French Press içine önce {coffee} g kalın öğütülmüş kahve ekleyin.',
+        cueEn: 'Add {coffee}g of coarse grounds into the warm French Press carafe, then tare the scale to 0g.',
+        cueTr: 'Isıtılmış French Press içine önce {coffee} g kalın öğütülmüş kahve ekleyin ve tartıyı sıfırlayın (dara).',
         durationSec: 14,
       },
       {
@@ -560,6 +580,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Tüm kahveyi eşit ıslatacak şekilde sıcak suyu kesintisiz dökün.',
         durationSec: 22,
         pourDurationSec: 18,
+        waitDurationSec: 4,
         waterPct: 100,
       },
       {
@@ -595,8 +616,8 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         stageKind: 'dose_coffee',
         labelEn: 'Add Medium-Coarse Coffee',
         labelTr: 'Kahveyi Ekle',
-        cueEn: 'Add {coffee}g of medium-coarse coffee into the dry French Press vessel.',
-        cueTr: 'Kuru French Press içine {coffee}g orta-kalın öğütülmüş kahve ekleyin.',
+        cueEn: 'Add {coffee}g of medium-coarse coffee into the dry French Press vessel, then tare the scale to 0g.',
+        cueTr: 'Kuru French Press içine {coffee} g orta-kalın öğütülmüş kahve ekleyin ve tartıyı sıfırlayın (dara).',
         durationSec: 12,
       },
       {
@@ -608,6 +629,7 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
         cueTr: 'Tüm taneler ıslanacak şekilde hedef sıcak suyu nazikçe dökün.',
         durationSec: 24,
         pourDurationSec: 20,
+        waitDurationSec: 4,
         waterPct: 100,
       },
       {
@@ -721,9 +743,81 @@ export function resolvePourSequence(
   return getDefaultSequenceForEquipment(equipment);
 }
 
+export interface ResolvedStepDurations {
+  pourDurationSec: number;
+  waitDurationSec: number;
+  totalDurationSec: number;
+}
+
+/**
+ * Resolves exact pour, wait/bloom, and total duration (in seconds) for any step.
+ * Preserves user-entered exact values (e.g. 42s or >600s) without rounding, and
+ * gracefully derives waitDurationSec for legacy saved steps that only stored durationSec.
+ */
+export function resolveStepPourAndWaitDurations(step: PourSequenceStep): ResolvedStepDurations {
+  if (step.stageKind !== 'pour_water') {
+    const total = Math.max(1, Math.round(Number(step.durationSec) || 1));
+    return {
+      pourDurationSec: 0,
+      waitDurationSec: 0,
+      totalDurationSec: total,
+    };
+  }
+
+  const hasExplicitPour =
+    step.pourDurationSec !== undefined && Number.isFinite(Number(step.pourDurationSec));
+  const hasExplicitWait =
+    step.waitDurationSec !== undefined && Number.isFinite(Number(step.waitDurationSec));
+
+  if (hasExplicitPour && hasExplicitWait) {
+    const pour = Math.max(1, Math.round(Number(step.pourDurationSec)));
+    const wait = Math.max(0, Math.round(Number(step.waitDurationSec)));
+    return {
+      pourDurationSec: pour,
+      waitDurationSec: wait,
+      totalDurationSec: pour + wait,
+    };
+  }
+
+  if (hasExplicitPour) {
+    const pour = Math.max(1, Math.round(Number(step.pourDurationSec)));
+    const fallbackTotal = Math.max(pour, Math.round(Number(step.durationSec) || pour));
+    const wait = Math.max(0, fallbackTotal - pour);
+    return {
+      pourDurationSec: pour,
+      waitDurationSec: wait,
+      totalDurationSec: pour + wait,
+    };
+  }
+
+  if (hasExplicitWait) {
+    const wait = Math.max(0, Math.round(Number(step.waitDurationSec)));
+    const rawTotal = Math.round(Number(step.durationSec) || wait + 10);
+    const pour = Math.max(1, rawTotal - wait);
+    return {
+      pourDurationSec: pour,
+      waitDurationSec: wait,
+      totalDurationSec: pour + wait,
+    };
+  }
+
+  const total = Math.max(1, Math.round(Number(step.durationSec) || 10));
+  const pour = total <= 2 ? total : Math.max(1, Math.round(total * 0.45));
+  const wait = Math.max(0, total - pour);
+  return {
+    pourDurationSec: pour,
+    waitDurationSec: wait,
+    totalDurationSec: pour + wait,
+  };
+}
+
+export function getStepTotalDurationSec(step: PourSequenceStep): number {
+  return resolveStepPourAndWaitDurations(step).totalDurationSec;
+}
+
 export function getSequenceTotalDurationSec(sequence: PourSequence): number {
-  const sum = sequence.steps.reduce((acc, s) => acc + Math.max(5, Math.round(s.durationSec || 0)), 0);
-  return Math.max(30, sum);
+  const sum = sequence.steps.reduce((acc, s) => acc + getStepTotalDurationSec(s), 0);
+  return Math.max(1, sum);
 }
 
 export function getSequenceWaterPctSum(sequence: PourSequence): number {
@@ -879,26 +973,28 @@ export function compileSequenceToMilestones(
     .filter((idx) => idx >= 0);
   const lastPourIdx = pourIndices.length > 0 ? pourIndices[pourIndices.length - 1] : -1;
 
-  // Compute duration scaling if caller provided an explicit total duration override
-  const rawDurationSum = normalizedSteps.reduce(
-    (acc, s) => acc + Math.max(5, Math.round(s.durationSec || 10)),
-    0
-  );
-  const targetTotal =
-    targetDurationOverrideSec && targetDurationOverrideSec >= 30
-      ? Math.round(targetDurationOverrideSec)
-      : rawDurationSum;
-  const durationScale = rawDurationSum > 0 ? targetTotal / rawDurationSum : 1;
+  // Compute duration scaling only when caller provided a different explicit override
+  const resolvedStepTimings = normalizedSteps.map((s) => resolveStepPourAndWaitDurations(s));
+  const rawDurationSum = resolvedStepTimings.reduce((acc, t) => acc + t.totalDurationSec, 0);
+  const shouldScale =
+    targetDurationOverrideSec !== undefined &&
+    Number.isFinite(targetDurationOverrideSec) &&
+    targetDurationOverrideSec > 0 &&
+    Math.round(targetDurationOverrideSec) !== rawDurationSum;
+  const targetTotal = shouldScale ? Math.round(targetDurationOverrideSec!) : rawDurationSum;
+  const durationScale = shouldScale && rawDurationSum > 0 ? targetTotal / rawDurationSum : 1;
 
   let cursorSec = 0;
   let cumulativeWater = 0;
 
   return normalizedSteps.map((step, idx) => {
     const isLast = idx === normalizedSteps.length - 1;
-    const rawStepDur = Math.max(5, Math.round(step.durationSec || 10));
-    const scaledDur = isLast
-      ? Math.max(5, targetTotal - cursorSec)
-      : Math.max(5, Math.round(rawStepDur * durationScale));
+    const stepTiming = resolvedStepTimings[idx];
+    const scaledDur = !shouldScale
+      ? stepTiming.totalDurationSec
+      : isLast
+        ? Math.max(1, targetTotal - cursorSec)
+        : Math.max(1, Math.round(stepTiming.totalDurationSec * durationScale));
 
     const startSec = cursorSec;
     const endSec = startSec + scaledDur;
@@ -907,6 +1003,8 @@ export function compileSequenceToMilestones(
     let pourAmountGrams = 0;
     let targetWeightGrams = cumulativeWater;
     let pourDurationSec: number | undefined = undefined;
+    let waitDurationSec: number | undefined = undefined;
+    let pourEndSec: number | undefined = undefined;
 
     if (step.stageKind === 'pour_water') {
       const pct = Math.max(0, Number(step.waterPct) || 0);
@@ -919,12 +1017,21 @@ export function compileSequenceToMilestones(
       }
       targetWeightGrams = cumulativeWater;
 
-      if (step.pourDurationSec && step.pourDurationSec > 0) {
-        const scaledPour = Math.round(step.pourDurationSec * durationScale);
-        pourDurationSec = Math.max(4, Math.min(scaledDur - 2, scaledPour));
+      if (!shouldScale) {
+        pourDurationSec = stepTiming.pourDurationSec;
+        waitDurationSec = stepTiming.waitDurationSec;
+      } else if (stepTiming.waitDurationSec === 0) {
+        pourDurationSec = scaledDur;
+        waitDurationSec = 0;
+      } else if (scaledDur <= 1) {
+        pourDurationSec = 1;
+        waitDurationSec = 0;
       } else {
-        pourDurationSec = Math.max(4, Math.min(scaledDur - 2, Math.round(scaledDur * 0.45)));
+        const scaledPour = Math.round(stepTiming.pourDurationSec * durationScale);
+        pourDurationSec = Math.max(1, Math.min(scaledDur - 1, scaledPour));
+        waitDurationSec = Math.max(0, scaledDur - pourDurationSec);
       }
+      pourEndSec = startSec + pourDurationSec;
     }
 
     const sub = phaseSubtitleForKind(step.stageKind);
@@ -940,6 +1047,8 @@ export function compileSequenceToMilestones(
       startSec,
       endSec,
       pourDurationSec,
+      waitDurationSec,
+      pourEndSec,
       waterPct: step.stageKind === 'pour_water' ? step.waterPct : undefined,
       cue: interpolateCue(step.cueEn, safeCoffee, safeWater),
       cueTr: interpolateCue(step.cueTr, safeCoffee, safeWater),
@@ -1038,8 +1147,8 @@ export function createDefaultStepForKind(
         stageKind,
         labelEn: 'Add Coffee Grounds',
         labelTr: 'Kahveyi Ekle',
-        cueEn: 'Add {coffee}g of freshly ground coffee evenly.',
-        cueTr: '{coffee}g taze öğütülmüş kahveyi eşitçe ekleyin.',
+        cueEn: 'Add {coffee}g of freshly ground coffee evenly, then tare the scale to 0g.',
+        cueTr: '{coffee} g taze öğütülmüş kahveyi eşitçe ekleyin ve tartıyı sıfırlayın (dara).',
         durationSec: 12,
       };
     case 'pour_water':
@@ -1052,6 +1161,7 @@ export function createDefaultStepForKind(
         cueTr: 'Hedef ağırlığa kadar yavaş ve düzenli bir akışla dökün.',
         durationSec: 40,
         pourDurationSec: 14,
+        waitDurationSec: 26,
         waterPct: 20,
       };
     case 'swirl':

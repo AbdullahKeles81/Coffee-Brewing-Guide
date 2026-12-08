@@ -35,6 +35,8 @@ interface BrewRitual3DCanvasProps {
   hasCoffeeDosed?: boolean;
   agitationKind?: BrewAgitationKind | null;
   ingredientOrder?: 'coffee_first' | 'water_first';
+  isBloomWait?: boolean;
+  isPourWait?: boolean;
   lang: Language;
   t: Translations;
   onSaveToLog?: () => void;
@@ -86,6 +88,8 @@ export function BrewRitual3DCanvas({
   hasCoffeeDosed = true,
   agitationKind = null,
   ingredientOrder,
+  isBloomWait = false,
+  isPourWait = false,
   t,
   onSaveToLog,
 }: BrewRitual3DCanvasProps) {
@@ -145,6 +149,9 @@ export function BrewRitual3DCanvas({
             ? Math.round(targetWaterGrams * 0.65 * 10) / 10
             : targetWaterGrams;
 
+  const activeBloomWait = previewOverride === 'auto' && effectivePhase === 'waiting' && isBloomWait;
+  const activePourWait = previewOverride === 'auto' && effectivePhase === 'waiting' && isPourWait;
+
   const effectiveScaleLabel =
     effectivePhase === 'idle'
       ? 'READY'
@@ -164,7 +171,11 @@ export function BrewRitual3DCanvas({
                 : 'VALVE'
               : effectivePhase === 'ready'
                 ? 'DONE'
-                : 'STEEP';
+                : activeBloomWait
+                  ? 'BLOOM'
+                  : activePourWait
+                    ? 'WAIT'
+                    : 'STEEP';
 
   // Mutable ref read by the WebGL loop without tearing down the canvas
   const sceneStateRef = useRef({
@@ -178,6 +189,7 @@ export function BrewRitual3DCanvas({
     hasCoffee: effectiveHasCoffee,
     agitationKind,
     ingredientOrder: resolvedOrder,
+    isBloomWait: activeBloomWait,
     userOrbiting: false,
   });
 
@@ -193,6 +205,7 @@ export function BrewRitual3DCanvas({
     sceneStateRef.current.hasCoffee = effectiveHasCoffee;
     sceneStateRef.current.agitationKind = agitationKind;
     sceneStateRef.current.ingredientOrder = resolvedOrder;
+    sceneStateRef.current.isBloomWait = activeBloomWait;
     if (prevPhase !== effectivePhase) {
       sceneStateRef.current.userOrbiting = false;
     }
@@ -207,6 +220,7 @@ export function BrewRitual3DCanvas({
     effectiveHasCoffee,
     agitationKind,
     resolvedOrder,
+    activeBloomWait,
   ]);
 
   // Keyboard shortcut 'H' to toggle collapsible dock in Cinema mode
@@ -505,6 +519,7 @@ export function BrewRitual3DCanvas({
         scaleLabel,
         hasCoffee,
         agitationKind: activeAgitation,
+        isBloomWait: bloomWaitActive,
       } = sceneStateRef.current;
 
       // Update LIVE dynamic digital scale OLED display!
@@ -671,19 +686,25 @@ export function BrewRitual3DCanvas({
           ? 0.59 + Math.sin(elapsed * 4.5) * 0.012
           : isAgitating
             ? 0.58 + Math.sin(elapsed * 6.0) * 0.016
-            : isWaiting
-              ? 0.57 + Math.sin(elapsed * 1.8) * 0.015
-              : 0.53;
+            : isWaiting && bloomWaitActive
+              ? 0.605 + Math.sin(elapsed * 2.2) * 0.018
+              : isWaiting
+                ? 0.57 + Math.sin(elapsed * 1.8) * 0.015
+                : 0.53;
         rig.groundsBedMesh.position.y = THREE.MathUtils.damp(
           rig.groundsBedMesh.position.y,
           bedRise,
           poseRate,
           dt
         );
+        rig.groundsBedMesh.rotation.x = -Math.PI / 2;
+        rig.groundsBedMesh.rotation.y = 0;
         if (isAgitating) {
-          rig.groundsBedMesh.rotation.y += dt * 2.4;
+          rig.groundsBedMesh.rotation.z += dt * 2.4;
           rig.bloomFoamRing.rotation.z += dt * 2.4;
         }
+        const foamTargetScale = isWaiting && bloomWaitActive ? 1.08 + Math.sin(elapsed * 2.2) * 0.04 : 1.0;
+        rig.bloomFoamRing.scale.set(foamTargetScale, foamTargetScale, 1);
         rig.bloomFoamRing.position.y = rig.groundsBedMesh.position.y + 0.015;
 
         // Carafe liquid stays 0 during idle & coffee dosing (before water), scaled proportionally to 800 ml capacity
@@ -904,8 +925,10 @@ export function BrewRitual3DCanvas({
               ? 0.025 + Math.sin(elapsed * 5.8) * 0.012
               : 0.02;
         rig.fpCrustMesh.position.y = 0.19 + fpLiquidLevel * 1.42 - crustSinkOffset;
+        rig.fpCrustMesh.rotation.x = 0;
+        rig.fpCrustMesh.rotation.z = 0;
         if (isAgitating) {
-          rig.fpCrustMesh.rotation.z += dt * 3.0;
+          rig.fpCrustMesh.rotation.y += dt * 3.0;
         }
         rig.fpBottomGrounds.visible =
           isDraining || isReady || (!showFpLiquid && hasCoffee && !isIdle);
@@ -1115,7 +1138,9 @@ export function BrewRitual3DCanvas({
                 ? t.scenePlungingTitle
                 : t.sceneDrainingTitle
               : effectivePhase === 'waiting'
-                ? t.sceneWaitingTitle
+                ? activeBloomWait
+                  ? t.sceneBloomTitle
+                  : t.sceneWaitingTitle
                 : t.sceneReadyTitle;
 
   const statusIcon =
@@ -1156,6 +1181,7 @@ export function BrewRitual3DCanvas({
       data-testid="brew-3d-stage"
       data-equipment={equipment}
       data-phase={effectivePhase}
+      data-subphase={activeBloomWait ? 'bloom_wait' : activePourWait ? 'pour_wait' : effectivePhase}
       data-order={resolvedOrder}
       data-agitation={agitationKind || 'none'}
       className={

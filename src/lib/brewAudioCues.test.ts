@@ -66,11 +66,11 @@ test('formatVoiceCallout returns natural EN and TR hands-free phrases including 
   const milestones = buildMilestonesForBrew(20, 300, 'v60', 180);
   assert.equal(
     formatVoiceCallout('dose', 'en', { coffeeGrams: 20 }),
-    'Add 20 grams of coffee.'
+    'Add 20 grams of coffee, then tare the scale.'
   );
   assert.equal(
     formatVoiceCallout('dose', 'tr', { coffeeGrams: 20 }),
-    '20 gram kahve ekleyin.'
+    '20 gram kahve ekleyin ve tartıyı sıfırlayın.'
   );
   assert.equal(
     formatVoiceCallout('pour', 'tr', { coffeeGrams: 20, milestone: milestones[1] }),
@@ -96,3 +96,42 @@ test('formatVoiceCallout returns natural EN and TR hands-free phrases including 
   );
   assert.equal(formatVoiceCallout('countdown_tick', 'en', { coffeeGrams: 20 }), null);
 });
+
+test('resolveBrewTickCue emits wait/bloom cue at pourEndSec and formats EN/TR voice callouts', () => {
+  const milestones = buildMilestonesForBrew(20, 300, 'v60', 180);
+  const bloomStep = milestones[1];
+  assert.ok(bloomStep.pourEndSec !== undefined);
+  assert.ok((bloomStep.waitDurationSec ?? 0) > 0);
+
+  // One second before pour ends -> no wait cue yet
+  assert.equal(
+    resolveBrewTickCue(bloomStep.pourEndSec - 1, milestones, 1, 180),
+    null
+  );
+
+  // Exact second pour finishes -> wait/bloom cue fires on the same stepIndex
+  const waitEvent = resolveBrewTickCue(bloomStep.pourEndSec, milestones, 1, 180);
+  assert.equal(waitEvent?.kind, 'wait');
+  assert.equal(waitEvent?.stepIndex, 1);
+
+  const enBloomPhrase = formatVoiceCallout('wait', 'en', {
+    coffeeGrams: 20,
+    milestone: bloomStep,
+  });
+  assert.match(enBloomPhrase || '', /bloom/i);
+
+  const trBloomPhrase = formatVoiceCallout('wait', 'tr', {
+    coffeeGrams: 20,
+    milestone: bloomStep,
+  });
+  assert.match(trBloomPhrase || '', /bloom/i);
+
+  // Non-bloom pour step uses generic wait phrase
+  const mainStep = milestones[2];
+  const enWaitPhrase = formatVoiceCallout('wait', 'en', {
+    coffeeGrams: 20,
+    milestone: mainStep,
+  });
+  assert.match(enWaitPhrase || '', /wait/i);
+});
+

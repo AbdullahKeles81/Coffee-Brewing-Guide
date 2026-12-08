@@ -880,12 +880,19 @@ export function FilterRecipesView({
                   <input
                     id="recipePointsInput"
                     type="number"
+                    inputMode="decimal"
                     min={1}
                     max={10}
-                    step={0.5}
+                    step={0.1}
                     value={formPoints}
                     onChange={(e) => setFormPoints(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                    onBlur={() => {
+                      const n = parseFloat(formPoints);
+                      if (!Number.isFinite(n)) setFormPoints('9.0');
+                      else if (n < 1) setFormPoints('1');
+                      else if (n > 10) setFormPoints('10');
+                    }}
+                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[13px] tabular-nums focus:outline-none focus:border-primary"
                   />
                 </div>
               </div>

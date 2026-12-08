@@ -15,7 +15,10 @@ import {
   normalizeEquipmentKind,
   CARAFE_CAPACITY_ML,
   calculateVesselFillRatio,
+  resolveActiveStepSubPhase,
+  resolveSessionScaleState,
 } from './brewMath';
+import { POUR_SEQUENCE_PRESETS, createDefaultStepForKind } from './pourSequences';
 
 test('calculateRatioBreakdown matches V60 standard 20g @ 1:15 = 300ml', () => {
   const b = calculateRatioBreakdown(20.0, 15.0);
@@ -167,3 +170,222 @@ test('calculateVesselFillRatio scales against 800 ml carafe capacity and caps re
   assert.equal(calculateVesselFillRatio(950), 1);
   assert.equal(calculateVesselFillRatio(1200), 1);
 });
+
+test('resolveSessionScaleState tares scale to 0g after coffee dosing across Coffee-First, Water-First, and custom sequences', () => {
+  // 1. Coffee-First (V60: Dose 20g -> Bloom 60g -> Main 186g -> Final 300g)
+  const v60Steps = buildMilestonesForBrew(20, 300, 'v60', 180);
+
+  // Idle before start
+  assert.deepEqual(
+    resolveSessionScaleState({
+      hasStarted: false,
+      milestones: v60Steps,
+      activeStepIdx: 0,
+      currentWeight: 0,
+      coffeeGrams: 20,
+    }),
+    { displayWeightGrams: 0, isTaredAfterDose: false, isJustTared: false }
+  );
+
+  // Step 0: Dosing 20g coffee
+  assert.deepEqual(
+    resolveSessionScaleState({
+      hasStarted: true,
+      milestones: v60Steps,
+      activeStepIdx: 0,
+      currentWeight: 0,
+      coffeeGrams: 20,
+    }),
+    { displayWeightGrams: 20, isTaredAfterDose: false, isJustTared: false }
+  );
+
+  // Step 1 start: Immediately tared to 0g before water pours
+  assert.deepEqual(
+    resolveSessionScaleState({
+      hasStarted: true,
+      milestones: v60Steps,
+      activeStepIdx: 1,
+      currentWeight: 0,
+      coffeeGrams: 20,
+    }),
+    { displayWeightGrams: 0, isTaredAfterDose: true, isJustTared: true }
+  );
+
+  // Step 1 mid-pour: Counts from 0g -> 60g
+  assert.deepEqual(
+    resolveSessionScaleState({
+      hasStarted: true,
+      milestones: v60Steps,
+      activeStepIdx: 1,
+      currentWeight: 60,
+      coffeeGrams: 20,
+    }),
+    { displayWeightGrams: 60, isTaredAfterDose: true, isJustTared: true }
+  );
+
+  // Step 2: Still post-tare, no longer "just tared"
+  assert.deepEqual(
+    resolveSessionScaleState({
+      hasStarted: true,
+      milestones: v60Steps,
+      activeStepIdx: 2,
+      currentWeight: 186,
+      coffeeGrams: 20,
+    }),
+    { displayWeightGrams: 186, isTaredAfterDose: true, isJustTared: false }
+  );
+
+  // 2. Water-First (Clever / French Press: Water 266.66g -> Dose 20g -> Steep -> Release)
+  const cleverSteps = buildMilestonesForBrew(20, 266.66, 'clever', 180);
+
+  // Step 0: Pouring water first reads live water weight
+  assert.deepEqual(
+    resolveSessionScaleState({
+      hasStarted: true,
+      milestones: cleverSteps,
+      activeStepIdx: 0,
+      currentWeight: 266.66,
+      coffeeGrams: 20,
+    }),
+    { displayWeightGrams: 266.66, isTaredAfterDose: false, isJustTared: false }
+  );
+
+  // Step 1: Adding 20g coffee onto 266.66g water displays combined 286.7g
+  assert.deepEqual(
+    resolveSessionScaleState({
+      hasStarted: true,
+      milestones: cleverSteps,
+      activeStepIdx: 1,
+      currentWeight: 266.66,
+      coffeeGrams: 20,
+    }),
+    { displayWeightGrams: 286.7, isTaredAfterDose: false, isJustTared: false }
+  );
+
+  // Step 2 (Steep): Scale tares to 0g right after coffee dosing
+  assert.deepEqual(
+    resolveSessionScaleState({
+      hasStarted: true,
+      milestones: cleverSteps,
+      activeStepIdx: 2,
+      currentWeight: 266.66,
+      coffeeGrams: 20,
+    }),
+    { displayWeightGrams: 0, isTaredAfterDose: true, isJustTared: true }
+  );
+
+  // Step 3 (Release): Remains tared at 0g
+  assert.deepEqual(
+    resolveSessionScaleState({
+      hasStarted: true,
+      milestones: cleverSteps,
+      activeStepIdx: 3,
+      currentWeight: 266.66,
+      coffeeGrams: 20,
+    }),
+    { displayWeightGrams: 0, isTaredAfterDose: true, isJustTared: false }
+  );
+
+  // 3. Custom sequence with a water pour AFTER mid-brew coffee dosing
+  const customMilestones = [
+    { stageKind: 'pour_water' as const, targetWeightGrams: 100 },
+    { stageKind: 'dose_coffee' as const, targetWeightGrams: 100 },
+    { stageKind: 'pour_water' as const, targetWeightGrams: 250 },
+  ];
+  assert.deepEqual(
+    resolveSessionScaleState({
+      hasStarted: true,
+      milestones: customMilestones,
+      activeStepIdx: 2,
+      currentWeight: 165,
+      coffeeGrams: 18,
+    }),
+    { displayWeightGrams: 65, isTaredAfterDose: true, isJustTared: true }
+  );
+});
+
+test('all preset and default dose_coffee steps instruct taring the scale in EN and TR', () => {
+  for (const preset of POUR_SEQUENCE_PRESETS) {
+    const doseSteps = preset.steps.filter((s) => s.stageKind === 'dose_coffee');
+    assert.ok(doseSteps.length >= 1, `Expected dose_coffee step in ${preset.id}`);
+    for (const step of doseSteps) {
+      assert.match(step.cueEn, /tare/i, `${preset.id} EN cue should mention taring`);
+      assert.match(step.cueTr, /sıfırla/i, `${preset.id} TR cue should mention sıfırla`);
+    }
+  }
+
+  const defaultDose = createDefaultStepForKind('dose_coffee', 'v60');
+  assert.match(defaultDose.cueEn, /tare/i);
+  assert.match(defaultDose.cueTr, /sıfırla/i);
+
+  for (const method of ['v60', 'clever', 'frenchpress'] as const) {
+    const fallbackDose = buildMilestonesForBrew(20, 300, method, 180).find(
+      (m) => m.stageKind === 'dose_coffee'
+    );
+    assert.ok(fallbackDose);
+    assert.match(fallbackDose.cue, /tare/i);
+    assert.match(fallbackDose.cueTr, /sıfırla/i);
+  }
+});
+
+test('resolveActiveStepSubPhase and deriveBrewVisualPhase distinguish pouring vs wait/bloom phases cleanly', () => {
+  const bloomMilestone = {
+    id: 'm2_bloom',
+    title: 'Step 2: Wet & Bloom',
+    phaseSubtitle: 'Water Pour',
+    stageKind: 'pour_water' as const,
+    pourAmountGrams: 60,
+    targetWeightGrams: 60,
+    startSec: 12,
+    pourDurationSec: 10,
+    waitDurationSec: 42,
+    pourEndSec: 22,
+    endSec: 64,
+  };
+
+  // Mid-pour (elapsed 17s < pourEndSec 22s)
+  const pouringState = resolveActiveStepSubPhase({
+    hasStarted: true,
+    isComplete: false,
+    activeStep: bloomMilestone,
+    elapsedSec: 17,
+  });
+  assert.equal(pouringState.subPhase, 'pouring');
+  assert.equal(pouringState.isBloomWait, false);
+  assert.equal(pouringState.phaseRemainingSec, 5);
+  assert.equal(
+    deriveBrewVisualPhase({
+      hasStarted: true,
+      isReady: false,
+      isRunning: true,
+      activeStep: bloomMilestone,
+      currentWeight: 30,
+      elapsedSec: 17,
+    }),
+    'pouring'
+  );
+
+  // Exact transition to wait/bloom (elapsed 22s === pourEndSec 22s)
+  const bloomWaitStart = resolveActiveStepSubPhase({
+    hasStarted: true,
+    isComplete: false,
+    activeStep: bloomMilestone,
+    elapsedSec: 22,
+  });
+  assert.equal(bloomWaitStart.subPhase, 'waiting');
+  assert.equal(bloomWaitStart.isBloomWait, true);
+  assert.equal(bloomWaitStart.phaseRemainingSec, 42);
+  assert.equal(
+    deriveBrewVisualPhase({
+      hasStarted: true,
+      isReady: false,
+      isRunning: true,
+      activeStep: bloomMilestone,
+      currentWeight: 60,
+      elapsedSec: 22,
+    }),
+    'waiting'
+  );
+});
+
+

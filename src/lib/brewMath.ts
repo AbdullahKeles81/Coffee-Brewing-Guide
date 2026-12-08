@@ -8,6 +8,7 @@ import type {
   BrewMilestone,
   ActiveSessionConfig,
   BrewEquipmentKind,
+  BrewStepSubPhase,
   BrewVisualPhase,
   PourSequence,
 } from '../types/brew.ts';
@@ -204,6 +205,8 @@ export function buildMilestonesForBrew(
         startSec: 0,
         endSec: waterEnd,
         pourDurationSec: Math.max(6, waterEnd - 3),
+        waitDurationSec: Math.max(0, waterEnd - Math.max(6, waterEnd - 3)),
+        pourEndSec: Math.max(6, waterEnd - 3),
         cue: 'Pour the full hot water weight into the closed Clever Dripper first to keep the filter unclogged.',
         cueTr: 'Filtre tıkanmasını önlemek için önce tüm sıcak suyu kapalı Clever Dripper içine dökün.',
         stageKind: 'pour_water',
@@ -219,8 +222,8 @@ export function buildMilestonesForBrew(
         pourAmountGrams: 0,
         startSec: waterEnd,
         endSec: doseEnd,
-        cue: `Pour ${coffeeRounded}g of medium grounds onto the water and stir gently so all grounds submerge.`,
-        cueTr: `${coffeeRounded}g orta öğütülmüş kahveyi suyun üzerine dökün ve tüm taneler ıslanacak şekilde nazikçe karıştırın.`,
+        cue: `Pour ${coffeeRounded}g of medium grounds onto the water, stir gently so all grounds submerge, then tare the scale to 0g.`,
+        cueTr: `${coffeeRounded} g orta öğütülmüş kahveyi suyun üzerine dökün, nazikçe karıştırın ve ardından tartıyı sıfırlayın (dara).`,
         stageKind: 'dose_coffee',
       },
       {
@@ -277,6 +280,8 @@ export function buildMilestonesForBrew(
         startSec: 0,
         endSec: waterEnd,
         pourDurationSec: Math.max(6, waterEnd - 3),
+        waitDurationSec: Math.max(0, waterEnd - Math.max(6, waterEnd - 3)),
+        pourEndSec: Math.max(6, waterEnd - 3),
         cue: 'Pour the full hot water weight into the preheated French Press carafe first.',
         cueTr: 'Önceden ısıtılmış French Press içine önce tüm sıcak suyu dökün.',
         stageKind: 'pour_water',
@@ -292,8 +297,8 @@ export function buildMilestonesForBrew(
         pourAmountGrams: 0,
         startSec: waterEnd,
         endSec: doseEnd,
-        cue: `Pour ${coffeeRounded}g of coarse grounds into the water and gently wet the top crust.`,
-        cueTr: `${coffeeRounded}g kalın öğütülmüş kahveyi suyun üzerine dökün ve yüzeydeki taneleri nazikçe ıslatın.`,
+        cue: `Pour ${coffeeRounded}g of coarse grounds into the water, gently wet the top crust, then tare the scale to 0g.`,
+        cueTr: `${coffeeRounded} g kalın öğütülmüş kahveyi suyun üzerine dökün, yüzeyi nazikçe ıslatın ve tartıyı sıfırlayın (dara).`,
         stageKind: 'dose_coffee',
       },
       {
@@ -343,6 +348,10 @@ export function buildMilestonesForBrew(
   const mainSpan = mainPourEnd - bloomEnd;
   const finalSpan = totalSec - mainPourEnd;
 
+  const bloomPourSec = Math.max(5, Math.min(11, Math.round(bloomSpan * 0.3)));
+  const mainPourSec = Math.max(8, Math.round(mainSpan * 0.6));
+  const finalPourSec = Math.max(8, Math.round(finalSpan * 0.35));
+
   return [
     {
       id: 'm1',
@@ -355,8 +364,8 @@ export function buildMilestonesForBrew(
       pourAmountGrams: 0,
       startSec: 0,
       endSec: doseEnd,
-      cue: `Add ${coffeeRounded}g of medium-fine coffee into the rinsed V60 filter and level the bed.`,
-      cueTr: `Islatılmış V60 filtresine önce ${coffeeRounded}g orta-ince kahveyi dökün ve yatağı düzleyin.`,
+      cue: `Add ${coffeeRounded}g of medium-fine coffee into the rinsed V60 filter, level the bed, and tare the scale to 0g.`,
+      cueTr: `Islatılmış V60 filtresine önce ${coffeeRounded} g orta-ince kahveyi dökün, yatağı düzleyin ve tartıyı sıfırlayın (dara).`,
       stageKind: 'dose_coffee',
     },
     {
@@ -371,7 +380,9 @@ export function buildMilestonesForBrew(
       startSec: doseEnd,
       endSec: bloomEnd,
       // Pour bloom water in ~10s, then park kettle on coaster to visibly bloom & drip!
-      pourDurationSec: Math.max(5, Math.min(11, Math.round(bloomSpan * 0.3))),
+      pourDurationSec: bloomPourSec,
+      waitDurationSec: Math.max(0, bloomSpan - bloomPourSec),
+      pourEndSec: doseEnd + bloomPourSec,
       cue: 'Saturate all grounds evenly with hot water, then pause and let CO₂ bloom gently.',
       cueTr: 'Tüm kahve yatağını eşitçe ıslatın, ardından durup CO₂ gaz salınımını (bloom) bekleyin.',
       stageKind: 'pour_water',
@@ -388,7 +399,9 @@ export function buildMilestonesForBrew(
       startSec: bloomEnd,
       endSec: mainPourEnd,
       // Pour for ~60% of stage then let slurry settle briefly before final top-up
-      pourDurationSec: Math.max(8, Math.round(mainSpan * 0.6)),
+      pourDurationSec: mainPourSec,
+      waitDurationSec: Math.max(0, mainSpan - mainPourSec),
+      pourEndSec: bloomEnd + mainPourSec,
       cue: 'Pour in slow concentric spirals from center outward, keeping clear of the paper edges.',
       cueTr: 'Kağıt kenarına değdirmeden merkezden dışa doğru yavaş dairesel hareketlerle dökün.',
       stageKind: 'pour_water',
@@ -405,7 +418,9 @@ export function buildMilestonesForBrew(
       startSec: mainPourEnd,
       endSec: totalSec,
       // Top up during first ~35% of stage, then park kettle for authentic clean drawdown!
-      pourDurationSec: Math.max(8, Math.round(finalSpan * 0.35)),
+      pourDurationSec: finalPourSec,
+      waitDurationSec: Math.max(0, finalSpan - finalPourSec),
+      pourEndSec: mainPourEnd + finalPourSec,
       cue: 'Top up steadily to final target weight, then park the kettle for a clean drawdown to a flat bed.',
       cueTr: 'Hedef su ağırlığına kadar merkezden tamamlayın, ardından temiz süzülme için bekleyin.',
       stageKind: 'pour_water',
@@ -438,10 +453,11 @@ export function createSessionConfig(params: {
     params.pourSequence,
     params.pourSequenceId
   );
+  const sequenceTotalSec = getSequenceTotalDurationSec(resolvedSequence);
   const finalDurationSec =
-    params.targetDurationSec && params.targetDurationSec >= 30
+    params.targetDurationSec !== undefined && params.targetDurationSec > 0
       ? Math.round(params.targetDurationSec)
-      : getSequenceTotalDurationSec(resolvedSequence);
+      : sequenceTotalSec;
 
   const milestones = compileSequenceToMilestones(
     resolvedSequence,
@@ -476,12 +492,131 @@ export function createSessionConfig(params: {
   };
 }
 
+export interface ActiveStepSubPhaseState {
+  subPhase: BrewStepSubPhase;
+  isBloomWait: boolean;
+  phaseElapsedSec: number;
+  phaseDurationSec: number;
+  phaseRemainingSec: number;
+  phaseProgressPct: number;
+}
+
+export function isBloomMilestone(
+  step?: Pick<BrewMilestone, 'id' | 'title' | 'phaseSubtitle'>
+): boolean {
+  if (!step) return false;
+  return /bloom|ön demleme|degassing/i.test(
+    `${step.id} ${step.title} ${step.phaseSubtitle}`
+  );
+}
+
+/**
+ * Computes exact sub-phase state for the currently active milestone:
+ * - For `pour_water` steps with a pour/wait split, distinguishes `'pouring'` (`[startSec, pourEndSec)`)
+ *   from `'waiting'` (`[pourEndSec, endSec)`).
+ * - For non-pour steps, returns `'active'` spanning `[startSec, endSec)`.
+ */
+export function resolveActiveStepSubPhase(params: {
+  hasStarted: boolean;
+  isComplete: boolean;
+  activeStep:
+    | Pick<
+        BrewMilestone,
+        | 'id'
+        | 'title'
+        | 'phaseSubtitle'
+        | 'stageKind'
+        | 'startSec'
+        | 'endSec'
+        | 'pourDurationSec'
+        | 'waitDurationSec'
+        | 'pourEndSec'
+      >
+    | undefined;
+  elapsedSec: number;
+}): ActiveStepSubPhaseState {
+  const { hasStarted, isComplete, activeStep, elapsedSec } = params;
+  if (isComplete) {
+    return {
+      subPhase: 'complete',
+      isBloomWait: false,
+      phaseElapsedSec: 0,
+      phaseDurationSec: 0,
+      phaseRemainingSec: 0,
+      phaseProgressPct: 100,
+    };
+  }
+  if (!hasStarted || !activeStep) {
+    return {
+      subPhase: 'idle',
+      isBloomWait: false,
+      phaseElapsedSec: 0,
+      phaseDurationSec: 0,
+      phaseRemainingSec: 0,
+      phaseProgressPct: 0,
+    };
+  }
+
+  const totalStepSpan = Math.max(1, activeStep.endSec - activeStep.startSec);
+
+  if (activeStep.stageKind === 'pour_water') {
+    const pourDur =
+      activeStep.pourDurationSec !== undefined
+        ? Math.max(1, activeStep.pourDurationSec)
+        : totalStepSpan;
+    const pourEnd =
+      activeStep.pourEndSec !== undefined
+        ? activeStep.pourEndSec
+        : Math.min(activeStep.endSec, activeStep.startSec + pourDur);
+    const waitDur =
+      activeStep.waitDurationSec !== undefined
+        ? Math.max(0, activeStep.waitDurationSec)
+        : Math.max(0, activeStep.endSec - pourEnd);
+
+    if (waitDur > 0 && elapsedSec >= pourEnd) {
+      const waitElapsed = Math.max(0, Math.min(waitDur, elapsedSec - pourEnd));
+      return {
+        subPhase: 'waiting',
+        isBloomWait: isBloomMilestone(activeStep),
+        phaseElapsedSec: waitElapsed,
+        phaseDurationSec: waitDur,
+        phaseRemainingSec: Math.max(0, activeStep.endSec - elapsedSec),
+        phaseProgressPct: Math.min(100, Math.max(0, (waitElapsed / Math.max(1, waitDur)) * 100)),
+      };
+    }
+
+    const activePourDur = Math.max(1, pourEnd - activeStep.startSec);
+    const pourElapsed = Math.max(0, Math.min(activePourDur, elapsedSec - activeStep.startSec));
+    return {
+      subPhase: 'pouring',
+      isBloomWait: false,
+      phaseElapsedSec: pourElapsed,
+      phaseDurationSec: activePourDur,
+      phaseRemainingSec: Math.max(0, pourEnd - elapsedSec),
+      phaseProgressPct: Math.min(100, Math.max(0, (pourElapsed / activePourDur) * 100)),
+    };
+  }
+
+  const stepElapsed = Math.max(0, Math.min(totalStepSpan, elapsedSec - activeStep.startSec));
+  return {
+    subPhase: 'active',
+    isBloomWait: false,
+    phaseElapsedSec: stepElapsed,
+    phaseDurationSec: totalStepSpan,
+    phaseRemainingSec: Math.max(0, activeStep.endSec - elapsedSec),
+    phaseProgressPct: Math.min(100, Math.max(0, (stepElapsed / totalStepSpan) * 100)),
+  };
+}
+
 export function deriveBrewVisualPhase(params: {
   hasStarted: boolean;
   isReady: boolean;
   isRunning: boolean;
-  activeStep: Pick<BrewMilestone, 'pourAmountGrams' | 'targetWeightGrams' | 'stageKind'> | undefined;
+  activeStep:
+    | Pick<BrewMilestone, 'pourAmountGrams' | 'targetWeightGrams' | 'stageKind' | 'pourEndSec'>
+    | undefined;
   currentWeight: number;
+  elapsedSec?: number;
 }): BrewVisualPhase {
   if (params.isReady) return 'ready';
   if (!params.hasStarted) return 'idle';
@@ -494,6 +629,14 @@ export function deriveBrewVisualPhase(params: {
   if (kind === 'steep') return 'waiting';
 
   if (
+    kind === 'pour_water' &&
+    params.elapsedSec !== undefined &&
+    params.activeStep.pourEndSec !== undefined
+  ) {
+    return params.elapsedSec < params.activeStep.pourEndSec ? 'pouring' : 'waiting';
+  }
+
+  if (
     params.activeStep.pourAmountGrams > 0 &&
     params.currentWeight < params.activeStep.targetWeightGrams
   ) {
@@ -502,3 +645,69 @@ export function deriveBrewVisualPhase(params: {
   return 'waiting';
 }
 
+export interface SessionScaleState {
+  displayWeightGrams: number;
+  isTaredAfterDose: boolean;
+  isJustTared: boolean;
+}
+
+/**
+ * Resolves the live digital scale reading with automatic post-dosing taring across all brew methods:
+ * - Before starting: 0g.
+ * - During a `dose_coffee` step: displays the coffee dose (plus any water already in the vessel for Water-First).
+ * - Immediately after any `dose_coffee` step: tares the scale to 0g relative to the pre-dose weight,
+ *   so Coffee-First pours count from 0g → target and Water-First immersion steps reset cleanly to 0g.
+ */
+export function resolveSessionScaleState(params: {
+  hasStarted: boolean;
+  milestones: Pick<BrewMilestone, 'stageKind' | 'targetWeightGrams'>[];
+  activeStepIdx: number;
+  currentWeight: number;
+  coffeeGrams: number;
+}): SessionScaleState {
+  const { hasStarted, milestones, activeStepIdx, currentWeight, coffeeGrams } = params;
+  if (!hasStarted || milestones.length === 0) {
+    return {
+      displayWeightGrams: 0,
+      isTaredAfterDose: false,
+      isJustTared: false,
+    };
+  }
+
+  const clampedIdx = Math.min(Math.max(0, activeStepIdx), milestones.length - 1);
+  const activeStep = milestones[clampedIdx];
+
+  if (activeStep.stageKind === 'dose_coffee') {
+    const rawWeight =
+      currentWeight <= 0 ? coffeeGrams : round1(currentWeight + coffeeGrams);
+    return {
+      displayWeightGrams: Math.max(0, rawWeight),
+      isTaredAfterDose: false,
+      isJustTared: false,
+    };
+  }
+
+  let lastDoseIdx = -1;
+  for (let i = clampedIdx - 1; i >= 0; i--) {
+    if (milestones[i].stageKind === 'dose_coffee') {
+      lastDoseIdx = i;
+      break;
+    }
+  }
+
+  if (lastDoseIdx >= 0) {
+    const waterAtTare = milestones[lastDoseIdx].targetWeightGrams || 0;
+    const taredWeight = Math.max(0, round2(currentWeight - waterAtTare));
+    return {
+      displayWeightGrams: taredWeight,
+      isTaredAfterDose: true,
+      isJustTared: clampedIdx === lastDoseIdx + 1,
+    };
+  }
+
+  return {
+    displayWeightGrams: Math.max(0, round2(currentWeight)),
+    isTaredAfterDose: false,
+    isJustTared: false,
+  };
+}

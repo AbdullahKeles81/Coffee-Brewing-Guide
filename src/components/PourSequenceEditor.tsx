@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon.tsx';
+import { NumericInput } from './NumericInput.tsx';
 import {
   cloneSequence,
   compileSequenceToMilestones,
@@ -13,6 +14,7 @@ import {
   getSequenceWaterPctSum,
   normalizePourPercentages,
   reorderSequenceSteps,
+  resolveStepPourAndWaitDurations,
 } from '../lib/pourSequences.ts';
 import { formatTime, formatWaterAmount } from '../lib/brewMath.ts';
 import type {
@@ -176,11 +178,19 @@ export function PourSequenceEditor({
         updated.durationSec = template.durationSec;
         if (patch.stageKind === 'pour_water') {
           updated.waterPct = step.waterPct && step.waterPct > 0 ? step.waterPct : 20;
-          updated.pourDurationSec = template.pourDurationSec;
+          updated.pourDurationSec = template.pourDurationSec ?? 14;
+          updated.waitDurationSec = template.waitDurationSec ?? 26;
+          updated.durationSec = updated.pourDurationSec + updated.waitDurationSec;
         } else {
           updated.waterPct = undefined;
           updated.pourDurationSec = undefined;
+          updated.waitDurationSec = undefined;
         }
+      } else if (updated.stageKind === 'pour_water') {
+        const resolved = resolveStepPourAndWaitDurations(updated);
+        updated.pourDurationSec = resolved.pourDurationSec;
+        updated.waitDurationSec = resolved.waitDurationSec;
+        updated.durationSec = resolved.totalDurationSec;
       }
       return updated;
     });
@@ -329,7 +339,7 @@ export function PourSequenceEditor({
                   isPctBalanced ? 'text-secondary' : 'text-error'
                 }`}
               >
-                {pctSum.toFixed(0)}%
+                {pctSum.toFixed(Math.abs(pctSum - Math.round(pctSum)) < 0.05 ? 0 : 1)}%
               </span>
               <span className="text-outline">
                 ({formatWaterAmount(totalWaterMl)}g)
@@ -491,56 +501,108 @@ export function PourSequenceEditor({
                     </div>
                   </div>
 
-                  {/* Numeric controls: Water % (for pours), Duration (sec), and live timestamp + gram readout */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pl-8">
-                    <div className="flex items-center gap-2.5">
-                      {isPour && (
-                        <label className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant">
-                          <span>{t.stepWaterPctLabel}</span>
-                          <input
-                            aria-label={`Step ${idx + 1} water percentage`}
-                            type="number"
-                            min={5}
-                            max={100}
-                            step={5}
-                            value={step.waterPct ?? 20}
-                            onChange={(e) =>
-                              handleUpdateStep(idx, {
-                                waterPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-                              })
-                            }
-                            className="w-14 h-7 px-1.5 rounded bg-surface-container-low border border-outline-variant/50 text-on-surface font-mono text-[12px] text-right tabular-nums focus:outline-none focus:border-primary"
-                          />
-                          <span className="text-secondary font-semibold tabular-nums">
-                            +{formatWaterAmount(milestone?.pourAmountGrams || 0)}g
-                          </span>
-                        </label>
-                      )}
+                  {/* Numeric controls: Water %, Pour (s) + Wait (s) for pours; Duration (s) for non-pours */}
+                  {(() => {
+                    const timing = resolveStepPourAndWaitDurations(step);
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pl-8">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          {isPour && (
+                            <label className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant whitespace-nowrap">
+                              <span>{t.stepWaterPctLabel}</span>
+                              <NumericInput
+                                aria-label={`Step ${idx + 1} water percentage`}
+                                data-testid={`step-water-pct-${idx}`}
+                                min={0}
+                                max={100}
+                                step={0.1}
+                                value={step.waterPct ?? 20}
+                                fallbackValue={0}
+                                onCommit={(val) =>
+                                  handleUpdateStep(idx, {
+                                    waterPct: Math.round(val * 10) / 10,
+                                  })
+                                }
+                                className="w-14 h-7 px-1.5 rounded bg-surface-container-low border border-outline-variant/50 text-on-surface font-mono text-[12px] text-right tabular-nums focus:outline-none focus:border-primary"
+                              />
+                              <span className="text-secondary font-semibold tabular-nums">
+                                +{formatWaterAmount(milestone?.pourAmountGrams || 0)}g
+                              </span>
+                            </label>
+                          )}
 
-                      <label className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant">
-                        <span>{t.stepDurationSecLabel}</span>
-                        <input
-                          aria-label={`Step ${idx + 1} duration seconds`}
-                          type="number"
-                          min={5}
-                          max={600}
-                          step={5}
-                          value={step.durationSec}
-                          onChange={(e) =>
-                            handleUpdateStep(idx, {
-                              durationSec: Math.max(5, Math.min(600, Number(e.target.value) || 10)),
-                            })
-                          }
-                          className="w-14 h-7 px-1.5 rounded bg-surface-container-low border border-outline-variant/50 text-on-surface font-mono text-[12px] text-right tabular-nums focus:outline-none focus:border-primary"
-                        />
-                      </label>
-                    </div>
+                          {isPour ? (
+                            <>
+                              <label className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant whitespace-nowrap">
+                                <span>{t.stepPourSecLabel}</span>
+                                <NumericInput
+                                  aria-label={`Step ${idx + 1} pour duration seconds`}
+                                  data-testid={`step-pour-sec-${idx}`}
+                                  min={1}
+                                  step={1}
+                                  integer
+                                  value={timing.pourDurationSec}
+                                  fallbackValue={10}
+                                  onCommit={(val) =>
+                                    handleUpdateStep(idx, {
+                                      pourDurationSec: val,
+                                      waitDurationSec: timing.waitDurationSec,
+                                      durationSec: val + timing.waitDurationSec,
+                                    })
+                                  }
+                                  className="w-14 h-7 px-1.5 rounded bg-surface-container-low border border-outline-variant/50 text-on-surface font-mono text-[12px] text-right tabular-nums focus:outline-none focus:border-primary"
+                                />
+                              </label>
+                              <label className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant whitespace-nowrap">
+                                <span>{t.stepWaitSecLabel}</span>
+                                <NumericInput
+                                  aria-label={`Step ${idx + 1} wait duration seconds`}
+                                  data-testid={`step-wait-sec-${idx}`}
+                                  min={0}
+                                  step={1}
+                                  integer
+                                  value={timing.waitDurationSec}
+                                  fallbackValue={0}
+                                  onCommit={(val) =>
+                                    handleUpdateStep(idx, {
+                                      pourDurationSec: timing.pourDurationSec,
+                                      waitDurationSec: val,
+                                      durationSec: timing.pourDurationSec + val,
+                                    })
+                                  }
+                                  className="w-14 h-7 px-1.5 rounded bg-surface-container-low border border-outline-variant/50 text-on-surface font-mono text-[12px] text-right tabular-nums focus:outline-none focus:border-primary"
+                                />
+                              </label>
+                            </>
+                          ) : (
+                            <label className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant whitespace-nowrap">
+                              <span>{t.stepDurationSecLabel}</span>
+                              <NumericInput
+                                aria-label={`Step ${idx + 1} duration seconds`}
+                                data-testid={`step-duration-sec-${idx}`}
+                                min={1}
+                                step={1}
+                                integer
+                                value={timing.totalDurationSec}
+                                fallbackValue={10}
+                                onCommit={(val) =>
+                                  handleUpdateStep(idx, {
+                                    durationSec: val,
+                                  })
+                                }
+                                className="w-16 h-7 px-1.5 rounded bg-surface-container-low border border-outline-variant/50 text-on-surface font-mono text-[12px] text-right tabular-nums focus:outline-none focus:border-primary"
+                              />
+                            </label>
+                          )}
+                        </div>
 
-                    <span className="font-mono text-[10px] text-outline tabular-nums">
-                      {formatTime(milestone?.startSec || 0)}–{formatTime(milestone?.endSec || 0)}
-                      {isPour ? ` → ${formatWaterAmount(milestone?.targetWeightGrams || 0)}g` : ''}
-                    </span>
-                  </div>
+                        <span className="font-mono text-[10px] text-outline tabular-nums whitespace-nowrap">
+                          {formatTime(milestone?.startSec || 0)}–{formatTime(milestone?.endSec || 0)}
+                          {isPour ? ` → ${formatWaterAmount(milestone?.targetWeightGrams || 0)}g` : ''}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}

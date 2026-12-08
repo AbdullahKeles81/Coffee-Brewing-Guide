@@ -144,6 +144,9 @@ export interface Translations {
   pourTo: (g: number) => string;
   steepAt: (g: number) => string;
   scaleReading: string;
+  scaleTareNextBadge: string;
+  scaleTaredZeroBadge: string;
+  scaleTaredBadge: string;
   leftSuffix: (g: number) => string;
   completeCheck: string;
   baristaTactileCue: string;
@@ -264,6 +267,15 @@ export interface Translations {
   stepActionLabel: string;
   stepWaterPctLabel: string;
   stepDurationSecLabel: string;
+  stepPourSecLabel: string;
+  stepWaitSecLabel: string;
+  subPhasePouringBadge: string;
+  subPhaseBloomBadge: string;
+  subPhaseWaitBadge: string;
+  waitBloomHeading: string;
+  waitDrawdownHeading: string;
+  timeRemainingSuffix: (sec: number) => string;
+  sceneBloomTitle: string;
   customSequenceBadge: string;
   brewerSwitcherLabel: string;
   stageLabels: Record<string, string>;
@@ -423,6 +435,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     pourTo: (g) => `Pour to ${g}g`,
     steepAt: (g) => `Steep at ${g}g`,
     scaleReading: 'Scale Reading:',
+    scaleTareNextBadge: 'Tare to 0g after dosing',
+    scaleTaredZeroBadge: 'Tared · 0g',
+    scaleTaredBadge: 'Tared',
     leftSuffix: (g) => `+${g}g left`,
     completeCheck: 'Complete ✓',
     baristaTactileCue: 'Barista Tactile Cue',
@@ -543,6 +558,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     stepActionLabel: 'Action',
     stepWaterPctLabel: 'Water %',
     stepDurationSecLabel: 'Sec',
+    stepPourSecLabel: 'Pour (s)',
+    stepWaitSecLabel: 'Wait (s)',
+    subPhasePouringBadge: 'Pouring',
+    subPhaseBloomBadge: 'Bloom / Wait',
+    subPhaseWaitBadge: 'Wait / Drawdown',
+    waitBloomHeading: 'Pause & Let Bloom',
+    waitDrawdownHeading: 'Wait & Draw Down',
+    timeRemainingSuffix: (sec) => `${sec}s left`,
+    sceneBloomTitle: 'Blooming · Waiting',
     customSequenceBadge: 'Custom',
     brewerSwitcherLabel: 'Select Brewer',
     stageLabels: {
@@ -709,6 +733,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     pourTo: (g) => `${g} grama kadar dök`,
     steepAt: (g) => `${g} g · Demlenmeye Bırak`,
     scaleReading: 'Tartı:',
+    scaleTareNextBadge: 'Kahve sonrası sıfırla (dara)',
+    scaleTaredZeroBadge: 'Dara · 0 g',
+    scaleTaredBadge: 'Dara alındı',
     leftSuffix: (g) => `+${g} g kaldı`,
     completeCheck: 'Tamam ✓',
     baristaTactileCue: 'Barista İpucu',
@@ -829,6 +856,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     stepActionLabel: 'Aşama',
     stepWaterPctLabel: 'Su %',
     stepDurationSecLabel: 'Sn',
+    stepPourSecLabel: 'Döküş (sn)',
+    stepWaitSecLabel: 'Bekleme (sn)',
+    subPhasePouringBadge: 'Dökülüyor',
+    subPhaseBloomBadge: 'Bloom · Bekleme',
+    subPhaseWaitBadge: 'Bekleme · Süzülme',
+    waitBloomHeading: 'Dur ve Bloom Bekle',
+    waitDrawdownHeading: 'Bekle ve Süzülmesini İzle',
+    timeRemainingSuffix: (sec) => `${sec} sn kaldı`,
+    sceneBloomTitle: 'Bloom · Beklemede',
     customSequenceBadge: 'Özel',
     brewerSwitcherLabel: 'Ekipman Seç',
     stageLabels: {

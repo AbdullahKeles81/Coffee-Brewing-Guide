@@ -8,6 +8,8 @@ import {
   formatTime,
   formatWaterAmount,
   normalizeEquipmentKind,
+  resolveActiveStepSubPhase,
+  resolveSessionScaleState,
 } from '../lib/brewMath.ts';
 import {
   cancelBrewSpeech,
@@ -125,23 +127,32 @@ export function ActiveBrewSessionView({
       ? 'coffee_first'
       : 'water_first';
 
+  const stepSubPhase = resolveActiveStepSubPhase({
+    hasStarted,
+    isComplete,
+    activeStep,
+    elapsedSec,
+  });
+
   const visualPhase = deriveBrewVisualPhase({
     hasStarted,
     isReady: isComplete,
     isRunning,
     activeStep,
     currentWeight,
+    elapsedSec,
   });
   const fillProgress = calculateVesselFillRatio(currentWeight);
 
-  // Display live weight on both the UI card AND the 3D digital scale OLED
-  const displayScaleWeight = !hasStarted
-    ? 0
-    : activeStep.stageKind === 'dose_coffee'
-      ? currentWeight <= 0
-        ? session.coffeeGrams
-        : Math.round((currentWeight + session.coffeeGrams) * 10) / 10
-      : currentWeight;
+  // Display live weight on both the UI card AND the 3D digital scale OLED (tared to 0g after coffee dosing)
+  const scaleState = resolveSessionScaleState({
+    hasStarted,
+    milestones,
+    activeStepIdx,
+    currentWeight,
+    coffeeGrams: session.coffeeGrams,
+  });
+  const displayScaleWeight = scaleState.displayWeightGrams;
 
   useEffect(() => {
     if (!isRunning) return;
@@ -154,32 +165,49 @@ export function ActiveBrewSessionView({
           activeStepIdx,
           session.targetDurationSec
         );
+
+        let effectiveIdx = activeStepIdx;
         if (cueEvent) {
           if (cueEvent.kind === 'complete') {
             setIsRunning(false);
             setCurrentWeight(session.waterGrams);
             setIsBrewReady(true);
             triggerCue('complete');
+            return next;
           } else if (cueEvent.kind === 'countdown_tick') {
             triggerCue('countdown_tick');
+          } else if (cueEvent.kind === 'wait') {
+            if (cueEvent.milestone) {
+              setCurrentWeight(cueEvent.milestone.targetWeightGrams);
+            }
+            triggerCue('wait', cueEvent.milestone);
           } else {
+            effectiveIdx = cueEvent.stepIndex;
             setActiveStepIdx(cueEvent.stepIndex);
             triggerCue(cueEvent.kind, cueEvent.milestone);
           }
         }
-        return next;
-      });
 
-      // Smooth scale weight progression during water pour milestones (respects realistic pourDurationSec so V60 parks to bloom & draw down!)
-      setCurrentWeight((w) => {
-        const step = milestones[Math.min(activeStepIdx, milestones.length - 1)];
-        if (!step || step.pourAmountGrams <= 0) return w;
-        const target = step.targetWeightGrams;
-        if (w >= target) return target;
-        const stepSpanSec = Math.max(4, step.pourDurationSec ?? Math.max(8, step.endSec - step.startSec));
-        const stepDelta = Math.max(1, target - prevStepTarget);
-        const rate = Math.max(1.2, stepDelta / stepSpanSec);
-        return Math.min(target, Math.round((w + rate) * 100) / 100);
+        // Exact linear scale weight ramp across [startSec, pourEndSec], holding steady during wait/bloom
+        const step = milestones[Math.min(effectiveIdx, milestones.length - 1)];
+        const stepPrevTarget = effectiveIdx > 0 ? milestones[effectiveIdx - 1].targetWeightGrams : 0;
+        if (step && step.stageKind === 'pour_water' && step.pourAmountGrams > 0) {
+          const pourDur = Math.max(1, step.pourDurationSec ?? Math.max(1, step.endSec - step.startSec));
+          const pourEnd = step.pourEndSec ?? step.startSec + pourDur;
+          if (next >= pourEnd) {
+            setCurrentWeight(step.targetWeightGrams);
+          } else {
+            const frac = Math.max(0, Math.min(1, (next - step.startSec) / pourDur));
+            const nextWeight =
+              Math.round((stepPrevTarget + (step.targetWeightGrams - stepPrevTarget) * frac) * 100) /
+              100;
+            setCurrentWeight(Math.min(step.targetWeightGrams, nextWeight));
+          }
+        } else if (step && effectiveIdx !== activeStepIdx) {
+          setCurrentWeight(stepPrevTarget);
+        }
+
+        return next;
       });
     }, 1000);
     return () => window.clearInterval(id);
@@ -194,16 +222,23 @@ export function ActiveBrewSessionView({
       ? nextBoundarySec - elapsedSec
       : null;
 
+  const isInPourWaitSubPhase =
+    hasStarted && !isComplete && activeStep.stageKind === 'pour_water' && stepSubPhase.subPhase === 'waiting';
+  const isInPourActiveSubPhase =
+    hasStarted && !isComplete && activeStep.stageKind === 'pour_water' && stepSubPhase.subPhase === 'pouring';
+
   const weightRemaining =
-    activeStep.pourAmountGrams > 0
+    activeStep.pourAmountGrams > 0 && !isInPourWaitSubPhase
       ? Math.max(0, Math.round(activeStep.targetWeightGrams - currentWeight))
       : 0;
   const stepWeightSpan = Math.max(1, activeStep.targetWeightGrams - prevStepTarget);
-  const weightPct = !hasStarted
+  const gaugePct = !hasStarted
     ? 0
-    : activeStep.pourAmountGrams === 0
-      ? 100
-      : Math.min(100, Math.max(0, ((currentWeight - prevStepTarget) / stepWeightSpan) * 100));
+    : isInPourWaitSubPhase
+      ? stepSubPhase.phaseProgressPct
+      : activeStep.pourAmountGrams === 0
+        ? stepSubPhase.phaseProgressPct
+        : Math.min(100, Math.max(0, ((currentWeight - prevStepTarget) / stepWeightSpan) * 100));
 
   const handleToggleAudio = () => {
     unlockBrewAudio();
@@ -358,9 +393,25 @@ export function ActiveBrewSessionView({
               ? t.stirStepHeading
               : activeStep.stageKind === 'break_crust'
                 ? t.breakCrustStepHeading
-                : activeStep.pourAmountGrams > 0
-                  ? t.pourTo(Math.round(activeStep.targetWeightGrams))
-                  : t.steepAt(Math.round(activeStep.targetWeightGrams));
+                : isInPourWaitSubPhase
+                  ? stepSubPhase.isBloomWait
+                    ? t.waitBloomHeading
+                    : t.waitDrawdownHeading
+                  : activeStep.pourAmountGrams > 0
+                    ? t.pourTo(Math.round(activeStep.targetWeightGrams))
+                    : t.steepAt(Math.round(activeStep.targetWeightGrams));
+
+  const activePhaseBadgeLabel = isComplete
+    ? t.completeBadge
+    : !hasStarted
+      ? t.sceneIdleTitle
+      : isInPourWaitSubPhase
+        ? stepSubPhase.isBloomWait
+          ? t.subPhaseBloomBadge
+          : t.subPhaseWaitBadge
+        : isInPourActiveSubPhase
+          ? t.subPhasePouringBadge
+          : t.liveBadge;
 
   return (
     <div className="flex flex-col w-full pb-12">
@@ -445,6 +496,8 @@ export function ActiveBrewSessionView({
           hasCoffeeDosed={hasCoffeeDosed}
           agitationKind={agitationKind}
           ingredientOrder={ingredientOrder}
+          isBloomWait={isInPourWaitSubPhase && stepSubPhase.isBloomWait}
+          isPourWait={isInPourWaitSubPhase}
           lang={lang}
           t={t}
           onSaveToLog={() => setLogModalOpen(true)}
@@ -523,44 +576,105 @@ export function ActiveBrewSessionView({
                     {lang === 'tr' ? activeStep.phaseSubtitleTr : activeStep.phaseSubtitle}
                   </span>
                 </div>
-                <div className="flex items-center gap-1 bg-secondary-fixed px-2.5 py-0.5 rounded-full shrink-0">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-on-secondary-fixed font-semibold">
-                    {isComplete ? t.completeBadge : hasStarted ? t.liveBadge : t.sceneIdleTitle}
+                <div
+                  data-testid="active-subphase-badge"
+                  className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full shrink-0 transition-colors ${
+                    isInPourWaitSubPhase
+                      ? 'bg-primary text-on-primary'
+                      : 'bg-secondary-fixed text-on-secondary-fixed'
+                  }`}
+                >
+                  <Icon
+                    name={
+                      isInPourWaitSubPhase
+                        ? 'hourglass_top'
+                        : isInPourActiveSubPhase
+                          ? 'water_drop'
+                          : isComplete
+                            ? 'check_circle'
+                            : 'coffee_maker'
+                    }
+                    size={12}
+                  />
+                  <span className="font-mono text-[10px] uppercase tracking-wider font-semibold whitespace-nowrap">
+                    {activePhaseBadgeLabel}
                   </span>
                 </div>
               </div>
 
               <div className="flex items-baseline justify-between gap-2 py-1">
                 <div>
-                  <span className="text-[24px] sm:text-[26px] text-on-surface font-semibold block tracking-tight">
+                  <span
+                    data-testid="active-step-headline"
+                    className="text-[24px] sm:text-[26px] text-on-surface font-semibold block tracking-tight"
+                  >
                     {activeHeadline}
                   </span>
-                  <p className="text-[12px] text-on-surface-variant mt-0.5">
-                    {t.scaleReading}{' '}
-                    <span
-                      data-testid="session-weight"
-                      className="font-mono text-[14px] text-on-surface font-semibold tabular-nums"
-                    >
-                      {formatWaterAmount(displayScaleWeight)}g
-                    </span>
-                  </p>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                    <p className="text-[12px] text-on-surface-variant">
+                      {t.scaleReading}{' '}
+                      <span
+                        data-testid="session-weight"
+                        className="font-mono text-[14px] text-on-surface font-semibold tabular-nums"
+                      >
+                        {formatWaterAmount(displayScaleWeight)}g
+                      </span>
+                    </p>
+                    {hasStarted && activeStep.stageKind === 'dose_coffee' && (
+                      <span
+                        data-testid="scale-tare-reminder"
+                        className="font-mono text-[10px] uppercase tracking-[0.06em] font-semibold text-secondary"
+                      >
+                        · {t.scaleTareNextBadge}
+                      </span>
+                    )}
+                    {hasStarted && scaleState.isJustTared && (
+                      <span
+                        data-testid="scale-tared-badge"
+                        className="font-mono text-[10px] uppercase tracking-[0.06em] font-semibold text-secondary"
+                      >
+                        · {displayScaleWeight <= 0 ? t.scaleTaredZeroBadge : t.scaleTaredBadge}
+                      </span>
+                    )}
+                    {hasStarted &&
+                      !isComplete &&
+                      activeStep.stageKind === 'pour_water' &&
+                      (activeStep.waitDurationSec ?? 0) > 0 && (
+                        <span
+                          data-testid="pour-wait-split-meta"
+                          className="font-mono text-[10px] text-on-surface-variant tabular-nums"
+                        >
+                          · {activeStep.pourDurationSec}s {lang === 'tr' ? 'döküş' : 'pour'} /{' '}
+                          {activeStep.waitDurationSec}s {lang === 'tr' ? 'bekleme' : 'wait'}
+                        </span>
+                      )}
+                  </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <span className="font-mono text-[13px] text-secondary font-semibold bg-secondary-fixed/50 px-2.5 py-1 rounded-lg block tabular-nums">
+                  <span
+                    data-testid="active-step-remaining"
+                    className="font-mono text-[13px] text-secondary font-semibold bg-secondary-fixed/50 px-2.5 py-1 rounded-lg block tabular-nums whitespace-nowrap"
+                  >
                     {!hasStarted
                       ? `${session.coffeeGrams}g / ${formatWaterAmount(session.waterGrams)}ml`
-                      : weightRemaining > 0
-                        ? t.leftSuffix(weightRemaining)
-                        : t.completeCheck}
+                      : isInPourWaitSubPhase
+                        ? t.timeRemainingSuffix(stepSubPhase.phaseRemainingSec)
+                        : weightRemaining > 0
+                          ? `${t.leftSuffix(weightRemaining)} · ${stepSubPhase.phaseRemainingSec}s`
+                          : isComplete
+                            ? t.completeCheck
+                            : t.timeRemainingSuffix(stepSubPhase.phaseRemainingSec)}
                   </span>
                 </div>
               </div>
 
-              {/* Live Gram Visual Gauge Bar */}
+              {/* Live Sub-Phase / Gram Visual Gauge Bar */}
               <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden my-4">
                 <div
-                  className="bg-secondary h-full rounded-full transition-all duration-300"
-                  style={{ width: `${weightPct}%` }}
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    isInPourWaitSubPhase ? 'bg-primary' : 'bg-secondary'
+                  }`}
+                  style={{ width: `${gaugePct}%` }}
                 />
               </div>
 
@@ -595,11 +709,15 @@ export function ActiveBrewSessionView({
                 const isDone = hasStarted && idx < activeStepIdx;
                 const isCurrent = idx === activeStepIdx;
                 const titleText = lang === 'tr' ? step.titleTr : step.title;
+                const waitSplitSuffix =
+                  step.stageKind === 'pour_water' && (step.waitDurationSec ?? 0) > 0
+                    ? ` · ${step.pourDurationSec}s+${step.waitDurationSec}s`
+                    : '';
                 const subText =
                   step.stageKind === 'dose_coffee'
                     ? `${session.coffeeGrams}g • ${formatTime(step.startSec)}–${formatTime(step.endSec)}`
                     : step.pourAmountGrams > 0
-                      ? `${formatWaterAmount(step.targetWeightGrams)}g • ${formatTime(step.startSec)}–${formatTime(step.endSec)}`
+                      ? `${formatWaterAmount(step.targetWeightGrams)}g • ${formatTime(step.startSec)}–${formatTime(step.endSec)}${waitSplitSuffix}`
                       : `${lang === 'tr' ? step.phaseSubtitleTr : step.phaseSubtitle} • ${formatTime(step.endSec)}`;
 
                 return (
@@ -677,7 +795,15 @@ export function ActiveBrewSessionView({
                                 step.stageKind === 'dose_coffee'
                                   ? `${session.coffeeGrams}g`
                                   : `${formatWaterAmount(step.targetWeightGrams)}g`
-                              } • ${t.currentStageLabel}`
+                              } • ${
+                                isInPourWaitSubPhase
+                                  ? stepSubPhase.isBloomWait
+                                    ? t.subPhaseBloomBadge
+                                    : t.subPhaseWaitBadge
+                                  : isInPourActiveSubPhase
+                                    ? t.subPhasePouringBadge
+                                    : t.currentStageLabel
+                              }`
                             : subText}
                         </span>
                       </div>

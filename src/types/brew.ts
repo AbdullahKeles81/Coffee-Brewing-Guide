@@ -25,6 +25,8 @@ export type BrewStageKind =
   | 'release'
   | 'plunge';
 
+export type BrewStepSubPhase = 'idle' | 'pouring' | 'waiting' | 'active' | 'complete';
+
 export interface PourSequenceStep {
   id: string;
   stageKind: BrewStageKind;
@@ -34,6 +36,8 @@ export interface PourSequenceStep {
   cueTr: string;
   durationSec: number;
   pourDurationSec?: number;
+  /** Wait/bloom/drawdown pause duration in seconds after pouring finishes */
+  waitDurationSec?: number;
   /** Percentage of total water weight (0–100) for pour_water steps */
   waterPct?: number;
 }
@@ -159,6 +163,9 @@ export interface BrewMilestone {
   cueTr: string;
   stageKind?: BrewStageKind;
   pourDurationSec?: number;
+  waitDurationSec?: number;
+  /** Elapsed second when active pouring completes and wait/bloom phase begins */
+  pourEndSec?: number;
   waterPct?: number;
 }
 

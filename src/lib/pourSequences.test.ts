@@ -164,3 +164,108 @@ test('reorderSequenceSteps moves steps cleanly via drag-and-drop indices', () =>
     ids
   );
 });
+
+test('waitDurationSec is preserved accurately for exact unrounded values (42s, >600s, 0s) and legacy steps', () => {
+  const customSeq = {
+    id: 'custom_precision',
+    equipment: 'v60' as const,
+    nameEn: 'Custom Precision',
+    nameTr: 'Özel Hassas',
+    shortTagEn: 'Custom',
+    shortTagTr: 'Özel',
+    isCustom: true,
+    steps: [
+      {
+        id: 'dose',
+        stageKind: 'dose_coffee' as const,
+        labelEn: 'Dose',
+        labelTr: 'Doz',
+        cueEn: 'Add {coffee}g and tare.',
+        cueTr: '{coffee}g ekle ve sıfırla.',
+        durationSec: 13,
+      },
+      {
+        id: 'bloom',
+        stageKind: 'pour_water' as const,
+        labelEn: 'Bloom',
+        labelTr: 'Bloom',
+        cueEn: 'Bloom evenly.',
+        cueTr: 'Eşit ıslat.',
+        durationSec: 59,
+        pourDurationSec: 17,
+        waitDurationSec: 42,
+        waterPct: 25,
+      },
+      {
+        id: 'long_pour',
+        stageKind: 'pour_water' as const,
+        labelEn: 'Long Steep Pour',
+        labelTr: 'Uzun Döküş',
+        cueEn: 'Pour and steep > 10 minutes.',
+        cueTr: '10 dakikadan uzun demle.',
+        durationSec: 742,
+        pourDurationSec: 42,
+        waitDurationSec: 700,
+        waterPct: 50,
+      },
+      {
+        id: 'zero_wait',
+        stageKind: 'pour_water' as const,
+        labelEn: 'Quick Top-Up',
+        labelTr: 'Hızlı Tamamlama',
+        cueEn: 'Pour without wait.',
+        cueTr: 'Beklemeden dök.',
+        durationSec: 19,
+        pourDurationSec: 19,
+        waitDurationSec: 0,
+        waterPct: 25,
+      },
+    ],
+  };
+
+  const compiled = compileSequenceToMilestones(customSeq, 20, 300);
+  assert.equal(compiled[0].endSec, 13);
+
+  // Bloom step: 17s pour (13->30) + 42s wait (30->72)
+  assert.equal(compiled[1].startSec, 13);
+  assert.equal(compiled[1].pourDurationSec, 17);
+  assert.equal(compiled[1].waitDurationSec, 42);
+  assert.equal(compiled[1].pourEndSec, 30);
+  assert.equal(compiled[1].endSec, 72);
+
+  // Long step (> 600s): 42s pour (72->114) + 700s wait (114->814)
+  assert.equal(compiled[2].pourDurationSec, 42);
+  assert.equal(compiled[2].waitDurationSec, 700);
+  assert.equal(compiled[2].pourEndSec, 114);
+  assert.equal(compiled[2].endSec, 814);
+
+  // Zero-wait step: 19s pour + 0s wait (814->833)
+  assert.equal(compiled[3].pourDurationSec, 19);
+  assert.equal(compiled[3].waitDurationSec, 0);
+  assert.equal(compiled[3].pourEndSec, 833);
+  assert.equal(compiled[3].endSec, 833);
+
+  // Legacy pour step without waitDurationSec derives wait = durationSec - pourDurationSec
+  const legacySeq = {
+    ...customSeq,
+    steps: [
+      {
+        id: 'legacy_bloom',
+        stageKind: 'pour_water' as const,
+        labelEn: 'Legacy Bloom',
+        labelTr: 'Eski Bloom',
+        cueEn: 'Pour and bloom.',
+        cueTr: 'Dök ve bekle.',
+        durationSec: 52,
+        pourDurationSec: 10,
+        waterPct: 100,
+      },
+    ],
+  };
+  const legacyCompiled = compileSequenceToMilestones(legacySeq, 20, 300);
+  assert.equal(legacyCompiled[0].pourDurationSec, 10);
+  assert.equal(legacyCompiled[0].waitDurationSec, 42);
+  assert.equal(legacyCompiled[0].pourEndSec, 10);
+  assert.equal(legacyCompiled[0].endSec, 52);
+});
+

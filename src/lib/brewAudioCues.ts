@@ -5,6 +5,7 @@ export type BrewCueKind =
   | 'countdown_tick'
   | 'dose'
   | 'pour'
+  | 'wait'
   | 'agitate'
   | 'steep'
   | 'release'
@@ -76,7 +77,25 @@ export function resolveBrewTickCue(
     };
   }
 
-  // 3. 3-2-1 seconds heads-up countdown tick before upcoming boundary
+  // 3. Pour-to-wait/bloom sub-phase transition within the current pour milestone
+  if (
+    currentMilestone.stageKind === 'pour_water' &&
+    currentMilestone.pourEndSec !== undefined &&
+    currentMilestone.pourEndSec < currentMilestone.endSec
+  ) {
+    const waitDur =
+      currentMilestone.waitDurationSec ??
+      Math.max(0, currentMilestone.endSec - currentMilestone.pourEndSec);
+    if (waitDur > 0 && nextElapsedSec === currentMilestone.pourEndSec) {
+      return {
+        kind: 'wait',
+        stepIndex: clampedIdx,
+        milestone: currentMilestone,
+      };
+    }
+  }
+
+  // 4. 3-2-1 seconds heads-up countdown tick before upcoming boundary
   const boundarySec = isFinalStep ? targetDurationSec : currentMilestone.endSec;
   const remaining = boundarySec - nextElapsedSec;
   if (remaining >= 1 && remaining <= 3) {
@@ -101,13 +120,26 @@ export function formatVoiceCallout(
   const { coffeeGrams, milestone } = opts;
   const targetG = milestone ? Math.round(milestone.targetWeightGrams) : 0;
   const stageKind = milestone?.stageKind;
+  const waitSec = milestone?.waitDurationSec ?? 0;
+  const isBloomStep = Boolean(
+    milestone && /bloom|ön demleme|degassing/i.test(`${milestone.id} ${milestone.title} ${milestone.phaseSubtitle}`)
+  );
 
   if (lang === 'tr') {
     switch (kind) {
       case 'dose':
-        return `${coffeeGrams} gram kahve ekleyin.`;
+        return `${coffeeGrams} gram kahve ekleyin ve tartıyı sıfırlayın.`;
       case 'pour':
         return targetG > 0 ? `${targetG} grama kadar su dökün.` : 'Suyu yavaşça dökün.';
+      case 'wait':
+        if (isBloomStep) {
+          return waitSec > 0
+            ? `Döküşü durdurun ve ${waitSec} saniye bloom için bekleyin.`
+            : 'Döküşü durdurun ve bloom için bekleyin.';
+        }
+        return waitSec > 0
+          ? `Döküşü durdurun ve ${waitSec} saniye bekleyin.`
+          : 'Döküşü durdurun ve süzülmesini bekleyin.';
       case 'agitate':
         if (stageKind === 'swirl') return 'Demleyiciyi nazikçe çalkalayın.';
         if (stageKind === 'break_crust') return 'Kabuğu kırın ve yüzeydeki köpüğü alın.';
@@ -127,9 +159,18 @@ export function formatVoiceCallout(
 
   switch (kind) {
     case 'dose':
-      return `Add ${coffeeGrams} grams of coffee.`;
+      return `Add ${coffeeGrams} grams of coffee, then tare the scale.`;
     case 'pour':
       return targetG > 0 ? `Pour water to ${targetG} grams.` : 'Pour water gently.';
+    case 'wait':
+      if (isBloomStep) {
+        return waitSec > 0
+          ? `Stop pouring and let bloom for ${waitSec} seconds.`
+          : 'Stop pouring and let bloom.';
+      }
+      return waitSec > 0
+        ? `Stop pouring and wait ${waitSec} seconds.`
+        : 'Stop pouring and let draw down.';
     case 'agitate':
       if (stageKind === 'swirl') return 'Give the brewer a gentle swirl now.';
       if (stageKind === 'break_crust') return 'Break the crust gently and skim the foam.';
@@ -192,6 +233,10 @@ const CUE_TONES: Record<BrewCueKind, ToneSpec[]> = {
   pour: [
     { freq: 659.25, delay: 0, duration: 0.28, gain: 0.14, type: 'sine', overtoneGain: 0.04 },
     { freq: 987.77, delay: 0.13, duration: 0.42, gain: 0.15, type: 'sine', overtoneGain: 0.04 },
+  ],
+  wait: [
+    { freq: 739.99, delay: 0, duration: 0.24, gain: 0.12, type: 'sine', overtoneGain: 0.025 },
+    { freq: 554.37, delay: 0.14, duration: 0.38, gain: 0.11, type: 'sine', overtoneGain: 0.02 },
   ],
   agitate: [
     { freq: 739.99, delay: 0, duration: 0.16, gain: 0.13, type: 'triangle', overtoneGain: 0.03 },
