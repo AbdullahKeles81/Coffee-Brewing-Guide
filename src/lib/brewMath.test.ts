@@ -436,4 +436,16 @@ test('getRestedDaysFromRoastDate calculates calendar days from YYYY-MM-DD and fa
   assert.equal(getRestedDaysFromRoastDate('invalid', 6, fixedNow), 6);
 });
 
+test('resolveSceneAmbiance switches between bright morning and warm evening cafe bar by hour', async () => {
+  const { resolveSceneAmbiance } = await import('./brewMath.ts');
+  assert.equal(resolveSceneAmbiance(6).mode, 'morning');
+  assert.equal(resolveSceneAmbiance(10).mode, 'morning');
+  assert.equal(resolveSceneAmbiance(18).mode, 'morning');
+  assert.equal(resolveSceneAmbiance(19).mode, 'evening');
+  assert.equal(resolveSceneAmbiance(23).mode, 'evening');
+  assert.equal(resolveSceneAmbiance(4).mode, 'evening');
+  assert.ok(resolveSceneAmbiance(10).envIntensity > resolveSceneAmbiance(21).envIntensity);
+  assert.ok(resolveSceneAmbiance(21).cafeAccentIntensity > 0);
+});
+
 

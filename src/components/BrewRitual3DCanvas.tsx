@@ -3,7 +3,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Icon } from './Icon.tsx';
-import { calculateVesselFillRatio, formatTime } from '../lib/brewMath.ts';
+import {
+  calculateVesselFillRatio,
+  formatTime,
+  resolveSceneAmbiance,
+  type SceneAmbiancePreset,
+} from '../lib/brewMath.ts';
 import { createBrewProceduralTextures } from './three/brewTextures.ts';
 import {
   BLOOM_BUBBLE_COUNT,
@@ -111,6 +116,8 @@ export function BrewRitual3DCanvas({
   const [previewOverride, setPreviewOverride] = useState<'auto' | BrewVisualPhase>('auto');
   const [isCinemaMode, setIsCinemaMode] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [ambiance, setAmbiance] = useState<SceneAmbiancePreset>(() => resolveSceneAmbiance());
+  const applyAmbianceRef = useRef<((preset: SceneAmbiancePreset) => void) | null>(null);
 
   const resolvedOrder: 'coffee_first' | 'water_first' =
     ingredientOrder ?? (equipment === 'v60' ? 'coffee_first' : 'water_first');
@@ -237,6 +244,19 @@ export function BrewRitual3DCanvas({
     activeBloomWait,
   ]);
 
+  // Refresh morning vs evening cafe-bar ambiance if clock crosses 06:00 or 19:00
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      const next = resolveSceneAmbiance();
+      setAmbiance((prev) => (prev.mode === next.mode ? prev : next));
+    }, 60_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+
+  useEffect(() => {
+    applyAmbianceRef.current?.(ambiance);
+  }, [ambiance]);
+
   // Keyboard shortcut 'H' to toggle collapsible dock in Cinema mode
   useEffect(() => {
     if (!isCinemaMode) return;
@@ -259,11 +279,12 @@ export function BrewRitual3DCanvas({
 
     const isSoftwareGl = detectSoftwareWebGL();
     const isLowPower = detectLowPowerDevice(isSoftwareGl);
-    const bgHex = 0xe8dfd2;
+    const initialAmbiance = resolveSceneAmbiance();
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.Fog(bgHex, 9.5, 22);
+    scene.background = new THREE.Color(initialAmbiance.bgHex);
+    scene.fog = new THREE.Fog(initialAmbiance.bgHex, 9.5, 22);
+    scene.environmentIntensity = initialAmbiance.envIntensity;
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
@@ -277,7 +298,7 @@ export function BrewRitual3DCanvas({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = initialAmbiance.exposure;
     renderer.setPixelRatio(
       isSoftwareGl ? 1 : isLowPower ? Math.min(window.devicePixelRatio, 1.35) : Math.min(window.devicePixelRatio, 2)
     );
@@ -295,12 +316,19 @@ export function BrewRitual3DCanvas({
     scene.environment = envTex;
     pmremGenerator.dispose();
 
-    const hemiLight = new THREE.HemisphereLight(0xebf2fc, 0x6f5742, 0.85);
+    const hemiLight = new THREE.HemisphereLight(
+      initialAmbiance.hemiSky,
+      initialAmbiance.hemiGround,
+      initialAmbiance.hemiIntensity
+    );
     hemiLight.position.set(0, 8, 0);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.95);
-    keyLight.position.set(4.5, 7.2, 4.2);
+    const keyLight = new THREE.DirectionalLight(
+      initialAmbiance.keyColor,
+      initialAmbiance.keyIntensity
+    );
+    keyLight.position.set(...initialAmbiance.keyPosition);
     const shadowSize = isLowPower ? 512 : 1024;
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = shadowSize;
@@ -316,9 +344,39 @@ export function BrewRitual3DCanvas({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffcb90, 0.85);
+    const rimLight = new THREE.DirectionalLight(
+      initialAmbiance.rimColor,
+      initialAmbiance.rimIntensity
+    );
     rimLight.position.set(-4.2, 4.6, -3.5);
     scene.add(rimLight);
+
+    const cafeAccentLight = new THREE.PointLight(
+      0xffa652,
+      initialAmbiance.cafeAccentIntensity,
+      10,
+      1.6
+    );
+    cafeAccentLight.position.set(-1.2, 3.6, 1.8);
+    scene.add(cafeAccentLight);
+
+    applyAmbianceRef.current = (preset: SceneAmbiancePreset) => {
+      (scene.background as THREE.Color).setHex(preset.bgHex);
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.setHex(preset.bgHex);
+      }
+      scene.environmentIntensity = preset.envIntensity;
+      renderer.toneMappingExposure = preset.exposure;
+      hemiLight.color.setHex(preset.hemiSky);
+      hemiLight.groundColor.setHex(preset.hemiGround);
+      hemiLight.intensity = preset.hemiIntensity;
+      keyLight.color.setHex(preset.keyColor);
+      keyLight.intensity = preset.keyIntensity;
+      keyLight.position.set(...preset.keyPosition);
+      rimLight.color.setHex(preset.rimColor);
+      rimLight.intensity = preset.rimIntensity;
+      cafeAccentLight.intensity = preset.cafeAccentIntensity;
+    };
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enablePan = false;
@@ -1193,6 +1251,7 @@ export function BrewRitual3DCanvas({
 
     return () => {
       disposed = true;
+      applyAmbianceRef.current = null;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
@@ -1272,10 +1331,12 @@ export function BrewRitual3DCanvas({
       data-subphase={activeBloomWait ? 'bloom_wait' : activePourWait ? 'pour_wait' : effectivePhase}
       data-order={resolvedOrder}
       data-agitation={agitationKind || 'none'}
+      data-ambiance={ambiance.mode}
+      style={{ backgroundColor: ambiance.bgCss }}
       className={
         isCinemaMode
-          ? 'fixed inset-0 z-[80] w-screen h-screen bg-[#e8dfd2] overflow-hidden'
-          : 'relative w-full h-[310px] sm:h-[360px] rounded-2xl overflow-hidden border border-outline-variant/40 bg-[#e8dfd2] shadow-sm'
+          ? 'fixed inset-0 z-[80] w-screen h-screen overflow-hidden'
+          : 'relative w-full h-[310px] sm:h-[360px] rounded-2xl overflow-hidden border border-outline-variant/40 shadow-sm'
       }
     >
       {/* Isolated WebGL Canvas Container */}

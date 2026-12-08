@@ -812,3 +812,63 @@ export function getRestedDaysFromRoastDate(
   }
   return Math.max(0, Math.round(fallbackDays));
 }
+
+export type SceneAmbianceMode = 'morning' | 'evening';
+
+export interface SceneAmbiancePreset {
+  mode: SceneAmbianceMode;
+  bgHex: number;
+  bgCss: string;
+  exposure: number;
+  envIntensity: number;
+  hemiSky: number;
+  hemiGround: number;
+  hemiIntensity: number;
+  keyColor: number;
+  keyIntensity: number;
+  keyPosition: readonly [number, number, number];
+  rimColor: number;
+  rimIntensity: number;
+  cafeAccentIntensity: number;
+}
+
+const MORNING_AMBIANCE: SceneAmbiancePreset = {
+  mode: 'morning',
+  bgHex: 0xefe9df,
+  bgCss: '#efe9df',
+  exposure: 1.16,
+  envIntensity: 1.0,
+  hemiSky: 0xf4f8ff,
+  hemiGround: 0x8a7059,
+  hemiIntensity: 0.96,
+  keyColor: 0xfff6e8,
+  keyIntensity: 2.05,
+  keyPosition: [4.8, 7.6, 4.4],
+  rimColor: 0xffd7a8,
+  rimIntensity: 0.78,
+  cafeAccentIntensity: 0,
+};
+
+const EVENING_AMBIANCE: SceneAmbiancePreset = {
+  mode: 'evening',
+  bgHex: 0x261d17,
+  bgCss: '#261d17',
+  exposure: 1.04,
+  envIntensity: 0.42,
+  hemiSky: 0x5c4230,
+  hemiGround: 0x1c130e,
+  hemiIntensity: 0.65,
+  keyColor: 0xffb86c,
+  keyIntensity: 2.15,
+  keyPosition: [3.2, 6.2, 3.8],
+  rimColor: 0xff8c42,
+  rimIntensity: 1.35,
+  cafeAccentIntensity: 1.4,
+};
+
+/** Resolves bright morning vs warm evening cafe-bar 3D lighting from local clock hour. */
+export function resolveSceneAmbiance(hourOrDate: number | Date = new Date()): SceneAmbiancePreset {
+  const hour = typeof hourOrDate === 'number' ? hourOrDate : hourOrDate.getHours();
+  const isDaytime = hour >= 6 && hour < 19;
+  return isDaytime ? MORNING_AMBIANCE : EVENING_AMBIANCE;
+}
