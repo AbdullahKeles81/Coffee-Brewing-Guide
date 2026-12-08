@@ -13,6 +13,7 @@ import {
   mergeBuiltInTips,
 } from './baristaGuides.ts';
 import { INITIAL_LOGS, INITIAL_RECIPES, INITIAL_TIPS } from '../data/initialData.ts';
+import { migrateLegacyAssetUrl } from '../data/assets.ts';
 import type { BrewTip } from '../types/brew.ts';
 
 test('curated Daily Barista Notes and Dial-In Taste Guides meet high quantity & bilingual quality bar', () => {
@@ -120,4 +121,20 @@ test('Turkish specialty coffee localization helpers translate grind, brewer, pro
     assert.equal(tr.dateLabel, log.dateLabelTr);
     assert.equal(tr.notes, log.notesTr);
   }
+});
+
+test('migrateLegacyAssetUrl rewrites old /src/assets/images paths while preserving current and data URLs', () => {
+  assert.equal(
+    migrateLegacyAssetUrl('/src/assets/images/coffee_beans_cupping_1796628292388.jpg'),
+    '/images/coffee_beans_cupping_1796628292388.jpg'
+  );
+  assert.equal(
+    migrateLegacyAssetUrl('/images/coffee_beans_cupping_1796628292388.jpg'),
+    '/images/coffee_beans_cupping_1796628292388.jpg'
+  );
+  assert.equal(
+    migrateLegacyAssetUrl('data:image/jpeg;base64,abc123'),
+    'data:image/jpeg;base64,abc123'
+  );
+  assert.equal(migrateLegacyAssetUrl(undefined), undefined);
 });

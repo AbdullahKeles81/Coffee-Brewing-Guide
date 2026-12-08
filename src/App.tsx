@@ -9,6 +9,7 @@ import { BrewLogView } from './components/BrewLogView.tsx';
 const AdminPanelView = lazy(() =>
   import('./components/AdminPanelView.tsx').then((m) => ({ default: m.AdminPanelView }))
 );
+import { DESIGN_ASSETS, migrateLegacyAssetUrl } from './data/assets.ts';
 import {
   INITIAL_DRIPPERS,
   INITIAL_LOGS,
@@ -113,15 +114,27 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<TabId>('brew');
-  const [roasts, setRoasts] = useState<RoastProfile[]>(() =>
-    readStorage<RoastProfile[]>(STORAGE_KEYS.roasts, INITIAL_ROASTS)
-  );
+  const [roasts, setRoasts] = useState<RoastProfile[]>(() => {
+    const stored = readStorage<RoastProfile[]>(STORAGE_KEYS.roasts, INITIAL_ROASTS);
+    const builtInMap = new Map(INITIAL_ROASTS.map((r) => [r.id, r]));
+    return stored.map((item) => ({
+      ...item,
+      photoUrl:
+        migrateLegacyAssetUrl(item.photoUrl) ||
+        builtInMap.get(item.id)?.photoUrl ||
+        DESIGN_ASSETS.beansCupping,
+    }));
+  });
   const [activeRoastId, setActiveRoastId] = useState<string>(
     () => readStorage<RoastProfile[]>(STORAGE_KEYS.roasts, INITIAL_ROASTS)[0]?.id || INITIAL_ROASTS[0].id
   );
-  const [drippers, setDrippers] = useState<DripperMethod[]>(() =>
-    readStorage<DripperMethod[]>(STORAGE_KEYS.drippers, INITIAL_DRIPPERS)
-  );
+  const [drippers, setDrippers] = useState<DripperMethod[]>(() => {
+    const stored = readStorage<DripperMethod[]>(STORAGE_KEYS.drippers, INITIAL_DRIPPERS);
+    return stored.map((item) => ({
+      ...item,
+      photoUrl: migrateLegacyAssetUrl(item.photoUrl),
+    }));
+  });
   const [activeDripperId, setActiveDripperId] = useState<string>('v60');
   const [selectedRecipeByMethod, setSelectedRecipeByMethod] = useState<Record<string, string>>({});
   const [cups, setCups] = useState<number>(1);
