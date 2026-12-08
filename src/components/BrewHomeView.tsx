@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { DESIGN_ASSETS } from '../data/assets.ts';
+import { compressImageFileToDataUrl } from '../lib/imageCompress.ts';
 import { Icon } from './Icon.tsx';
 import { NumericInput } from './NumericInput.tsx';
 import { CoffeeManagerModal } from './CoffeeManagerModal.tsx';
@@ -181,16 +182,18 @@ export function BrewHomeView({
     window.setTimeout(() => setReplayFeedback(false), 1200);
   };
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      if (typeof ev.target?.result === 'string') {
-        setCustomPhoto(ev.target.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageFileToDataUrl(file, {
+        maxEdge: 640,
+        quality: 0.78,
+      });
+      setCustomPhoto(compressed);
+    } catch {
+      // ignore invalid file
+    }
   };
 
   const handleCreateCustomDripper = (e: React.FormEvent) => {

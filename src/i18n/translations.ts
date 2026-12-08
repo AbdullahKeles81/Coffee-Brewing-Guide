@@ -234,6 +234,10 @@ export interface Translations {
   audioCuesAria: string;
   voiceCuesAria: string;
   voiceReadyTest: string;
+  scene3dToggleLabel: string;
+  scene2dModeLabel: string;
+  scene3dLoading: string;
+  scene3dToggleAria: string;
   // Admin Tips Panel
   adminKicker: string;
   adminTitle: string;
@@ -520,6 +524,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     audioCuesAria: 'Toggle step audio chimes',
     voiceCuesAria: 'Toggle hands-free voice callouts',
     voiceReadyTest: 'Hands-free voice guide enabled.',
+    scene3dToggleLabel: '3D View',
+    scene2dModeLabel: '2D Light',
+    scene3dLoading: 'Loading 3D brew station...',
+    scene3dToggleAria: 'Toggle 3D brew visualizer',
     adminKicker: 'Editorial Control',
     adminTitle: 'Tips & Content Admin',
     adminSubtitle:
@@ -818,6 +826,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     audioCuesAria: 'Adım ses uyarılarını aç veya kapat',
     voiceCuesAria: 'Eller serbest sesli yönlendirmeyi aç veya kapat',
     voiceReadyTest: 'Sesli demleme rehberi açıldı.',
+    scene3dToggleLabel: '3D Sahne',
+    scene2dModeLabel: '2D Hafif',
+    scene3dLoading: '3D demleme sahnesi yükleniyor...',
+    scene3dToggleAria: '3D demleme sahnesini aç veya kapat',
     adminKicker: 'İçerik Kontrolü',
     adminTitle: 'İpucu ve İçerik Yönetimi',
     adminSubtitle:

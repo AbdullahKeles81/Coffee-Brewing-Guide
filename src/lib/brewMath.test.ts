@@ -17,6 +17,7 @@ import {
   calculateVesselFillRatio,
   resolveActiveStepSubPhase,
   resolveSessionScaleState,
+  computeBrewStateAtElapsedSec,
 } from './brewMath';
 import { POUR_SEQUENCE_PRESETS, createDefaultStepForKind } from './pourSequences';
 
@@ -386,6 +387,41 @@ test('resolveActiveStepSubPhase and deriveBrewVisualPhase distinguish pouring vs
     }),
     'waiting'
   );
+});
+
+test('computeBrewStateAtElapsedSec resolves step, weight, and completion across background jumps', () => {
+  const session = createSessionConfig({
+    title: 'V60 Test',
+    subtitle: 'Standard 3-Pour',
+    methodId: 'v60',
+    methodLabel: 'Hario V60',
+    coffeeGrams: 20,
+    waterGrams: 300,
+    tempC: 93,
+    grindLabel: 'Medium-Fine',
+    grindDetail: '620um',
+    roastName: 'Ethiopia',
+  });
+
+  const midJump = computeBrewStateAtElapsedSec({
+    elapsedSec: 20,
+    milestones: session.milestones,
+    targetDurationSec: session.targetDurationSec,
+    waterGrams: session.waterGrams,
+  });
+  assert.ok(midJump.stepIndex >= 1);
+  assert.ok(midJump.currentWeightGrams > 0 && midJump.currentWeightGrams <= 300);
+  assert.equal(midJump.isComplete, false);
+
+  const doneJump = computeBrewStateAtElapsedSec({
+    elapsedSec: session.targetDurationSec + 12,
+    milestones: session.milestones,
+    targetDurationSec: session.targetDurationSec,
+    waterGrams: session.waterGrams,
+  });
+  assert.equal(doneJump.isComplete, true);
+  assert.equal(doneJump.currentWeightGrams, 300);
+  assert.equal(doneJump.stepIndex, session.milestones.length - 1);
 });
 
 

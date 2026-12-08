@@ -503,7 +503,7 @@ export function BrewRitual3DCanvas({
     };
 
     const tick = () => {
-      if (disposed) return;
+      if (disposed || document.hidden) return;
 
       const now = performance.now();
       const dt = Math.min(isSoftwareGl ? 0.28 : 0.06, (now - lastTime) / 1000);
@@ -1102,10 +1102,25 @@ export function BrewRitual3DCanvas({
       }
     };
 
-    tick();
+    const handleVisibilityChange = () => {
+      if (disposed) return;
+      if (document.hidden) {
+        window.cancelAnimationFrame(frameId);
+        window.clearTimeout(frameId);
+      } else {
+        lastTime = performance.now();
+        tick();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    if (!document.hidden) {
+      tick();
+    }
 
     return () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       resizeObserver.disconnect();

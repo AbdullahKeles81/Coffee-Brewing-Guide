@@ -711,3 +711,75 @@ export function resolveSessionScaleState(params: {
     isJustTared: false,
   };
 }
+
+export interface ComputedBrewTickState {
+  stepIndex: number;
+  currentWeightGrams: number;
+  isComplete: boolean;
+}
+
+/**
+ * Deterministically resolves the active step index, simulated scale water weight,
+ * and completion flag for any elapsed second—including multi-second jumps after
+ * the browser tab or phone screen returns from the background.
+ */
+export function computeBrewStateAtElapsedSec(params: {
+  elapsedSec: number;
+  milestones: BrewMilestone[];
+  targetDurationSec: number;
+  waterGrams: number;
+}): ComputedBrewTickState {
+  const { elapsedSec, milestones, targetDurationSec, waterGrams } = params;
+  if (milestones.length === 0) {
+    return {
+      stepIndex: 0,
+      currentWeightGrams: elapsedSec >= targetDurationSec ? waterGrams : 0,
+      isComplete: elapsedSec >= targetDurationSec,
+    };
+  }
+
+  if (elapsedSec >= targetDurationSec) {
+    return {
+      stepIndex: milestones.length - 1,
+      currentWeightGrams: waterGrams,
+      isComplete: true,
+    };
+  }
+
+  let stepIndex = 0;
+  for (let i = 0; i < milestones.length; i++) {
+    if (elapsedSec >= milestones[i].startSec) {
+      stepIndex = i;
+    } else {
+      break;
+    }
+  }
+
+  const step = milestones[stepIndex];
+  const prevTarget = stepIndex > 0 ? milestones[stepIndex - 1].targetWeightGrams : 0;
+
+  if (step.stageKind === 'pour_water' && step.pourAmountGrams > 0) {
+    const pourDur = Math.max(1, step.pourDurationSec ?? Math.max(1, step.endSec - step.startSec));
+    const pourEnd = step.pourEndSec ?? step.startSec + pourDur;
+    if (elapsedSec >= pourEnd) {
+      return {
+        stepIndex,
+        currentWeightGrams: step.targetWeightGrams,
+        isComplete: false,
+      };
+    }
+    const frac = Math.max(0, Math.min(1, (elapsedSec - step.startSec) / pourDur));
+    const nextWeight = round2(prevTarget + (step.targetWeightGrams - prevTarget) * frac);
+    return {
+      stepIndex,
+      currentWeightGrams: Math.min(step.targetWeightGrams, nextWeight),
+      isComplete: false,
+    };
+  }
+
+  return {
+    stepIndex,
+    currentWeightGrams: prevTarget,
+    isComplete: false,
+  };
+}

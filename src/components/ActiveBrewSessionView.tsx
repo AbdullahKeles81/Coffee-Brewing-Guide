@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon.tsx';
-import { BrewRitual3DCanvas } from './BrewRitual3DCanvas.tsx';
 import {
   calculateVesselFillRatio,
   celsiusToFahrenheit,
+  computeBrewStateAtElapsedSec,
   deriveBrewVisualPhase,
   formatTime,
   formatWaterAmount,
@@ -11,6 +11,10 @@ import {
   resolveActiveStepSubPhase,
   resolveSessionScaleState,
 } from '../lib/brewMath.ts';
+
+const BrewRitual3DCanvas = React.lazy(() =>
+  import('./BrewRitual3DCanvas.tsx').then((m) => ({ default: m.BrewRitual3DCanvas }))
+);
 import {
   cancelBrewSpeech,
   formatVoiceCallout,
@@ -41,6 +45,7 @@ interface ActiveBrewSessionViewProps {
 const RING_CIRCUMFERENCE = 640.88; // 2 * PI * 102
 const AUDIO_PREF_KEY = 'drip_ratio_audio_cues_v1';
 const VOICE_PREF_KEY = 'drip_ratio_voice_cues_v1';
+const SHOW_3D_PREF_KEY = 'drip_ratio_show_3d_v1';
 
 function readBoolPref(key: string, fallback: boolean): boolean {
   try {
@@ -71,17 +76,25 @@ export function ActiveBrewSessionView({
   // Hands-free audio chimes (ON by default) & optional voice callouts (1-tap opt-in)
   const [audioEnabled, setAudioEnabled] = useState<boolean>(() => readBoolPref(AUDIO_PREF_KEY, true));
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => readBoolPref(VOICE_PREF_KEY, false));
+  const [show3D, setShow3D] = useState<boolean>(() => readBoolPref(SHOW_3D_PREF_KEY, true));
   const audioPrefRef = useRef({ audioEnabled, voiceEnabled, lang });
+
+  // Wall-clock timer refs so backgrounding/screen-off never causes timer drift
+  const startedAtMsRef = useRef<number | null>(null);
+  const baseElapsedSecRef = useRef<number>(0);
+  const lastProcessedSecRef = useRef<number>(0);
+  const activeStepIdxRef = useRef<number>(0);
 
   useEffect(() => {
     audioPrefRef.current = { audioEnabled, voiceEnabled, lang };
     try {
       localStorage.setItem(AUDIO_PREF_KEY, String(audioEnabled));
       localStorage.setItem(VOICE_PREF_KEY, String(voiceEnabled));
+      localStorage.setItem(SHOW_3D_PREF_KEY, String(show3D));
     } catch {
       // ignore storage errors
     }
-  }, [audioEnabled, voiceEnabled, lang]);
+  }, [audioEnabled, voiceEnabled, show3D, lang]);
 
   useEffect(() => {
     return () => {
@@ -155,25 +168,89 @@ export function ActiveBrewSessionView({
   const displayScaleWeight = scaleState.displayWeightGrams;
 
   useEffect(() => {
+    activeStepIdxRef.current = activeStepIdx;
+  }, [activeStepIdx]);
+
+  // Keep phone screen awake while actively brewing (Screen Wake Lock API)
+  useEffect(() => {
+    if (!isRunning || isComplete) return;
+
+    type WakeLockSentinelLike = { release: () => Promise<void> };
+    const navWithWakeLock = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
+    };
+    if (!navWithWakeLock.wakeLock) return;
+
+    let sentinel: WakeLockSentinelLike | null = null;
+    let cancelled = false;
+
+    const acquireWakeLock = async () => {
+      try {
+        const lock = await navWithWakeLock.wakeLock!.request('screen');
+        if (cancelled) {
+          await lock.release().catch(() => {});
+        } else {
+          sentinel = lock;
+        }
+      } catch {
+        // Ignore Wake Lock errors (unsupported, low battery mode, or background tab)
+      }
+    };
+
+    const handleWakeVisibility = () => {
+      if (document.visibilityState === 'visible' && !cancelled) {
+        void acquireWakeLock();
+      }
+    };
+
+    void acquireWakeLock();
+    document.addEventListener('visibilitychange', handleWakeVisibility);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleWakeVisibility);
+      if (sentinel) {
+        void sentinel.release().catch(() => {});
+        sentinel = null;
+      }
+    };
+  }, [isRunning, isComplete]);
+
+  useEffect(() => {
     if (!isRunning) return;
-    const id = window.setInterval(() => {
-      setElapsedSec((prev) => {
-        const next = prev + 1;
+    if (startedAtMsRef.current === null) {
+      startedAtMsRef.current = Date.now();
+    }
+
+    const syncWallClock = () => {
+      if (startedAtMsRef.current === null) return;
+      const computedSec = Math.floor(
+        baseElapsedSecRef.current + (Date.now() - startedAtMsRef.current) / 1000
+      );
+      if (computedSec <= lastProcessedSecRef.current) return;
+
+      const delta = computedSec - lastProcessedSecRef.current;
+      lastProcessedSecRef.current = computedSec;
+      setElapsedSec(computedSec);
+
+      if (delta === 1) {
+        const currentIdx = activeStepIdxRef.current;
         const cueEvent = resolveBrewTickCue(
-          next,
+          computedSec,
           milestones,
-          activeStepIdx,
+          currentIdx,
           session.targetDurationSec
         );
 
-        let effectiveIdx = activeStepIdx;
+        let effectiveIdx = currentIdx;
         if (cueEvent) {
           if (cueEvent.kind === 'complete') {
+            startedAtMsRef.current = null;
             setIsRunning(false);
             setCurrentWeight(session.waterGrams);
             setIsBrewReady(true);
             triggerCue('complete');
-            return next;
+            return;
           } else if (cueEvent.kind === 'countdown_tick') {
             triggerCue('countdown_tick');
           } else if (cueEvent.kind === 'wait') {
@@ -183,35 +260,55 @@ export function ActiveBrewSessionView({
             triggerCue('wait', cueEvent.milestone);
           } else {
             effectiveIdx = cueEvent.stepIndex;
+            activeStepIdxRef.current = cueEvent.stepIndex;
             setActiveStepIdx(cueEvent.stepIndex);
             triggerCue(cueEvent.kind, cueEvent.milestone);
           }
         }
 
-        // Exact linear scale weight ramp across [startSec, pourEndSec], holding steady during wait/bloom
-        const step = milestones[Math.min(effectiveIdx, milestones.length - 1)];
-        const stepPrevTarget = effectiveIdx > 0 ? milestones[effectiveIdx - 1].targetWeightGrams : 0;
-        if (step && step.stageKind === 'pour_water' && step.pourAmountGrams > 0) {
-          const pourDur = Math.max(1, step.pourDurationSec ?? Math.max(1, step.endSec - step.startSec));
-          const pourEnd = step.pourEndSec ?? step.startSec + pourDur;
-          if (next >= pourEnd) {
-            setCurrentWeight(step.targetWeightGrams);
-          } else {
-            const frac = Math.max(0, Math.min(1, (next - step.startSec) / pourDur));
-            const nextWeight =
-              Math.round((stepPrevTarget + (step.targetWeightGrams - stepPrevTarget) * frac) * 100) /
-              100;
-            setCurrentWeight(Math.min(step.targetWeightGrams, nextWeight));
-          }
-        } else if (step && effectiveIdx !== activeStepIdx) {
-          setCurrentWeight(stepPrevTarget);
+        const computed = computeBrewStateAtElapsedSec({
+          elapsedSec: computedSec,
+          milestones,
+          targetDurationSec: session.targetDurationSec,
+          waterGrams: session.waterGrams,
+        });
+        if (effectiveIdx === currentIdx || computed.stepIndex === effectiveIdx) {
+          setCurrentWeight(computed.currentWeightGrams);
         }
+      } else {
+        // Returned from background/sleep after jumping >1s: snap cleanly to wall-clock state
+        const computed = computeBrewStateAtElapsedSec({
+          elapsedSec: computedSec,
+          milestones,
+          targetDurationSec: session.targetDurationSec,
+          waterGrams: session.waterGrams,
+        });
+        setCurrentWeight(computed.currentWeightGrams);
+        if (computed.isComplete) {
+          startedAtMsRef.current = null;
+          activeStepIdxRef.current = computed.stepIndex;
+          setActiveStepIdx(computed.stepIndex);
+          setIsRunning(false);
+          setIsBrewReady(true);
+          triggerCue('complete');
+        } else if (computed.stepIndex !== activeStepIdxRef.current) {
+          activeStepIdxRef.current = computed.stepIndex;
+          setActiveStepIdx(computed.stepIndex);
+          const jumpedStep = milestones[computed.stepIndex];
+          if (jumpedStep) {
+            triggerCue(stageKindToCueKind(jumpedStep.stageKind), jumpedStep);
+          }
+        }
+      }
+    };
 
-        return next;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [isRunning, activeStepIdx, milestones, prevStepTarget, session.waterGrams, session.targetDurationSec]);
+    const id = window.setInterval(syncWallClock, 250);
+    document.addEventListener('visibilitychange', syncWallClock);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', syncWallClock);
+    };
+  }, [isRunning, milestones, session.waterGrams, session.targetDurationSec]);
 
   const progressRatio = Math.min(elapsedSec / Math.max(1, session.targetDurationSec), 1);
   const dashOffset = RING_CIRCUMFERENCE * (1 - progressRatio);
@@ -271,6 +368,10 @@ export function ActiveBrewSessionView({
       return;
     }
     if (!hasStarted) {
+      baseElapsedSecRef.current = 0;
+      lastProcessedSecRef.current = 0;
+      activeStepIdxRef.current = 0;
+      startedAtMsRef.current = Date.now();
       setHasStarted(true);
       setIsRunning(true);
       if (audioEnabled) {
@@ -286,11 +387,30 @@ export function ActiveBrewSessionView({
       }
       return;
     }
-    setIsRunning((r) => !r);
+    if (isRunning) {
+      const currentWallSec =
+        startedAtMsRef.current !== null
+          ? Math.floor(baseElapsedSecRef.current + (Date.now() - startedAtMsRef.current) / 1000)
+          : elapsedSec;
+      baseElapsedSecRef.current = currentWallSec;
+      lastProcessedSecRef.current = currentWallSec;
+      startedAtMsRef.current = null;
+      setElapsedSec(currentWallSec);
+      setIsRunning(false);
+    } else {
+      baseElapsedSecRef.current = elapsedSec;
+      lastProcessedSecRef.current = elapsedSec;
+      startedAtMsRef.current = Date.now();
+      setIsRunning(true);
+    }
   };
 
   const handleReset = () => {
     cancelBrewSpeech();
+    startedAtMsRef.current = null;
+    baseElapsedSecRef.current = 0;
+    lastProcessedSecRef.current = 0;
+    activeStepIdxRef.current = 0;
     setHasStarted(false);
     setElapsedSec(0);
     setActiveStepIdx(0);
@@ -306,6 +426,10 @@ export function ActiveBrewSessionView({
       return;
     }
     if (!hasStarted) {
+      baseElapsedSecRef.current = 0;
+      lastProcessedSecRef.current = 0;
+      activeStepIdxRef.current = 0;
+      startedAtMsRef.current = Date.now();
       setHasStarted(true);
       setIsRunning(true);
       triggerCue('start');
@@ -322,17 +446,28 @@ export function ActiveBrewSessionView({
       return;
     }
     if (isFinalStep) {
+      startedAtMsRef.current = null;
+      const doneSec = Math.max(elapsedSec, session.targetDurationSec);
+      baseElapsedSecRef.current = doneSec;
+      lastProcessedSecRef.current = doneSec;
       setIsRunning(false);
       setCurrentWeight(session.waterGrams);
-      setElapsedSec((prev) => Math.max(prev, session.targetDurationSec));
+      setElapsedSec(doneSec);
       setIsBrewReady(true);
       triggerCue('complete');
       return;
     }
     const nextIdx = Math.min(milestones.length - 1, activeStepIdx + 1);
     const nextStep = milestones[nextIdx];
+    const jumpedSec = Math.max(elapsedSec, activeStep.endSec);
+    baseElapsedSecRef.current = jumpedSec;
+    lastProcessedSecRef.current = jumpedSec;
+    activeStepIdxRef.current = nextIdx;
+    if (isRunning) {
+      startedAtMsRef.current = Date.now();
+    }
     setCurrentWeight(activeStep.targetWeightGrams);
-    setElapsedSec((prev) => Math.max(prev, activeStep.endSec));
+    setElapsedSec(jumpedSec);
     setActiveStepIdx(nextIdx);
     if (nextStep) {
       triggerCue(stageKindToCueKind(nextStep.stageKind), nextStep);
@@ -472,6 +607,24 @@ export function ActiveBrewSessionView({
               <span className="hidden sm:inline">{t.voiceCuesLabel}</span>
             </button>
 
+            <button
+              type="button"
+              data-testid="scene-3d-toggle"
+              aria-pressed={show3D}
+              aria-label={t.scene3dToggleAria}
+              onClick={() => setShow3D((prev) => !prev)}
+              className={`h-8 px-2.5 rounded-full flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold transition-colors ${
+                show3D
+                  ? 'bg-surface-container-highest text-on-surface hover:bg-surface-dim'
+                  : 'bg-secondary-fixed text-on-secondary-fixed'
+              }`}
+            >
+              <Icon name={show3D ? 'view_in_ar' : 'timer'} size={14} />
+              <span className="hidden sm:inline">
+                {show3D ? t.scene3dToggleLabel : t.scene2dModeLabel}
+              </span>
+            </button>
+
             <div className="bg-surface-container-highest px-3 py-1 rounded-full shrink-0">
               <span className="font-mono text-[13px] text-on-surface font-semibold tabular-nums">
                 {session.ratioText}
@@ -481,28 +634,41 @@ export function ActiveBrewSessionView({
         </div>
       </section>
 
-      {/* Equipment-Specific 3D Brew Ritual Viewport (V60 / Clever / French Press + Dynamic Scale LCD) */}
-      <section className="px-4 sm:px-6 pb-5">
-        <BrewRitual3DCanvas
-          equipment={equipment}
-          visualPhase={visualPhase}
-          fillProgress={fillProgress}
-          elapsedSec={elapsedSec}
-          liveWeightGrams={displayScaleWeight}
-          coffeeDoseGrams={session.coffeeGrams}
-          targetWaterGrams={session.waterGrams}
-          roastName={session.roastName}
-          methodLabel={session.methodLabel}
-          hasCoffeeDosed={hasCoffeeDosed}
-          agitationKind={agitationKind}
-          ingredientOrder={ingredientOrder}
-          isBloomWait={isInPourWaitSubPhase && stepSubPhase.isBloomWait}
-          isPourWait={isInPourWaitSubPhase}
-          lang={lang}
-          t={t}
-          onSaveToLog={() => setLogModalOpen(true)}
-        />
-      </section>
+      {/* Equipment-Specific 3D Brew Ritual Viewport (Lazy-loaded, toggleable to 2D Light mode) */}
+      {show3D && (
+        <section className="px-4 sm:px-6 pb-5">
+          <Suspense
+            fallback={
+              <div className="w-full h-[360px] sm:h-[420px] rounded-2xl bg-surface-container-low border border-outline-variant/40 flex flex-col items-center justify-center gap-2 text-on-surface-variant">
+                <Icon name="view_in_ar" size={28} />
+                <span className="font-mono text-xs uppercase tracking-[0.08em]">
+                  {t.scene3dLoading}
+                </span>
+              </div>
+            }
+          >
+            <BrewRitual3DCanvas
+              equipment={equipment}
+              visualPhase={visualPhase}
+              fillProgress={fillProgress}
+              elapsedSec={elapsedSec}
+              liveWeightGrams={displayScaleWeight}
+              coffeeDoseGrams={session.coffeeGrams}
+              targetWaterGrams={session.waterGrams}
+              roastName={session.roastName}
+              methodLabel={session.methodLabel}
+              hasCoffeeDosed={hasCoffeeDosed}
+              agitationKind={agitationKind}
+              ingredientOrder={ingredientOrder}
+              isBloomWait={isInPourWaitSubPhase && stepSubPhase.isBloomWait}
+              isPourWait={isInPourWaitSubPhase}
+              lang={lang}
+              t={t}
+              onSaveToLog={() => setLogModalOpen(true)}
+            />
+          </Suspense>
+        </section>
+      )}
 
       {/* Responsive Desktop Split: Left (Stopwatch + Phase Focus), Right (Brew Plan + Specs) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 px-4 sm:px-6 items-start">

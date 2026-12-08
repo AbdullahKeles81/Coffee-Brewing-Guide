@@ -62,14 +62,14 @@
 ## Kurulum ve Çalıştırma
 
 ### Gereksinimler
-- Node.js (v20+ önerilir) ve npm (veya `bun.lock` bulunduğu için Bun)
+- Node.js (v20+ önerilir) ve npm
 
 ### Kurulum
 
 ```bash
 git clone https://github.com/AbdullahKeles81/Coffee-Brewing-Guide.git
 cd Coffee-Brewing-Guide
-npm install --legacy-peer-deps
+npm install
 ```
 
 ### Geliştirme ve Doğrulama Komutları
@@ -81,8 +81,8 @@ npm run dev
 # TypeScript tip kontrolü
 npm run lint
 
-# 23 birim testinin tamamını çalıştır
-npx tsx --test src/lib/brewMath.test.ts src/lib/pourSequences.test.ts src/lib/brewAudioCues.test.ts src/lib/baristaGuides.test.ts
+# 29 birim testinin tamamını çalıştır
+npm test
 
 # Üretim (production) derlemesi al
 npm run build
@@ -93,6 +93,12 @@ npm run preview
 
 > **İpucu Yönetimi (`#admin`):** Tarayıcı adres çubuğunun sonuna `#admin` ekleyerek Türkçe/İngilizce Barista Notlarını ve Tat Rehberlerini düzenleyebileceğiniz gizli yönetim paneline ulaşabilirsiniz.
 
+### Cloudflare Workers (Static Assets + GitHub Otomatik Yayın) ile Yayınlama
+
+1. **Cloudflare Dashboard → Workers & Pages → Create → Import a repository** üzerinden GitHub reponuzu bağlayın.
+2. **Build command** alanına `npm run build`, **Deploy command** alanına `npx wrangler deploy` yazın.
+3. `main` dalına her push'ta `wrangler.jsonc` üzerinden SPA yönlendirme (`single-page-application`), güvenlik başlıkları (`public/_headers`) ve çevrimdışı PWA desteğiyle otomatik yayınlanır.
+
 ---
 
 ## Proje Yapısı
@@ -100,18 +106,19 @@ npm run preview
 ```text
 Coffee-Brewing-Guide/
 ├── docs/screenshots/          # Dokümantasyonda kullanılan uygulama görüntüleri
-├── public/assets/             # Statik görsel dosyalar
+├── public/                    # Statik ikonlar, PWA dosyaları, _headers ve optimize görseller
 ├── src/
 │   ├── components/            # Sayfalar, modallar, PourSequenceEditor, 3D sahne
 │   │   └── three/             # Prosedürel Three.js modelleri ve dokular
 │   ├── data/                  # Başlangıç çekirdekleri, demleyiciler, tarifler ve notlar
 │   ├── i18n/                  # Türkçe ve İngilizce çeviri sözlüğü
-│   ├── lib/                   # Demleme matematiği, döküş akışları, ses uyarıları, sticker ve testler
+│   ├── lib/                   # Demleme matematiği, döküş akışları, ses uyarıları, görsel sıkıştırma ve testler
 │   ├── types/                 # TypeScript veri tipleri
 │   ├── App.tsx                # Ana durum yönetimi ve localStorage kalıcılığı
 │   └── main.tsx               # Uygulama giriş noktası
 ├── index.html
 ├── package.json
 ├── tsconfig.json
-└── vite.config.ts
+├── vite.config.ts
+└── wrangler.jsonc             # Cloudflare Workers Static Assets yapılandırması
 ```

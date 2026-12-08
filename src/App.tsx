@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { AppShell } from './components/AppShell.tsx';
 import { BrewHomeView } from './components/BrewHomeView.tsx';
 import { RatioCalculatorView } from './components/RatioCalculatorView.tsx';
 import { FilterRecipesView } from './components/FilterRecipesView.tsx';
 import { ActiveBrewSessionView } from './components/ActiveBrewSessionView.tsx';
 import { BrewLogView } from './components/BrewLogView.tsx';
-import { AdminPanelView } from './components/AdminPanelView.tsx';
+
+const AdminPanelView = lazy(() =>
+  import('./components/AdminPanelView.tsx').then((m) => ({ default: m.AdminPanelView }))
+);
 import {
   INITIAL_DRIPPERS,
   INITIAL_LOGS,
@@ -75,6 +78,16 @@ function readStorage<T>(key: string, fallback: T): T {
     return JSON.parse(raw) as T;
   } catch {
     return fallback;
+  }
+}
+
+function safeWriteStorage(key: string, value: string): boolean {
+  try {
+    window.localStorage.setItem(key, value);
+    return true;
+  } catch (err) {
+    console.warn(`[storage] Failed to persist "${key}":`, err);
+    return false;
   }
 }
 
@@ -170,70 +183,35 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.lang = lang;
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.lang, lang);
-    } catch {
-      // ignore
-    }
+    safeWriteStorage(STORAGE_KEYS.lang, lang);
   }, [lang]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.tempUnit, tempUnit);
-    } catch {
-      // ignore
-    }
+    safeWriteStorage(STORAGE_KEYS.tempUnit, tempUnit);
   }, [tempUnit]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.roasts, JSON.stringify(roasts));
-    } catch {
-      // ignore
-    }
+    safeWriteStorage(STORAGE_KEYS.roasts, JSON.stringify(roasts));
   }, [roasts]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.drippers, JSON.stringify(drippers));
-    } catch {
-      // ignore
-    }
+    safeWriteStorage(STORAGE_KEYS.drippers, JSON.stringify(drippers));
   }, [drippers]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.recipes, JSON.stringify(recipes));
-    } catch {
-      // ignore
-    }
+    safeWriteStorage(STORAGE_KEYS.recipes, JSON.stringify(recipes));
   }, [recipes]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.logs, JSON.stringify(logs));
-    } catch {
-      // ignore
-    }
+    safeWriteStorage(STORAGE_KEYS.logs, JSON.stringify(logs));
   }, [logs]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.tips, JSON.stringify(tips));
-    } catch {
-      // ignore
-    }
+    safeWriteStorage(STORAGE_KEYS.tips, JSON.stringify(tips));
   }, [tips]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.sequences,
-        JSON.stringify(pourSequencesByEquipment)
-      );
-    } catch {
-      // ignore
-    }
+    safeWriteStorage(STORAGE_KEYS.sequences, JSON.stringify(pourSequencesByEquipment));
   }, [pourSequencesByEquipment]);
 
   const t = TRANSLATIONS[lang];
@@ -601,15 +579,23 @@ export default function App() {
           onBrewRecipe={handleBrewRecipe}
         />
       ) : activeTab === 'admin' ? (
-        <AdminPanelView
-          tips={tips}
-          lang={lang}
-          t={t}
-          onSaveTip={handleSaveTip}
-          onToggleTip={handleToggleTip}
-          onDeleteTip={handleDeleteTip}
-          onResetTips={handleResetTips}
-        />
+        <Suspense
+          fallback={
+            <div className="px-4 sm:px-6 py-10 text-center font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+              Loading...
+            </div>
+          }
+        >
+          <AdminPanelView
+            tips={tips}
+            lang={lang}
+            t={t}
+            onSaveTip={handleSaveTip}
+            onToggleTip={handleToggleTip}
+            onDeleteTip={handleDeleteTip}
+            onResetTips={handleResetTips}
+          />
+        </Suspense>
       ) : (
         <BrewLogView
           lang={lang}

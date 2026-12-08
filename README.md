@@ -62,14 +62,14 @@
 ## Getting Started
 
 ### Prerequisites
-- Node.js (v20+ recommended) and npm (or Bun, as `bun.lock` is included)
+- Node.js (v20+ recommended) and npm
 
 ### Installation
 
 ```bash
 git clone https://github.com/AbdullahKeles81/Coffee-Brewing-Guide.git
 cd Coffee-Brewing-Guide
-npm install --legacy-peer-deps
+npm install
 ```
 
 ### Development & Verification
@@ -81,8 +81,8 @@ npm run dev
 # Type-check with TypeScript
 npm run lint
 
-# Run all 23 unit tests
-npx tsx --test src/lib/brewMath.test.ts src/lib/pourSequences.test.ts src/lib/brewAudioCues.test.ts src/lib/baristaGuides.test.ts
+# Run all 29 unit tests
+npm test
 
 # Build for production
 npm run build
@@ -93,6 +93,12 @@ npm run preview
 
 > **Tip Manager (`#admin`):** Navigating to `#admin` in the browser URL opens the hidden content management view for editing, enabling/disabling, or adding localized Barista Notes and Taste Guides.
 
+### Deploying to Cloudflare Workers (Static Assets + GitHub Auto-Deploy)
+
+1. Connect the GitHub repository in **Cloudflare Dashboard → Workers & Pages → Create → Import a repository**.
+2. Set **Build command** to `npm run build` and **Deploy command** to `npx wrangler deploy`.
+3. Every push to `main` automatically builds and deploys `./dist` via `wrangler.jsonc` with SPA fallback (`single-page-application`), security headers (`public/_headers`), and offline PWA support.
+
 ---
 
 ## Project Structure
@@ -100,18 +106,19 @@ npm run preview
 ```text
 Coffee-Brewing-Guide/
 ├── docs/screenshots/          # Application screenshots used in documentation
-├── public/assets/             # Static visual assets
+├── public/                    # Static icons, PWA assets, _headers & optimized images
 ├── src/
 │   ├── components/            # Views, modals, PourSequenceEditor, 3D canvas
 │   │   └── three/             # Procedural Three.js models & canvas textures
 │   ├── data/                  # Initial roasts, drippers, recipes, logs & tip config
 │   ├── i18n/                  # English & Turkish translations
-│   ├── lib/                   # Brew math, pour sequences, audio cues, sticker export & tests
+│   ├── lib/                   # Brew math, pour sequences, audio cues, image compression & tests
 │   ├── types/                 # TypeScript domain types
 │   ├── App.tsx                # Root state & localStorage persistence
 │   └── main.tsx               # Application entry point
 ├── index.html
 ├── package.json
 ├── tsconfig.json
-└── vite.config.ts
+├── vite.config.ts
+└── wrangler.jsonc             # Cloudflare Workers Static Assets configuration
 ```
