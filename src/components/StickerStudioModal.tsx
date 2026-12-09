@@ -49,6 +49,13 @@ export function StickerStudioModal({
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 3);
+  const hasShortNoteTags = noteTags.length > 0 && noteTags.every((tag) => tag.length <= 22);
+  const roasterFooterText = !hasShortNoteTags ? safeNotes : loc.desc || safeNotes;
+  const originLead = safeOrigin.split('·')[0].trim().toLowerCase();
+  const polaroidBodyText =
+    originLead && loc.title.toLowerCase().startsWith(originLead)
+      ? safeNotes
+      : `${loc.title} · ${safeNotes}`;
 
   const parsedDose = parseDosePair(recipe.dose);
   const equipKind = normalizeEquipmentKind(recipe.method);
@@ -87,18 +94,14 @@ export function StickerStudioModal({
       notes: safeNotes,
       pourSummary,
       photoSrc,
-      logoSrc: DESIGN_ASSETS.logo,
       template,
       format,
-      brandSubtitle: t.stickerRecordSub,
-      badgeText: t.stickerBadge11,
       labels: {
         ratio: t.ratioLabel,
         grind: t.grind,
         temp: t.tempLabel,
         time: t.timeLabel,
         dose: t.doseWaterLabel,
-        stampSuffix: t.stickerStampSuffix,
       },
     });
     setExportedState(true);
@@ -140,99 +143,94 @@ export function StickerStudioModal({
           {template === 'roaster' && (
             <div
               data-testid="sticker-preview-roaster"
-              className="aspect-square w-full max-w-[310px] mx-auto bg-surface text-on-surface p-4 rounded-xl border-[1.5px] border-primary/15 shadow-md flex flex-col justify-between"
+              className="aspect-square w-full max-w-[320px] mx-auto bg-surface text-on-surface p-3.5 rounded-xl border-[1.5px] border-primary/15 shadow-md flex flex-col justify-between overflow-hidden"
             >
-              {/* Top Brand & Method/Score Badges matching Recipe_Sticker___1_1_Sample.html */}
-              <div className="flex items-center justify-between border-b border-outline-variant/60 pb-2 gap-1">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <img
-                    src={DESIGN_ASSETS.logo}
-                    alt="Drip & Ratio"
-                    referrerPolicy="no-referrer"
-                    className="w-5 h-5 rounded object-cover border border-outline-variant/40 shrink-0"
-                  />
-                  <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-on-surface-variant font-semibold truncate">
-                    {t.stickerRecordSub}
-                  </span>
-                </div>
+              {/* Top Origin & Method/Score Badges */}
+              <div className="flex items-center justify-between border-b border-outline-variant/60 pb-1.5 gap-1.5">
+                <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-secondary font-semibold truncate min-w-0">
+                  {safeOrigin}
+                </span>
                 <div className="flex items-center gap-1 shrink-0">
-                  <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[9px] uppercase tracking-wider font-semibold">
+                  <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[9px] uppercase tracking-wider font-semibold whitespace-nowrap">
                     {methodLabel}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded-full bg-secondary/12 text-secondary font-mono text-[9px] font-bold tabular-nums">
+                  <span className="px-1.5 py-0.5 rounded-full bg-secondary/12 text-secondary font-mono text-[9px] font-bold tabular-nums whitespace-nowrap">
                     ★ {recipe.points.toFixed(1)}
                   </span>
                 </div>
               </div>
 
-              {/* Coffee Photo + Origin & Tasting Notes */}
-              <div className="flex items-center gap-3 my-1.5">
+              {/* Coffee Photo + Title & Tasting Notes */}
+              <div className="flex items-center gap-2.5 my-1">
                 <img
                   src={photoSrc}
                   alt={safeOrigin}
                   referrerPolicy="no-referrer"
-                  className="w-[72px] h-[72px] rounded-xl object-cover shrink-0 border border-outline-variant/50 shadow-sm"
+                  className="w-[64px] h-[64px] rounded-xl object-cover shrink-0 border border-outline-variant/50 shadow-sm"
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="font-mono text-[9px] uppercase tracking-[0.1em] text-secondary font-semibold truncate">
-                    {safeOrigin}
-                  </div>
-                  <div className="text-[15px] leading-tight font-bold tracking-tight text-on-surface mt-0.5 line-clamp-2">
+                  <div className="text-[13.5px] leading-tight font-bold tracking-tight text-on-surface line-clamp-2">
                     {loc.title}
                   </div>
-                  <div className="flex flex-wrap gap-1 mt-1.5">
-                    {noteTags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="px-1.5 py-0.5 rounded-full bg-surface-container-high text-on-surface font-mono text-[9px] font-medium"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
+                  {hasShortNoteTags ? (
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {noteTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="px-1.5 py-0.5 rounded-full bg-surface-container-high text-on-surface font-mono text-[8.5px] font-medium max-w-full truncate"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="font-mono text-[9.5px] text-secondary font-semibold truncate mt-1">
+                      {loc.tag} · {recipe.dose}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* 4-Column Spec Grid matching Recipe_Sticker___1_1_Sample.html */}
-              <div className="bg-surface-container-low rounded-xl p-2.5 border border-outline-variant/40">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[11px] font-semibold text-on-surface truncate">
+              {/* 4-Column Spec Grid */}
+              <div className="bg-surface-container-low rounded-xl p-2 border border-outline-variant/40">
+                <div className="flex items-center justify-between mb-1 gap-2">
+                  <span className="text-[10.5px] font-semibold text-on-surface truncate">
                     {loc.tag}
                   </span>
-                  <span className="font-mono text-[10px] text-secondary font-semibold tabular-nums">
+                  <span className="font-mono text-[9.5px] text-secondary font-semibold tabular-nums shrink-0">
                     {recipe.dose}
                   </span>
                 </div>
-                <div className="grid grid-cols-4 gap-1.5 pt-1.5 border-t border-outline-variant/40">
-                  <div>
-                    <div className="font-mono text-[8px] uppercase text-on-surface-variant">
+                <div className="grid grid-cols-4 gap-1.5 pt-1 border-t border-outline-variant/40">
+                  <div className="min-w-0">
+                    <div className="font-mono text-[7.5px] uppercase text-on-surface-variant">
                       {t.ratioLabel}
                     </div>
-                    <div className="font-mono text-[11px] font-bold text-on-surface tabular-nums">
+                    <div className="font-mono text-[10.5px] font-bold text-on-surface tabular-nums truncate">
                       {recipe.ratio}
                     </div>
                   </div>
-                  <div>
-                    <div className="font-mono text-[8px] uppercase text-on-surface-variant">
+                  <div className="min-w-0">
+                    <div className="font-mono text-[7.5px] uppercase text-on-surface-variant">
                       {t.grind}
                     </div>
-                    <div className="font-mono text-[11px] font-bold text-on-surface truncate">
+                    <div className="font-mono text-[10.5px] font-bold text-on-surface truncate">
                       {loc.grind}
                     </div>
                   </div>
-                  <div>
-                    <div className="font-mono text-[8px] uppercase text-on-surface-variant">
+                  <div className="min-w-0">
+                    <div className="font-mono text-[7.5px] uppercase text-on-surface-variant">
                       {t.tempLabel}
                     </div>
-                    <div className="font-mono text-[11px] font-bold text-on-surface truncate">
+                    <div className="font-mono text-[10.5px] font-bold text-on-surface truncate">
                       {loc.temp.split(' ')[0]}
                     </div>
                   </div>
-                  <div>
-                    <div className="font-mono text-[8px] uppercase text-on-surface-variant">
+                  <div className="min-w-0">
+                    <div className="font-mono text-[7.5px] uppercase text-on-surface-variant">
                       {t.timeLabel}
                     </div>
-                    <div className="font-mono text-[11px] font-bold text-on-surface tabular-nums">
+                    <div className="font-mono text-[10.5px] font-bold text-on-surface tabular-nums truncate">
                       {recipe.time}
                     </div>
                   </div>
@@ -240,19 +238,16 @@ export function StickerStudioModal({
                 {pourSummary && (
                   <div
                     data-testid="sticker-pour-summary"
-                    className="mt-1.5 pt-1.5 border-t border-outline-variant/40 font-mono text-[9px] text-secondary font-semibold truncate tabular-nums"
+                    className="mt-1 pt-1 border-t border-outline-variant/40 font-mono text-[8.5px] leading-tight text-secondary font-semibold line-clamp-2 tabular-nums"
                   >
                     {pourSummary}
                   </div>
                 )}
               </div>
 
-              {/* Notebook Dashed Footer */}
-              <div className="flex items-center justify-between pt-1.5 border-t border-dashed border-outline-variant text-[9px] text-on-surface-variant gap-2">
-                <span className="italic truncate">&ldquo;{loc.desc}&rdquo;</span>
-                <span className="font-mono text-[9px] uppercase tracking-wider font-semibold text-primary shrink-0">
-                  1:1 {format}
-                </span>
+              {/* Full-Width Notebook Dashed Footer */}
+              <div className="pt-1.5 border-t border-dashed border-outline-variant text-[9.5px] leading-snug text-on-surface-variant">
+                <p className="italic line-clamp-3">&ldquo;{roasterFooterText}&rdquo;</p>
               </div>
             </div>
           )}
@@ -260,9 +255,9 @@ export function StickerStudioModal({
           {template === 'polaroid' && (
             <div
               data-testid="sticker-preview-polaroid"
-              className="aspect-square w-full max-w-[310px] mx-auto bg-white text-primary p-3.5 rounded-md border border-outline-variant/60 shadow-md flex flex-col justify-between"
+              className="aspect-square w-full max-w-[320px] mx-auto bg-white text-primary p-3.5 rounded-md border border-outline-variant/60 shadow-md flex flex-col justify-between overflow-hidden"
             >
-              <div className="relative w-full h-[152px] rounded-sm overflow-hidden bg-surface-container">
+              <div className="relative w-full h-[126px] rounded-sm overflow-hidden bg-surface-container shrink-0">
                 <img
                   src={photoSrc}
                   alt={safeOrigin}
@@ -276,28 +271,26 @@ export function StickerStudioModal({
                   ★ {recipe.points.toFixed(1)}/10
                 </span>
               </div>
-              <div className="pt-2 flex flex-col gap-0.5">
-                <div className="text-[15px] font-semibold leading-tight truncate text-on-surface">
+              <div className="pt-1.5 flex flex-col gap-0.5 min-w-0">
+                <div className="text-[14px] font-semibold leading-tight truncate text-on-surface">
                   {safeOrigin}
                 </div>
-                <div className="text-[11px] text-on-surface-variant truncate">
-                  {loc.title} · {safeNotes}
+                <div className="text-[10.5px] leading-snug text-on-surface-variant line-clamp-2">
+                  {polaroidBodyText}
                 </div>
                 {pourSummary && (
                   <div
                     data-testid="sticker-pour-summary"
-                    className="font-mono text-[9px] text-on-surface-variant truncate tabular-nums mt-0.5"
+                    className="font-mono text-[8.5px] leading-tight text-on-surface-variant line-clamp-2 tabular-nums mt-0.5"
                   >
                     {pourSummary}
                   </div>
                 )}
-                <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-outline-variant/40 font-mono text-[10px] text-secondary font-semibold tabular-nums">
-                  <span>
+                <div className="flex items-center justify-between mt-1 pt-1.5 border-t border-outline-variant/40 font-mono text-[10px] text-secondary font-semibold tabular-nums">
+                  <span className="truncate">
                     {recipe.ratio} · {recipe.dose}
                   </span>
-                  <span>
-                    {recipe.time} · {format}
-                  </span>
+                  <span className="shrink-0">{recipe.time}</span>
                 </div>
               </div>
             </div>
@@ -306,13 +299,13 @@ export function StickerStudioModal({
           {template === 'stamp' && (
             <div
               data-testid="sticker-preview-stamp"
-              className="aspect-square w-full max-w-[310px] mx-auto bg-primary text-white p-4 rounded-xl shadow-md flex flex-col justify-between"
+              className="aspect-square w-full max-w-[320px] mx-auto bg-primary text-white p-4 rounded-xl shadow-md flex flex-col justify-between overflow-hidden"
             >
-              <div className="flex items-center justify-between border-b border-white/15 pb-2">
-                <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-secondary-container font-semibold">
-                  {methodLabel} · {t.stickerStampSuffix}
+              <div className="flex items-center justify-between border-b border-white/15 pb-1.5 gap-2">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-secondary-container font-semibold truncate">
+                  {methodLabel}
                 </span>
-                <span className="font-mono text-[11px] font-bold text-secondary-container tabular-nums">
+                <span className="font-mono text-[11px] font-bold text-secondary-container tabular-nums shrink-0">
                   ★ {recipe.points.toFixed(1)}/10
                 </span>
               </div>
@@ -321,30 +314,36 @@ export function StickerStudioModal({
                   src={photoSrc}
                   alt={safeOrigin}
                   referrerPolicy="no-referrer"
-                  className="w-16 h-16 rounded-full object-cover shrink-0 border-2 border-secondary-container/60"
+                  className="w-14 h-14 rounded-full object-cover shrink-0 border-2 border-secondary-container/60"
                 />
-                <div className="min-w-0">
-                  <div className="text-[16px] font-semibold leading-tight text-white line-clamp-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[14.5px] font-semibold leading-tight text-white line-clamp-2">
                     {safeOrigin}
                   </div>
-                  <div className="text-[11px] text-white/75 mt-1 truncate">{safeNotes}</div>
+                  <div className="text-[10.5px] leading-snug text-white/75 mt-1 line-clamp-3">
+                    {safeNotes}
+                  </div>
                 </div>
               </div>
               <div className="bg-white/10 rounded-lg p-2.5 flex flex-col gap-1.5 tabular-nums">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-[9px] uppercase text-white/60 font-mono">{t.ratioLabel}</div>
-                    <div className="font-mono text-[14px] font-bold text-white">{recipe.ratio}</div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[8.5px] uppercase text-white/60 font-mono">{t.ratioLabel}</div>
+                    <div className="font-mono text-[12.5px] font-bold text-white truncate">
+                      {recipe.ratio}
+                    </div>
                   </div>
-                  <div>
-                    <div className="text-[9px] uppercase text-white/60 font-mono">
+                  <div className="min-w-0">
+                    <div className="text-[8.5px] uppercase text-white/60 font-mono">
                       {t.doseWaterLabel}
                     </div>
-                    <div className="font-mono text-[12px] font-semibold text-white">{recipe.dose}</div>
+                    <div className="font-mono text-[11.5px] font-semibold text-white truncate">
+                      {recipe.dose}
+                    </div>
                   </div>
-                  <div>
-                    <div className="text-[9px] uppercase text-white/60 font-mono">{t.timeLabel}</div>
-                    <div className="font-mono text-[12px] font-semibold text-secondary-container">
+                  <div className="min-w-0">
+                    <div className="text-[8.5px] uppercase text-white/60 font-mono">{t.timeLabel}</div>
+                    <div className="font-mono text-[11.5px] font-semibold text-secondary-container truncate">
                       {recipe.time}
                     </div>
                   </div>
@@ -352,17 +351,14 @@ export function StickerStudioModal({
                 {pourSummary && (
                   <div
                     data-testid="sticker-pour-summary"
-                    className="pt-1.5 border-t border-white/15 font-mono text-[9px] text-secondary-container truncate"
+                    className="pt-1.5 border-t border-white/15 font-mono text-[8.5px] leading-tight text-secondary-container line-clamp-2"
                   >
                     {pourSummary}
                   </div>
                 )}
               </div>
-              <div className="flex items-center justify-between text-[9px] text-white/60 pt-1">
-                <span className="truncate max-w-[180px]">{loc.title}</span>
-                <span className="font-mono uppercase tracking-wider font-semibold text-white/85">
-                  {format} 1:1
-                </span>
+              <div className="text-[10px] leading-tight text-white/70 pt-0.5 line-clamp-2">
+                {loc.title}
               </div>
             </div>
           )}

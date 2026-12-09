@@ -57,9 +57,21 @@ export function AppShell({
     <div className="min-h-screen w-full bg-surface text-on-surface flex flex-col">
       {/* Top App Bar */}
       <header className="fixed top-0 left-0 right-0 z-50 pt-safe bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
-        <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+        <div
+          className={`max-w-6xl mx-auto h-16 px-4 sm:px-6 ${
+            !isSessionMode
+              ? 'flex items-center justify-between md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
+              : 'flex items-center justify-between'
+          } gap-2 sm:gap-4`}
+        >
           {/* Left: Brand & Section */}
-          <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-initial">
+          <div
+            className={`flex items-center gap-2 min-w-0 ${
+              !isSessionMode
+                ? 'flex-1 md:flex-initial md:justify-self-start md:max-w-full overflow-hidden'
+                : 'flex-1 md:flex-initial'
+            }`}
+          >
             {isSessionMode && onExitSession && (
               <button
                 type="button"
@@ -87,7 +99,7 @@ export function AppShell({
               <span
                 lang="en"
                 className={`font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold whitespace-nowrap ${
-                  isSessionMode ? 'hidden sm:inline' : ''
+                  isSessionMode ? 'hidden sm:inline' : 'md:hidden lg:inline'
                 }`}
               >
                 Drip &amp; Ratio
@@ -95,7 +107,7 @@ export function AppShell({
             </button>
             <span
               className={`text-outline-variant font-mono text-[11px] select-none shrink-0 ${
-                isSessionMode ? 'hidden sm:inline' : ''
+                isSessionMode ? 'hidden sm:inline' : 'md:hidden lg:inline'
               }`}
             >
               /
@@ -109,7 +121,7 @@ export function AppShell({
           {!isSessionMode && (
             <nav
               aria-label="Primary navigation"
-              className="hidden md:flex items-center gap-1 bg-surface-container-low p-1 rounded-full border border-outline-variant/30"
+              className="hidden md:flex md:justify-self-center items-center gap-1 bg-surface-container-low p-1 rounded-full border border-outline-variant/30"
             >
               {navItems.map((item) => {
                 const isActive = activeTab === item.id;
@@ -119,10 +131,10 @@ export function AppShell({
                     type="button"
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => onSelectTab(item.id)}
-                    className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full font-mono text-[11px] uppercase tracking-[0.08em] transition-colors whitespace-nowrap shrink-0 ${
+                    className={`flex items-center gap-1.5 px-3 lg:px-4 py-1.5 rounded-full font-mono text-[11px] uppercase tracking-[0.08em] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                       isActive
-                        ? 'bg-primary text-on-primary font-semibold shadow-sm'
-                        : 'text-on-surface-variant hover:text-on-surface font-medium'
+                        ? 'bg-primary text-on-primary shadow-sm'
+                        : 'text-on-surface-variant hover:text-on-surface'
                     }`}
                   >
                     <Icon name={item.icon} size={16} />
@@ -134,7 +146,11 @@ export function AppShell({
           )}
 
           {/* Right: Language Switcher & Profile */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div
+            className={`flex items-center gap-2 shrink-0 ${
+              !isSessionMode ? 'md:justify-self-end' : ''
+            }`}
+          >
             <div
               role="group"
               aria-label="Language selector"
@@ -221,9 +237,9 @@ export function AppShell({
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => onSelectTab(item.id)}
-                  className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] gap-0.5 transition-colors ${
+                  className={`flex-1 flex flex-col items-center justify-center min-w-[56px] min-h-[44px] gap-0.5 font-semibold transition-colors ${
                     isActive
-                      ? 'text-primary font-semibold'
+                      ? 'text-primary'
                       : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >

@@ -1336,7 +1336,7 @@ export function BrewRitual3DCanvas({
       className={
         isCinemaMode
           ? 'fixed inset-0 z-[80] w-screen h-screen overflow-hidden'
-          : 'relative w-full h-[310px] sm:h-[360px] rounded-2xl overflow-hidden border border-outline-variant/40 shadow-sm'
+          : 'relative w-full h-[196px] sm:h-[290px] lg:h-[360px] rounded-2xl overflow-hidden border border-outline-variant/40 shadow-sm'
       }
     >
       {/* Isolated WebGL Canvas Container */}
@@ -1346,7 +1346,7 @@ export function BrewRitual3DCanvas({
       {effectivePhase === 'ready' ? (
         <div
           data-testid="coffee-ready-banner"
-          className="absolute top-3 left-3 z-10 max-w-[min(74%,380px)] bg-[#1c1c19]/95 text-white rounded-xl px-3.5 py-2.5 shadow-lg flex items-center gap-3"
+          className="absolute top-2 left-2 sm:top-3 sm:left-3 z-10 max-w-[min(74%,380px)] bg-[#1c1c19]/95 text-white rounded-xl px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-lg flex items-center gap-2.5 sm:gap-3"
         >
           <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center text-white shrink-0">
             <Icon name="local_cafe" size={17} />
@@ -1373,9 +1373,9 @@ export function BrewRitual3DCanvas({
           )}
         </div>
       ) : (
-        <div className="absolute top-3 left-3 z-10 flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#fcf9f4]/95 border border-outline-variant/50 shadow-sm pointer-events-none">
-          <Icon name={statusIcon} size={15} className="text-secondary" />
-          <span className="font-mono text-[11px] uppercase tracking-[0.08em] font-semibold text-on-surface">
+        <div className="absolute top-2 left-2 sm:top-3 sm:left-3 z-10 flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full bg-[#fcf9f4]/95 border border-outline-variant/50 shadow-sm pointer-events-none">
+          <Icon name={statusIcon} size={14} className="text-secondary" />
+          <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.08em] font-semibold text-on-surface">
             {statusTitle}
           </span>
         </div>
@@ -1389,7 +1389,7 @@ export function BrewRitual3DCanvas({
           setIsCinemaMode((prev) => !prev);
           setDockCollapsed(false);
         }}
-        className="absolute top-3 right-3 z-10 h-9 px-3 rounded-full bg-[#fcf9f4]/95 hover:bg-surface-container-lowest border border-outline-variant/50 text-on-surface flex items-center gap-1.5 shadow-sm transition-colors"
+        className="absolute top-2 right-2 sm:top-3 sm:right-3 z-10 h-8 px-2.5 sm:h-9 sm:px-3 rounded-full bg-[#fcf9f4]/95 hover:bg-surface-container-lowest border border-outline-variant/50 text-on-surface flex items-center gap-1.5 shadow-sm transition-colors"
       >
         <Icon name={isCinemaMode ? 'fullscreen_exit' : 'fullscreen'} size={15} />
         <span className="font-mono text-[10px] uppercase tracking-[0.08em] font-semibold hidden sm:inline">
@@ -1402,7 +1402,7 @@ export function BrewRitual3DCanvas({
         className={`absolute z-10 flex flex-col transition-transform duration-300 ${
           isCinemaMode
             ? 'left-1/2 -translate-x-1/2 bottom-5 items-center max-w-[min(94vw,640px)]'
-            : 'right-3 bottom-3 items-end max-w-[calc(100%-24px)]'
+            : 'right-2 bottom-2 sm:right-3 sm:bottom-3 items-end max-w-[calc(100%-16px)] sm:max-w-[calc(100%-24px)]'
         } ${dockCollapsed ? 'translate-y-[calc(100%-30px)]' : 'translate-y-0'}`}
       >
         {isCinemaMode && (
@@ -1428,7 +1428,7 @@ export function BrewRitual3DCanvas({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setPreviewOverride(btn.id)}
-                className={`px-2.5 sm:px-3 py-1 rounded-full font-mono text-[10px] uppercase tracking-[0.06em] font-semibold transition-colors whitespace-nowrap ${
+                className={`px-2 sm:px-3 py-0.5 sm:py-1 rounded-full font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.06em] font-semibold transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-primary text-on-primary'
                     : 'text-on-surface-variant hover:text-on-surface'

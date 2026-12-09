@@ -549,11 +549,11 @@ export function ActiveBrewSessionView({
           : t.liveBadge;
 
   return (
-    <div className="flex flex-col w-full pb-12">
+    <div className="flex flex-col w-full pb-24 sm:pb-12">
       {/* Top Session Meta Header */}
-      <section className="px-4 sm:px-6 pt-4 pb-3">
-        <div className="flex items-center justify-between gap-3 bg-surface-container-low px-4 py-2.5 rounded-xl">
-          <div className="flex items-center gap-2.5 min-w-0">
+      <section className="px-3 sm:px-6 pt-2.5 pb-2 sm:pt-4 sm:pb-3">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 bg-surface-container-low px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <span
               className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                 isComplete ? 'bg-primary' : isRunning ? 'bg-secondary' : 'bg-outline'
@@ -566,7 +566,7 @@ export function ActiveBrewSessionView({
               </span>
               <span
                 data-testid="session-header-title"
-                className="text-[17px] text-on-surface font-semibold truncate"
+                className="text-[15px] sm:text-[17px] text-on-surface font-semibold truncate"
               >
                 {session.title} • {session.pourSequenceName || session.subtitle}
               </span>
@@ -636,10 +636,10 @@ export function ActiveBrewSessionView({
 
       {/* Equipment-Specific 3D Brew Ritual Viewport (Lazy-loaded, toggleable to 2D Light mode) */}
       {show3D && (
-        <section className="px-4 sm:px-6 pb-5">
+        <section className="px-3 sm:px-6 pb-3 sm:pb-5">
           <Suspense
             fallback={
-              <div className="w-full h-[360px] sm:h-[420px] rounded-2xl bg-surface-container-low border border-outline-variant/40 flex flex-col items-center justify-center gap-2 text-on-surface-variant">
+              <div className="w-full h-[196px] sm:h-[290px] lg:h-[360px] rounded-2xl bg-surface-container-low border border-outline-variant/40 flex flex-col items-center justify-center gap-2 text-on-surface-variant">
                 <Icon name="view_in_ar" size={28} />
                 <span className="font-mono text-xs uppercase tracking-[0.08em]">
                   {t.scene3dLoading}
@@ -671,206 +671,207 @@ export function ActiveBrewSessionView({
       )}
 
       {/* Responsive Desktop Split: Left (Stopwatch + Phase Focus), Right (Brew Plan + Specs) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 px-4 sm:px-6 items-start">
-        <div className="lg:col-span-6 flex flex-col gap-5">
-          {/* Stopwatch & Progress Focal Area */}
-          <section className="py-2 flex flex-col items-center">
-            <div className="relative w-64 h-64 flex items-center justify-center">
-              <svg className="w-full h-full -rotate-90" viewBox="0 0 240 240" aria-hidden="true">
-                <circle
-                  className="text-surface-container-highest"
-                  cx="120"
-                  cy="120"
-                  fill="none"
-                  r="102"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeWidth="6"
-                />
-                <circle
-                  className="text-secondary transition-all duration-300"
-                  cx="120"
-                  cy="120"
-                  fill="none"
-                  r="102"
-                  stroke="currentColor"
-                  strokeDasharray={RING_CIRCUMFERENCE}
-                  strokeDashoffset={dashOffset}
-                  strokeLinecap="round"
-                  strokeWidth="6"
-                />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center select-none">
-                <span className="font-mono text-[11px] text-on-surface-variant uppercase tracking-[0.12em] font-semibold mb-1">
-                  {t.totalElapsed}
-                </span>
-                <span
-                  data-testid="session-timer"
-                  className="font-mono text-[42px] leading-[46px] text-on-surface font-medium tracking-tight tabular-nums"
-                >
-                  {formatTime(elapsedSec)}
-                </span>
-                <div className="flex items-center gap-1 mt-2 bg-surface-container px-3 py-0.5 rounded-full">
-                  <Icon
-                    name={countdownRemaining !== null ? 'volume_up' : 'water_drop'}
-                    size={14}
-                    className="text-secondary"
-                  />
-                  <span
-                    data-testid="session-target-badge"
-                    className="font-mono text-[11px] text-on-surface-variant uppercase tabular-nums"
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 lg:gap-6 px-3 sm:px-6 items-start">
+        <div className="lg:col-span-6">
+          {/* Unified Stopwatch + Dynamic Phase Focus Hero Card (Side-by-side on mobile for single-glance brewing) */}
+          <section className="bg-surface-container-lowest rounded-xl p-3.5 sm:p-5 lg:p-6 shadow-sm">
+            <div className="flex flex-row lg:flex-col items-center lg:items-stretch gap-3 sm:gap-4 lg:gap-5">
+              {/* Stopwatch & Progress Focal Ring */}
+              <div className="shrink-0 flex flex-col items-center lg:py-1">
+                <div className="relative w-[114px] h-[114px] sm:w-[140px] sm:h-[140px] lg:w-60 lg:h-60 flex items-center justify-center">
+                  <svg className="w-full h-full -rotate-90" viewBox="0 0 240 240" aria-hidden="true">
+                    <circle
+                      className="text-surface-container-highest stroke-[9] lg:stroke-[6]"
+                      cx="120"
+                      cy="120"
+                      fill="none"
+                      r="102"
+                      stroke="currentColor"
+                      strokeLinecap="round"
+                    />
+                    <circle
+                      className="text-secondary transition-all duration-300 stroke-[9] lg:stroke-[6]"
+                      cx="120"
+                      cy="120"
+                      fill="none"
+                      r="102"
+                      stroke="currentColor"
+                      strokeDasharray={RING_CIRCUMFERENCE}
+                      strokeDashoffset={dashOffset}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center select-none px-1.5">
+                    <span className="font-mono text-[8px] sm:text-[9px] lg:text-[11px] text-on-surface-variant uppercase tracking-[0.1em] lg:tracking-[0.12em] font-semibold mb-0.5 lg:mb-1">
+                      {t.totalElapsed}
+                    </span>
+                    <span
+                      data-testid="session-timer"
+                      className="font-mono text-[23px] leading-[25px] sm:text-[30px] sm:leading-[34px] lg:text-[42px] lg:leading-[46px] text-on-surface font-medium tracking-tight tabular-nums"
+                    >
+                      {formatTime(elapsedSec)}
+                    </span>
+                    <div className="flex items-center gap-1 mt-1 lg:mt-2 bg-surface-container px-1.5 sm:px-2.5 lg:px-3 py-0.5 rounded-full max-w-[96px] sm:max-w-[124px] lg:max-w-none">
+                      <Icon
+                        name={countdownRemaining !== null ? 'volume_up' : 'water_drop'}
+                        size={11}
+                        className="text-secondary shrink-0"
+                      />
+                      <span
+                        data-testid="session-target-badge"
+                        className="font-mono text-[9px] sm:text-[10px] lg:text-[11px] text-on-surface-variant uppercase tabular-nums truncate"
+                      >
+                        {countdownRemaining !== null
+                          ? `${t.nextLabel} • ${countdownRemaining}${lang === 'tr' ? 'sn' : 's'}`
+                          : `${t.targetPrefix} ${formatTime(session.targetDurationSec)}`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Phase Core Info */}
+              <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-mono text-[10px] sm:text-[11px] text-secondary uppercase font-semibold tracking-[0.08em] whitespace-nowrap">
+                      {t.phaseOf(activeStepIdx + 1, milestones.length)}
+                    </span>
+                    <span className="text-on-surface-variant text-[11px] sm:text-[12px]">•</span>
+                    <span className="text-[11px] sm:text-[12px] text-on-surface-variant truncate">
+                      {lang === 'tr' ? activeStep.phaseSubtitleTr : activeStep.phaseSubtitle}
+                    </span>
+                  </div>
+                  <div
+                    data-testid="active-subphase-badge"
+                    className={`flex items-center gap-1 px-2 sm:px-2.5 py-0.5 rounded-full shrink-0 transition-colors ${
+                      isInPourWaitSubPhase
+                        ? 'bg-primary text-on-primary'
+                        : 'bg-secondary-fixed text-on-secondary-fixed'
+                    }`}
                   >
-                    {countdownRemaining !== null
-                      ? `${t.nextLabel} • ${countdownRemaining}${lang === 'tr' ? 'sn' : 's'}`
-                      : `${t.targetPrefix} ${formatTime(session.targetDurationSec)}`}
-                  </span>
+                    <Icon
+                      name={
+                        isInPourWaitSubPhase
+                          ? 'hourglass_top'
+                          : isInPourActiveSubPhase
+                            ? 'water_drop'
+                            : isComplete
+                              ? 'check_circle'
+                              : 'coffee_maker'
+                      }
+                      size={12}
+                    />
+                    <span className="font-mono text-[9px] sm:text-[10px] uppercase tracking-wider font-semibold whitespace-nowrap">
+                      {activePhaseBadgeLabel}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1.5 py-0.5 sm:py-1">
+                  <div className="min-w-0">
+                    <span
+                      data-testid="active-step-headline"
+                      className="text-[19px] leading-snug sm:text-[23px] lg:text-[26px] text-on-surface font-semibold block tracking-tight"
+                    >
+                      {activeHeadline}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                      <p className="text-[11px] sm:text-[12px] text-on-surface-variant">
+                        {t.scaleReading}{' '}
+                        <span
+                          data-testid="session-weight"
+                          className="font-mono text-[13px] sm:text-[14px] text-on-surface font-semibold tabular-nums"
+                        >
+                          {formatWaterAmount(displayScaleWeight)}g
+                        </span>
+                      </p>
+                      {hasStarted && activeStep.stageKind === 'dose_coffee' && (
+                        <span
+                          data-testid="scale-tare-reminder"
+                          className="font-mono text-[10px] uppercase tracking-[0.06em] font-semibold text-secondary"
+                        >
+                          · {t.scaleTareNextBadge}
+                        </span>
+                      )}
+                      {hasStarted && scaleState.isJustTared && (
+                        <span
+                          data-testid="scale-tared-badge"
+                          className="font-mono text-[10px] uppercase tracking-[0.06em] font-semibold text-secondary"
+                        >
+                          · {displayScaleWeight <= 0 ? t.scaleTaredZeroBadge : t.scaleTaredBadge}
+                        </span>
+                      )}
+                      {hasStarted &&
+                        !isComplete &&
+                        activeStep.stageKind === 'pour_water' &&
+                        (activeStep.waitDurationSec ?? 0) > 0 && (
+                          <span
+                            data-testid="pour-wait-split-meta"
+                            className="font-mono text-[10px] text-on-surface-variant tabular-nums"
+                          >
+                            · {activeStep.pourDurationSec}s {lang === 'tr' ? 'döküş' : 'pour'} /{' '}
+                            {activeStep.waitDurationSec}s {lang === 'tr' ? 'bekleme' : 'wait'}
+                          </span>
+                        )}
+                    </div>
+                  </div>
+                  <div className="sm:text-right shrink-0">
+                    <span
+                      data-testid="active-step-remaining"
+                      className="font-mono text-[11px] sm:text-[13px] text-secondary font-semibold bg-secondary-fixed/50 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg inline-block tabular-nums whitespace-nowrap"
+                    >
+                      {!hasStarted
+                        ? `${session.coffeeGrams}g / ${formatWaterAmount(session.waterGrams)}ml`
+                        : isInPourWaitSubPhase
+                          ? t.timeRemainingSuffix(stepSubPhase.phaseRemainingSec)
+                          : weightRemaining > 0
+                            ? `${t.leftSuffix(weightRemaining)} · ${stepSubPhase.phaseRemainingSec}s`
+                            : isComplete
+                              ? t.completeCheck
+                              : t.timeRemainingSuffix(stepSubPhase.phaseRemainingSec)}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
-          </section>
 
-          {/* Dynamic Phase Focus Hero Card */}
-          <section>
-            <div className="bg-surface-container-lowest rounded-xl p-5 sm:p-6 shadow-sm">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="font-mono text-[11px] text-secondary uppercase font-semibold tracking-[0.08em] whitespace-nowrap">
-                    {t.phaseOf(activeStepIdx + 1, milestones.length)}
-                  </span>
-                  <span className="text-on-surface-variant text-[12px]">•</span>
-                  <span className="text-[12px] text-on-surface-variant truncate">
-                    {lang === 'tr' ? activeStep.phaseSubtitleTr : activeStep.phaseSubtitle}
-                  </span>
-                </div>
-                <div
-                  data-testid="active-subphase-badge"
-                  className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full shrink-0 transition-colors ${
-                    isInPourWaitSubPhase
-                      ? 'bg-primary text-on-primary'
-                      : 'bg-secondary-fixed text-on-secondary-fixed'
-                  }`}
-                >
-                  <Icon
-                    name={
-                      isInPourWaitSubPhase
-                        ? 'hourglass_top'
-                        : isInPourActiveSubPhase
-                          ? 'water_drop'
-                          : isComplete
-                            ? 'check_circle'
-                            : 'coffee_maker'
-                    }
-                    size={12}
-                  />
-                  <span className="font-mono text-[10px] uppercase tracking-wider font-semibold whitespace-nowrap">
-                    {activePhaseBadgeLabel}
-                  </span>
-                </div>
-              </div>
+            {/* Live Sub-Phase / Gram Visual Gauge Bar */}
+            <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden my-3 sm:my-4">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  isInPourWaitSubPhase ? 'bg-primary' : 'bg-secondary'
+                }`}
+                style={{ width: `${gaugePct}%` }}
+              />
+            </div>
 
-              <div className="flex items-baseline justify-between gap-2 py-1">
-                <div>
-                  <span
-                    data-testid="active-step-headline"
-                    className="text-[24px] sm:text-[26px] text-on-surface font-semibold block tracking-tight"
-                  >
-                    {activeHeadline}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
-                    <p className="text-[12px] text-on-surface-variant">
-                      {t.scaleReading}{' '}
-                      <span
-                        data-testid="session-weight"
-                        className="font-mono text-[14px] text-on-surface font-semibold tabular-nums"
-                      >
-                        {formatWaterAmount(displayScaleWeight)}g
-                      </span>
-                    </p>
-                    {hasStarted && activeStep.stageKind === 'dose_coffee' && (
-                      <span
-                        data-testid="scale-tare-reminder"
-                        className="font-mono text-[10px] uppercase tracking-[0.06em] font-semibold text-secondary"
-                      >
-                        · {t.scaleTareNextBadge}
-                      </span>
-                    )}
-                    {hasStarted && scaleState.isJustTared && (
-                      <span
-                        data-testid="scale-tared-badge"
-                        className="font-mono text-[10px] uppercase tracking-[0.06em] font-semibold text-secondary"
-                      >
-                        · {displayScaleWeight <= 0 ? t.scaleTaredZeroBadge : t.scaleTaredBadge}
-                      </span>
-                    )}
-                    {hasStarted &&
-                      !isComplete &&
-                      activeStep.stageKind === 'pour_water' &&
-                      (activeStep.waitDurationSec ?? 0) > 0 && (
-                        <span
-                          data-testid="pour-wait-split-meta"
-                          className="font-mono text-[10px] text-on-surface-variant tabular-nums"
-                        >
-                          · {activeStep.pourDurationSec}s {lang === 'tr' ? 'döküş' : 'pour'} /{' '}
-                          {activeStep.waitDurationSec}s {lang === 'tr' ? 'bekleme' : 'wait'}
-                        </span>
-                      )}
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <span
-                    data-testid="active-step-remaining"
-                    className="font-mono text-[13px] text-secondary font-semibold bg-secondary-fixed/50 px-2.5 py-1 rounded-lg block tabular-nums whitespace-nowrap"
-                  >
-                    {!hasStarted
-                      ? `${session.coffeeGrams}g / ${formatWaterAmount(session.waterGrams)}ml`
-                      : isInPourWaitSubPhase
-                        ? t.timeRemainingSuffix(stepSubPhase.phaseRemainingSec)
-                        : weightRemaining > 0
-                          ? `${t.leftSuffix(weightRemaining)} · ${stepSubPhase.phaseRemainingSec}s`
-                          : isComplete
-                            ? t.completeCheck
-                            : t.timeRemainingSuffix(stepSubPhase.phaseRemainingSec)}
-                  </span>
-                </div>
-              </div>
-
-              {/* Live Sub-Phase / Gram Visual Gauge Bar */}
-              <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden my-4">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    isInPourWaitSubPhase ? 'bg-primary' : 'bg-secondary'
-                  }`}
-                  style={{ width: `${gaugePct}%` }}
-                />
-              </div>
-
-              {/* Sensorial Field Note Instruction */}
-              <div className="bg-surface-container-low rounded-lg p-3.5 flex items-start gap-2.5">
-                <Icon name="psychology_alt" size={19} className="text-secondary mt-0.5" />
-                <div className="flex flex-col">
-                  <span className="font-mono text-[10px] text-on-surface-variant uppercase tracking-[0.08em] font-semibold mb-0.5">
-                    {t.baristaTactileCue}
-                  </span>
-                  <p className="text-[13px] text-on-surface leading-relaxed">
-                    {lang === 'tr' ? activeStep.cueTr : activeStep.cue}
-                  </p>
-                </div>
+            {/* Sensorial Field Note Instruction */}
+            <div className="bg-surface-container-low rounded-lg p-2.5 sm:p-3.5 flex items-start gap-2.5">
+              <Icon name="psychology_alt" size={18} className="text-secondary mt-0.5 shrink-0" />
+              <div className="flex flex-col min-w-0">
+                <span className="font-mono text-[10px] text-on-surface-variant uppercase tracking-[0.08em] font-semibold mb-0.5">
+                  {t.baristaTactileCue}
+                </span>
+                <p className="text-[12px] sm:text-[13px] text-on-surface leading-relaxed">
+                  {lang === 'tr' ? activeStep.cueTr : activeStep.cue}
+                </p>
               </div>
             </div>
           </section>
         </div>
 
         {/* Right Column: Ritual Step Progression Timeline + Specs */}
-        <div className="lg:col-span-6 flex flex-col gap-5">
+        <div className="lg:col-span-6 flex flex-col gap-4 sm:gap-5">
           <section>
-            <div className="flex items-center justify-between mb-3 px-1">
-              <h2 className="text-[18px] text-on-surface font-semibold">{t.brewPlan}</h2>
+            <div className="flex items-center justify-between mb-2 sm:mb-3 px-1">
+              <h2 className="text-[17px] sm:text-[18px] text-on-surface font-semibold">{t.brewPlan}</h2>
               <span className="font-mono text-[11px] text-on-surface-variant uppercase tracking-[0.08em] font-semibold">
                 {t.milestonesCount(milestones.length)}
               </span>
             </div>
 
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2 sm:gap-2.5">
               {milestones.map((step, idx) => {
                 const isDone = hasStarted && idx < activeStepIdx;
                 const isCurrent = idx === activeStepIdx;
@@ -900,7 +901,7 @@ export function ActiveBrewSessionView({
                       setCurrentWeight(idx === 0 ? 0 : milestones[idx - 1].targetWeightGrams);
                       triggerCue(stageKindToCueKind(step.stageKind), step);
                     }}
-                    className={`w-full text-left rounded-xl p-4 flex items-center justify-between gap-3 transition-all ${
+                    className={`w-full text-left rounded-xl p-3 sm:p-4 flex items-center justify-between gap-2.5 sm:gap-3 transition-all ${
                       isCurrent
                         ? 'bg-surface-container-lowest shadow-sm ring-1 ring-secondary/25'
                         : isDone
@@ -908,13 +909,13 @@ export function ActiveBrewSessionView({
                           : 'bg-surface-container-low hover:bg-surface-container'
                     }`}
                   >
-                    <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
                       {isDone ? (
-                        <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-on-primary shrink-0">
-                          <Icon name="check" size={17} />
+                        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-primary flex items-center justify-center text-on-primary shrink-0">
+                          <Icon name="check" size={16} />
                         </div>
                       ) : isCurrent ? (
-                        <div className="w-9 h-9 rounded-full bg-secondary flex items-center justify-center text-on-secondary shrink-0 shadow-sm">
+                        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-secondary flex items-center justify-center text-on-secondary shrink-0 shadow-sm">
                           <Icon
                             name={
                               step.stageKind === 'dose_coffee'
@@ -925,12 +926,12 @@ export function ActiveBrewSessionView({
                                   ? 'replay'
                                   : 'water_drop'
                             }
-                            size={17}
+                            size={16}
                           />
                         </div>
                       ) : (
-                        <div className="w-9 h-9 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface-variant shrink-0">
-                          <span className="font-mono text-[13px] font-semibold">
+                        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface-variant shrink-0">
+                          <span className="font-mono text-[12px] sm:text-[13px] font-semibold">
                             {step.stepNumber}
                           </span>
                         </div>
@@ -939,7 +940,7 @@ export function ActiveBrewSessionView({
                       <div className="flex flex-col min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span
-                            className={`text-[15px] font-semibold truncate ${
+                            className={`text-[14px] sm:text-[15px] font-semibold truncate ${
                               isDone
                                 ? 'text-on-surface line-through decoration-on-surface-variant/40'
                                 : 'text-on-surface'
@@ -1037,7 +1038,7 @@ export function ActiveBrewSessionView({
       </div>
 
       {/* Floating Fixed Brew Controls Bar */}
-      <div className="fixed bottom-5 left-0 right-0 px-4 z-40 pointer-events-none">
+      <div className="fixed bottom-3 sm:bottom-5 left-0 right-0 px-3 sm:px-4 pb-safe z-40 pointer-events-none">
         <div className="max-w-md mx-auto bg-surface-container-lowest/95 backdrop-blur-md rounded-xl p-2.5 shadow-xl border border-outline-variant/30 flex items-center justify-between gap-2 pointer-events-auto">
           <button
             type="button"
