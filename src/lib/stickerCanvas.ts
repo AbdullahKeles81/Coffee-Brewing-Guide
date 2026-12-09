@@ -152,7 +152,7 @@ function fitCanvasFontSize(
 
 function parseNoteTags(notes: string): { tags: string[]; hasShortTags: boolean } {
   const tags = notes
-    .split(/[·,|]+/)
+    .split(/[,·•|;]+/)
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 3);
@@ -420,7 +420,7 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
     ctx.fillText(truncateText(ctx, origin, size - pad * 2), pad, 506);
 
     // Notes / body (avoid duplicate coffee name prefix, wrap up to 2 lines)
-    const originLead = origin.split('·')[0].trim().toLowerCase();
+    const originLead = origin.split(/[,·•]/)[0].trim().toLowerCase();
     const bodyText =
       originLead && recipe.title.toLowerCase().startsWith(originLead)
         ? notes

@@ -18,6 +18,13 @@ interface StickerStudioModalProps {
   onClose: () => void;
 }
 
+function normalizeEditableSeparator(value: string): string {
+  return value
+    .replace(/\s*[·•|]\s*/g, ', ')
+    .replace(/,\s*,+/g, ', ')
+    .trim();
+}
+
 export function StickerStudioModal({
   recipe,
   methodLabel,
@@ -29,29 +36,29 @@ export function StickerStudioModal({
 }: StickerStudioModalProps) {
   const fallbackOrigin =
     defaultOrigin ??
-    (lang === 'tr' ? 'Etiyopya Yirgacheffe · Yıkanmış' : 'Ethiopia Yirgacheffe · Washed');
+    (lang === 'tr' ? 'Etiyopya Yirgacheffe, Yıkanmış' : 'Ethiopia Yirgacheffe, Washed');
   const fallbackNotes =
     defaultNotes ??
-    (lang === 'tr' ? 'Bergamot · Yasemin · Şeftali Çayı' : 'Bergamot · Jasmine · Peach Tea');
+    (lang === 'tr' ? 'Bergamot, Yasemin, Şeftali Çayı' : 'Bergamot, Jasmine, Peach Tea');
   const loc = getLocalizedRecipeFields(recipe, lang);
 
   const [template, setTemplate] = useState<StickerTemplate>('roaster');
   const [format, setFormat] = useState<StickerFormat>('PNG');
-  const [origin, setOrigin] = useState(fallbackOrigin);
-  const [notes, setNotes] = useState(fallbackNotes);
+  const [origin, setOrigin] = useState(() => normalizeEditableSeparator(fallbackOrigin));
+  const [notes, setNotes] = useState(() => normalizeEditableSeparator(fallbackNotes));
   const [photoSrc, setPhotoSrc] = useState<string>(DESIGN_ASSETS.beansCupping);
   const [exportedState, setExportedState] = useState<boolean>(false);
 
   const safeOrigin = origin.trim() || fallbackOrigin;
   const safeNotes = notes.trim() || fallbackNotes;
   const noteTags = safeNotes
-    .split(/[·,|]+/)
+    .split(/[,·•|;]+/)
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 3);
   const hasShortNoteTags = noteTags.length > 0 && noteTags.every((tag) => tag.length <= 22);
   const roasterFooterText = !hasShortNoteTags ? safeNotes : loc.desc || safeNotes;
-  const originLead = safeOrigin.split('·')[0].trim().toLowerCase();
+  const originLead = safeOrigin.split(/[,·•]/)[0].trim().toLowerCase();
   const polaroidBodyText =
     originLead && loc.title.toLowerCase().startsWith(originLead)
       ? safeNotes

@@ -7,8 +7,8 @@ export const INITIAL_ROASTS: RoastProfile[] = [
   {
     id: 'ethiopia_yirgacheffe',
     name: 'Ethiopia Yirgacheffe',
-    originNote: 'Washed • Heirloom • Light Roast',
-    originNoteTr: 'Yıkanmış • Heirloom • Açık Kavrum',
+    originNote: 'Washed, Heirloom, Light Roast',
+    originNoteTr: 'Yıkanmış, Heirloom, Açık Kavrum',
     process: 'Washed',
     varietal: 'Heirloom',
     roastLevel: 'Light Roast',
@@ -21,8 +21,8 @@ export const INITIAL_ROASTS: RoastProfile[] = [
   {
     id: 'colombia_huila',
     name: 'Colombia El Paraíso',
-    originNote: 'Thermal Shock Washed • Pink Bourbon • Light-Med',
-    originNoteTr: 'Termal Şok Yıkanmış • Pink Bourbon • Açık-Orta Kavrum',
+    originNote: 'Thermal Shock Washed, Pink Bourbon, Light-Med',
+    originNoteTr: 'Termal Şok Yıkanmış, Pink Bourbon, Açık-Orta Kavrum',
     process: 'Washed',
     varietal: 'Pink Bourbon',
     roastLevel: 'Light-Medium',
@@ -35,8 +35,8 @@ export const INITIAL_ROASTS: RoastProfile[] = [
   {
     id: 'kenya_nyeri',
     name: 'Kenya Nyeri AA',
-    originNote: 'Double Washed • SL28 & SL34 • Light Nordic',
-    originNoteTr: 'Çift Yıkanmış • SL28 ve SL34 • Nordic Açık Kavrum',
+    originNote: 'Double Washed, SL28 & SL34, Light Nordic',
+    originNoteTr: 'Çift Yıkanmış, SL28 ve SL34, Nordic Açık Kavrum',
     process: 'Double Washed',
     varietal: 'SL28 / SL34',
     roastLevel: 'Light Nordic',

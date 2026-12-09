@@ -491,7 +491,7 @@ export function BrewLogView({
         <StickerStudioModal
           recipe={toRecipeForSticker(stickerLog)}
           methodLabel={stickerLog.methodLabel}
-          defaultOrigin={`${stickerLog.coffeeName} · ${stickerLog.ratio}`}
+          defaultOrigin={`${stickerLog.coffeeName}, ${stickerLog.ratio}`}
           defaultNotes={getLocalizedLogFields(stickerLog, lang).notes}
           lang={lang}
           t={t}

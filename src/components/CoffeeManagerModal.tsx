@@ -130,8 +130,8 @@ export function CoffeeManagerModal({
       (r) => r.en.toLowerCase() === safeRoast.toLowerCase() || r.tr.toLowerCase() === safeRoast.toLowerCase()
     );
 
-    const originNoteEn = `${matchedProcess ? matchedProcess.en : safeProcess} • ${safeVarietal} • ${matchedRoast ? matchedRoast.en : safeRoast}`;
-    const originNoteTr = `${matchedProcess ? matchedProcess.tr : safeProcess} • ${safeVarietal} • ${matchedRoast ? matchedRoast.tr : safeRoast}`;
+    const originNoteEn = `${matchedProcess ? matchedProcess.en : safeProcess}, ${safeVarietal}, ${matchedRoast ? matchedRoast.en : safeRoast}`;
+    const originNoteTr = `${matchedProcess ? matchedProcess.tr : safeProcess}, ${safeVarietal}, ${matchedRoast ? matchedRoast.tr : safeRoast}`;
 
     const payload: RoastProfile = {
       id: initialRoast?.id || `roast_${Date.now()}`,

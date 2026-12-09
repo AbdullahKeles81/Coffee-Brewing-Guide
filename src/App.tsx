@@ -92,6 +92,20 @@ function safeWriteStorage(key: string, value: string): boolean {
   }
 }
 
+function migrateSeparatorText(text?: string): string | undefined {
+  if (!text) return text;
+  if (!/[·•]/.test(text)) return text;
+  return text.replace(/\s*[·•]\s*/g, ', ').replace(/,\s*,+/g, ', ').trim();
+}
+
+function migrateNoteArray(items?: string[]): string[] | undefined {
+  if (!items) return items;
+  return items
+    .flatMap((item) => item.split(/[·•]+/))
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 export default function App() {
   const [lang, setLang] = useState<Language>(() => {
     try {
@@ -119,6 +133,10 @@ export default function App() {
     const builtInMap = new Map(INITIAL_ROASTS.map((r) => [r.id, r]));
     return stored.map((item) => ({
       ...item,
+      originNote: migrateSeparatorText(item.originNote) || item.originNote,
+      originNoteTr: migrateSeparatorText(item.originNoteTr),
+      tastingNotes: migrateNoteArray(item.tastingNotes) || item.tastingNotes,
+      tastingNotesTr: migrateNoteArray(item.tastingNotesTr),
       photoUrl:
         migrateLegacyAssetUrl(item.photoUrl) ||
         builtInMap.get(item.id)?.photoUrl ||
@@ -159,12 +177,18 @@ export default function App() {
     const builtInMap = new Map(INITIAL_LOGS.map((l) => [l.id, l]));
     return stored.map((item) => {
       const fresh = builtInMap.get(item.id);
-      if (!fresh) return item;
+      const base = !fresh
+        ? item
+        : {
+            ...item,
+            dateLabelTr: item.dateLabelTr ?? fresh.dateLabelTr,
+            notesTr: item.notesTr ?? fresh.notesTr,
+            pourSequenceNameTr: item.pourSequenceNameTr ?? fresh.pourSequenceNameTr,
+          };
       return {
-        ...item,
-        dateLabelTr: item.dateLabelTr ?? fresh.dateLabelTr,
-        notesTr: item.notesTr ?? fresh.notesTr,
-        pourSequenceNameTr: item.pourSequenceNameTr ?? fresh.pourSequenceNameTr,
+        ...base,
+        notes: migrateSeparatorText(base.notes) || base.notes,
+        notesTr: migrateSeparatorText(base.notesTr),
       };
     });
   });
@@ -181,7 +205,13 @@ export default function App() {
   });
   const [activeSession, setActiveSession] = useState<ActiveSessionConfig | null>(null);
 
-  // Keep Admin panel reachable via #admin URL hash for developer/admin maintenance while hidden from end-user UI
+  useEffect(() => {
+    if (activeSession) return;
+    const frameId = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [activeTab, activeSession]);
   useEffect(() => {
     const syncHash = () => {
       if (window.location.hash === '#admin') {
@@ -330,7 +360,6 @@ export default function App() {
         lang,
       });
       setActiveSession(cfg);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
@@ -361,7 +390,6 @@ export default function App() {
       lang,
     });
     setActiveSession(cfg);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleStartFromCalculator = (
@@ -388,7 +416,6 @@ export default function App() {
       lang,
     });
     setActiveSession(cfg);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleBrewRecipe = (recipe: Recipe) => {
@@ -428,7 +455,6 @@ export default function App() {
       lang,
     });
     setActiveSession(cfg);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleReplayLog = (entry: BrewLogEntry) => {
@@ -466,7 +492,6 @@ export default function App() {
       lang,
     });
     setActiveSession(cfg);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSaveRecipe = (recipe: Recipe, isEdit: boolean) => {
@@ -496,7 +521,6 @@ export default function App() {
     setLogs((prev) => [entry, ...prev]);
     setActiveSession(null);
     setActiveTab('log');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleResetDemoData = () => {
@@ -517,7 +541,6 @@ export default function App() {
       activeTab={activeTab}
       onSelectTab={(tab) => {
         setActiveTab(tab);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
       }}
       lang={lang}
       onChangeLang={setLang}

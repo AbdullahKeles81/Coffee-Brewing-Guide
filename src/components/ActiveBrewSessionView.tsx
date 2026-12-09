@@ -102,6 +102,66 @@ export function ActiveBrewSessionView({
     };
   }, []);
 
+  // Guided smooth scroll-to-top when entering Active Brew Session from a scrolled page
+  useEffect(() => {
+    const getScrollY = () => window.scrollY || document.documentElement.scrollTop || 0;
+    let cancelled = false;
+    let delayId: number | null = null;
+    let rafId: number | null = null;
+
+    const cancelAutoScroll = () => {
+      cancelled = true;
+      if (delayId !== null) {
+        window.clearTimeout(delayId);
+        delayId = null;
+      }
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      window.removeEventListener('touchstart', cancelAutoScroll);
+      window.removeEventListener('wheel', cancelAutoScroll);
+      window.removeEventListener('pointerdown', cancelAutoScroll);
+      window.removeEventListener('keydown', cancelAutoScroll);
+    };
+
+    window.addEventListener('touchstart', cancelAutoScroll, { passive: true });
+    window.addEventListener('wheel', cancelAutoScroll, { passive: true });
+    window.addEventListener('pointerdown', cancelAutoScroll, { passive: true });
+    window.addEventListener('keydown', cancelAutoScroll, { passive: true });
+
+    delayId = window.setTimeout(() => {
+      if (cancelled) return;
+      const startY = getScrollY();
+      if (startY <= 8) {
+        cancelAutoScroll();
+        return;
+      }
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        window.scrollTo(0, 0);
+        cancelAutoScroll();
+        return;
+      }
+
+      const durationMs = 550;
+      const startTime = performance.now();
+      const step = (now: number) => {
+        if (cancelled) return;
+        const progress = Math.min(1, (now - startTime) / durationMs);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        window.scrollTo(0, Math.round(startY * (1 - eased)));
+        if (progress < 1) {
+          rafId = window.requestAnimationFrame(step);
+        } else {
+          cancelAutoScroll();
+        }
+      };
+      rafId = window.requestAnimationFrame(step);
+    }, 120);
+
+    return cancelAutoScroll;
+  }, [session.id]);
+
   const triggerCue = (kind: BrewCueKind, milestone?: BrewMilestone) => {
     const { audioEnabled: chimesOn, voiceEnabled: voiceOn, lang: activeLang } = audioPrefRef.current;
     if (chimesOn) {
