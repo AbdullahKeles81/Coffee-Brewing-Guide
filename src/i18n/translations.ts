@@ -318,6 +318,21 @@ export interface Translations {
   swirlStepHeading: string;
   stirStepHeading: string;
   breakCrustStepHeading: string;
+  // Unified Recipe Draft & Management
+  selectRecipeLabel: string;
+  unsavedChangesBadge: string;
+  updateRecipeBtn: string;
+  saveAsNewRecipeBtn: string;
+  discardChangesBtn: string;
+  resetToRecipeBtn: string;
+  recipeUpdatedToast: string;
+  recipeCreatedToast: string;
+  newRecipeNamePrompt: string;
+  saveAsNewConfirmBtn: string;
+  deleteRecipeBtn: string;
+  deleteRecipeConfirm: string;
+  poursCount: (n: number) => string;
+  stepsCount: (n: number) => string;
 }
 
 export const TRANSLATIONS: Record<Language, Translations> = {
@@ -387,7 +402,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     coffeeDoseHint: 'Freshly ground specialty coffee',
     brewRatio: 'Brew Ratio',
     customProportion: 'Custom Proportion',
-    extractionSchedule: 'Extraction Schedule',
+    extractionSchedule: 'Pour Structure',
     classic3Phase: 'Classic 3-phase pour sequencing',
     degassingBloom: 'Degassing Bloom',
     degassingBloomHint: 'Swirl gently, saturate all grounds',
@@ -654,6 +669,20 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     swirlStepHeading: 'Swirl Brewer Gently',
     stirStepHeading: 'Stir Grounds Gently',
     breakCrustStepHeading: 'Break Crust & Skim Foam',
+    selectRecipeLabel: 'Recipe',
+    unsavedChangesBadge: 'Unsaved Draft',
+    updateRecipeBtn: 'Update Recipe',
+    saveAsNewRecipeBtn: 'Save as New Recipe',
+    discardChangesBtn: 'Discard Changes',
+    resetToRecipeBtn: 'Reset to Recipe',
+    recipeUpdatedToast: 'Recipe updated',
+    recipeCreatedToast: 'New recipe saved',
+    newRecipeNamePrompt: 'New Recipe Name',
+    saveAsNewConfirmBtn: 'Save Recipe',
+    deleteRecipeBtn: 'Delete',
+    deleteRecipeConfirm: 'Delete?',
+    poursCount: (n) => `${n} ${n === 1 ? 'Pour' : 'Pours'}`,
+    stepsCount: (n) => `${n} ${n === 1 ? 'step' : 'steps'}`,
   },
   tr: {
     navBrew: 'Demle',
@@ -721,7 +750,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     coffeeDoseHint: 'Taze öğütülmüş nitelikli kahve',
     brewRatio: 'Demleme Oranı',
     customProportion: 'Özel Oran',
-    extractionSchedule: 'Döküş Takvimi',
+    extractionSchedule: 'Döküş Düzeni',
     classic3Phase: 'Klasik 3 aşamalı döküş akışı',
     degassingBloom: 'Ön Demleme (Bloom)',
     degassingBloomHint: 'Tüm kahveyi ıslatın ve nazikçe çalkalayın',
@@ -989,5 +1018,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     swirlStepHeading: 'Demleyiciyi Nazikçe Çalkala',
     stirStepHeading: 'Kahveyi Nazikçe Karıştır',
     breakCrustStepHeading: 'Kabuğu Kır ve Köpüğü Al',
+    selectRecipeLabel: 'Tarif',
+    unsavedChangesBadge: 'Kaydedilmemiş Taslak',
+    updateRecipeBtn: 'Tarifi Güncelle',
+    saveAsNewRecipeBtn: 'Yeni Tarif Olarak Kaydet',
+    discardChangesBtn: 'Değişiklikleri Geri Al',
+    resetToRecipeBtn: 'Tarife Sıfırla',
+    recipeUpdatedToast: 'Tarif güncellendi',
+    recipeCreatedToast: 'Yeni tarif kaydedildi',
+    newRecipeNamePrompt: 'Yeni Tarif Adı',
+    saveAsNewConfirmBtn: 'Tarifi Kaydet',
+    deleteRecipeBtn: 'Sil',
+    deleteRecipeConfirm: 'Silinsin mi?',
+    poursCount: (n) => `${n} Döküş`,
+    stepsCount: (n) => `${n} adım`,
   },
 };

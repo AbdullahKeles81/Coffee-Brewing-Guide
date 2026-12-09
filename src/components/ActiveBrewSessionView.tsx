@@ -628,7 +628,12 @@ export function ActiveBrewSessionView({
                 data-testid="session-header-title"
                 className="text-[15px] sm:text-[17px] text-on-surface font-semibold truncate"
               >
-                {session.title} • {session.pourSequenceName || session.subtitle}
+                {session.title}{' '}
+                {session.pourSequenceName && session.pourSequenceName !== session.title
+                  ? `• ${session.pourSequenceName}`
+                  : session.subtitle
+                    ? `• ${session.subtitle}`
+                    : ''}
               </span>
             </div>
           </div>

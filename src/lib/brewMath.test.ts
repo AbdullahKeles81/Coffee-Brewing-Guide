@@ -18,8 +18,8 @@ import {
   resolveActiveStepSubPhase,
   resolveSessionScaleState,
   computeBrewStateAtElapsedSec,
-} from './brewMath';
-import { POUR_SEQUENCE_PRESETS, createDefaultStepForKind } from './pourSequences';
+} from './brewMath.ts';
+import { POUR_SEQUENCE_PRESETS, createDefaultStepForKind } from './pourSequences.ts';
 
 test('calculateRatioBreakdown matches V60 standard 20g @ 1:15 = 300ml', () => {
   const b = calculateRatioBreakdown(20.0, 15.0);

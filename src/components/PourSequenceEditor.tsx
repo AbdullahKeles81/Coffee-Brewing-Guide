@@ -2,15 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon.tsx';
 import { NumericInput } from './NumericInput.tsx';
 import {
-  cloneSequence,
   compileSequenceToMilestones,
   createDefaultStepForKind,
+  deriveRecipeStepMeta,
   detectIngredientOrder,
   flipImmersionIngredientOrder,
   getDefaultSequenceForEquipment,
-  getPresetById,
-  getPresetsForEquipment,
-  getSequenceTotalDurationSec,
   getSequenceWaterPctSum,
   normalizePourPercentages,
   reorderSequenceSteps,
@@ -35,6 +32,8 @@ interface PourSequenceEditorProps {
   t: Translations;
   compact?: boolean;
   defaultExpanded?: boolean;
+  onResetSteps?: () => void;
+  resetLabel?: string;
   onChange: (nextSequence: PourSequence) => void;
 }
 
@@ -53,6 +52,8 @@ export function PourSequenceEditor({
   t,
   compact = false,
   defaultExpanded = false,
+  onResetSteps,
+  resetLabel,
   onChange,
 }: PourSequenceEditorProps) {
   const [editorOpen, setEditorOpen] = useState(defaultExpanded);
@@ -61,31 +62,26 @@ export function PourSequenceEditor({
   const pointerDragFromRef = useRef<number | null>(null);
   const pointerDragOverRef = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const presets = getPresetsForEquipment(equipment);
   const isImmersion = equipment === 'clever' || equipment === 'frenchpress';
   const currentOrder = detectIngredientOrder(sequence);
   const pctSum = getSequenceWaterPctSum(sequence);
   const isPctBalanced = Math.abs(pctSum - 100) < 0.2;
-  const totalSec = getSequenceTotalDurationSec(sequence);
+  const meta = deriveRecipeStepMeta(sequence);
   const compiled = compileSequenceToMilestones(sequence, coffeeGrams, totalWaterMl);
 
   const stageOptions = STAGE_OPTIONS_BY_EQUIPMENT[equipment];
 
   const emitCustom = (nextSteps: PourSequenceStep[]) => {
-    const baseNameEn = sequence.isCustom
-      ? sequence.nameEn
-      : `${sequence.nameEn} (Custom)`;
-    const baseNameTr = sequence.isCustom
-      ? sequence.nameTr
-      : `${sequence.nameTr} (Özel)`;
-    const pourCount = nextSteps.filter((s) => s.stageKind === 'pour_water').length;
+    const nextMeta = deriveRecipeStepMeta({
+      ...sequence,
+      equipment,
+      steps: nextSteps,
+    });
     onChange({
       ...sequence,
       equipment,
-      nameEn: baseNameEn,
-      nameTr: baseNameTr,
-      shortTagEn: pourCount >= 2 ? `${pourCount} Pours · Custom` : `${nextSteps.length} Steps · Custom`,
-      shortTagTr: pourCount >= 2 ? `${pourCount} Döküş · Özel` : `${nextSteps.length} Adım · Özel`,
+      shortTagEn: nextMeta.shortTagEn,
+      shortTagTr: nextMeta.shortTagTr,
       isCustom: true,
       steps: nextSteps,
     });
@@ -157,10 +153,6 @@ export function PourSequenceEditor({
     };
   }, []);
 
-  const handleSelectPreset = (preset: PourSequence) => {
-    onChange(cloneSequence(preset));
-  };
-
   const handleFlipOrder = (order: 'water_first' | 'coffee_first') => {
     onChange(flipImmersionIngredientOrder(sequence, order));
   };
@@ -220,24 +212,23 @@ export function PourSequenceEditor({
   };
 
   const handleResetToPreset = () => {
-    const original = getPresetById(sequence.id);
-    if (original && original.equipment === equipment) {
-      onChange(original);
-    } else {
-      onChange(getDefaultSequenceForEquipment(equipment));
+    if (onResetSteps) {
+      onResetSteps();
+      return;
     }
+    onChange(getDefaultSequenceForEquipment(equipment));
   };
 
   return (
     <div className="flex flex-col gap-3" data-testid="pour-sequence-editor">
-      {/* Header row with title + total duration + Customize toggle */}
+      {/* Header row with derived pour count, steps & duration + Customize toggle */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold">
             {t.pourSequenceLabel}
           </span>
-          <span className="font-mono text-[11px] text-outline tabular-nums">
-            · {sequence.steps.length} {lang === 'tr' ? 'adım' : 'steps'} · {formatTime(totalSec)}
+          <span className="font-mono text-[11px] text-outline tabular-nums truncate">
+            · {lang === 'tr' ? meta.structureSummaryTr : meta.structureSummaryEn}
           </span>
         </div>
         {!compact && (
@@ -251,39 +242,6 @@ export function PourSequenceEditor({
             <span>{editorOpen ? t.hideStepEditorBtn : t.customizeStepsBtn}</span>
           </button>
         )}
-      </div>
-
-      {/* Preset Selector Chips */}
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.pourSequenceLabel}>
-        {presets.map((preset) => {
-          const isSelected = !sequence.isCustom && sequence.id === preset.id;
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              aria-pressed={isSelected}
-              onClick={() => handleSelectPreset(preset)}
-              className={`px-3 py-1.5 rounded-lg text-left transition-all active:scale-[0.98] ${
-                isSelected
-                  ? 'bg-primary text-on-primary shadow-sm'
-                  : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
-              }`}
-            >
-              <span className="text-[12px] font-semibold block leading-tight">
-                {lang === 'tr' ? preset.nameTr : preset.nameEn}
-              </span>
-              {!compact && (
-                <span
-                  className={`font-mono text-[10px] block mt-0.5 ${
-                    isSelected ? 'text-primary-fixed' : 'text-on-surface-variant'
-                  }`}
-                >
-                  {lang === 'tr' ? preset.shortTagTr : preset.shortTagEn}
-                </span>
-              )}
-            </button>
-          );
-        })}
       </div>
 
       {/* Immersion Ingredient Order Toggle (Clever & French Press) */}
@@ -355,13 +313,15 @@ export function PourSequenceEditor({
                   {t.normalizeWaterBtn}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={handleResetToPreset}
-                className="px-2 py-1 rounded-md bg-surface-container hover:bg-surface-container-high text-on-surface-variant font-mono text-[10px] uppercase tracking-[0.06em] font-semibold transition-colors"
-              >
-                {t.resetPresetBtn}
-              </button>
+              {(onResetSteps || resetLabel) && (
+                <button
+                  type="button"
+                  onClick={handleResetToPreset}
+                  className="px-2 py-1 rounded-md bg-surface-container hover:bg-surface-container-high text-on-surface-variant font-mono text-[10px] uppercase tracking-[0.06em] font-semibold transition-colors"
+                >
+                  {resetLabel || t.resetPresetBtn}
+                </button>
+              )}
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { DESIGN_ASSETS } from '../data/assets.ts';
 import { Icon } from './Icon.tsx';
 import { PourSequenceEditor } from './PourSequenceEditor.tsx';
@@ -6,20 +6,30 @@ import {
   calculateDoseForYield,
   calculateRatioBreakdown,
   celsiusToFahrenheit,
+  formatRatio,
   formatTime,
   formatWaterAmount,
   normalizeEquipmentKind,
+  parseDosePair,
+  parseRatioString,
+  round1,
 } from '../lib/brewMath.ts';
 import {
+  areSequenceStepsEqual,
+  cloneSequence,
   compileSequenceToMilestones,
+  deriveRecipeStepMeta,
+  findMatchingBuiltInPreset,
   getDefaultSequenceForEquipment,
+  resolvePourSequence,
 } from '../lib/pourSequences.ts';
+import { getLocalizedRecipeFields } from '../lib/baristaGuides.ts';
 import type {
-  BrewEquipmentKind,
   BrewTip,
   DripperMethod,
   Language,
   PourSequence,
+  Recipe,
 } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
@@ -30,15 +40,18 @@ interface RatioCalculatorViewProps {
   drippers: DripperMethod[];
   activeDripperId: string;
   onSelectDripper: (id: string) => void;
-  pourSequencesByEquipment: Record<BrewEquipmentKind, PourSequence>;
-  onChangePourSequence: (equipment: BrewEquipmentKind, nextSequence: PourSequence) => void;
+  recipes: Recipe[];
+  selectedRecipeId?: string;
+  onSelectRecipe: (methodId: string, recipeId: string) => void;
+  onSaveRecipe: (recipe: Recipe, isEdit: boolean) => void;
   adviceTip?: BrewTip | null;
   onStartFromCalculator: (
     dripper: DripperMethod,
     doseGrams: number,
     waterGrams: number,
     ratio: number,
-    sequence: PourSequence
+    sequence: PourSequence,
+    recipe?: Recipe | null
   ) => void;
 }
 
@@ -56,36 +69,92 @@ export function RatioCalculatorView({
   drippers,
   activeDripperId,
   onSelectDripper,
-  pourSequencesByEquipment,
-  onChangePourSequence,
+  recipes,
+  selectedRecipeId,
+  onSelectRecipe,
+  onSaveRecipe,
   adviceTip,
   onStartFromCalculator,
 }: RatioCalculatorViewProps) {
   const selectedDripper = drippers.find((d) => d.id === activeDripperId) || drippers[0];
   const equipment = normalizeEquipmentKind(selectedDripper.id, selectedDripper.type);
-  const activeSequence =
-    pourSequencesByEquipment[equipment] || getDefaultSequenceForEquipment(equipment);
 
-  const [dose, setDose] = useState<number>(() =>
-    calculateDoseForYield(selectedDripper.baseWaterMl, selectedDripper.ratioVal)
+  const methodRecipes = useMemo(
+    () => recipes.filter((r) => r.method === selectedDripper.id),
+    [recipes, selectedDripper.id]
   );
-  const [ratio, setRatio] = useState<number>(() => selectedDripper.ratioVal);
+  const activeRecipe = useMemo(
+    () => methodRecipes.find((r) => r.id === selectedRecipeId) || methodRecipes[0] || null,
+    [methodRecipes, selectedRecipeId]
+  );
+
+  const savedSequence = useMemo(
+    () =>
+      activeRecipe
+        ? resolvePourSequence(
+            equipment,
+            activeRecipe.pourSequence,
+            activeRecipe.pourSequenceId,
+            activeRecipe.id
+          )
+        : getDefaultSequenceForEquipment(equipment),
+    [equipment, activeRecipe]
+  );
+
+  const savedDosePair = activeRecipe ? parseDosePair(activeRecipe.dose) : null;
+  const savedRatio = activeRecipe ? parseRatioString(activeRecipe.ratio) : selectedDripper.ratioVal;
+  const savedDose = savedDosePair
+    ? savedDosePair.coffee
+    : calculateDoseForYield(selectedDripper.baseWaterMl, savedRatio);
+
+  const [dose, setDose] = useState<number>(savedDose);
+  const [ratio, setRatio] = useState<number>(savedRatio);
+  const [draftSequence, setDraftSequence] = useState<PourSequence>(() => cloneSequence(savedSequence));
+  const [saveAsNewOpen, setSaveAsNewOpen] = useState(false);
+  const [newRecipeTitle, setNewRecipeTitle] = useState('');
+  const [saveToast, setSaveToast] = useState<string | null>(null);
+
+  const syncKey = `${selectedDripper.id}::${activeRecipe?.id ?? 'none'}::${savedDose}::${savedRatio}::${JSON.stringify(savedSequence.steps)}`;
+
+  useEffect(() => {
+    setDose(savedDose);
+    setRatio(savedRatio);
+    setDraftSequence(cloneSequence(savedSequence));
+    setSaveAsNewOpen(false);
+    setNewRecipeTitle('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncKey]);
+
+  useEffect(() => {
+    if (!saveToast) return;
+    const id = window.setTimeout(() => setSaveToast(null), 2400);
+    return () => window.clearTimeout(id);
+  }, [saveToast]);
 
   const breakdown = calculateRatioBreakdown(dose, ratio);
   const ratioKey = ratio.toFixed(1);
   const flavorDescription = t.ratioProfiles[ratioKey] || t.customRatioSpectrum;
   const isTr = lang === 'tr';
 
+  const isDirty =
+    Math.abs(dose - savedDose) > 0.05 ||
+    Math.abs(ratio - savedRatio) > 0.05 ||
+    !areSequenceStepsEqual(draftSequence.steps, savedSequence.steps);
+
+  const activeRecipeLoc = activeRecipe ? getLocalizedRecipeFields(activeRecipe, lang) : null;
+  const activeRecipeTitle = activeRecipeLoc ? activeRecipeLoc.title : selectedDripper.name;
+  const tempMatch = activeRecipe?.temp.match(/(\d{2,3})/);
+  const activeTempC = tempMatch ? parseInt(tempMatch[1], 10) : selectedDripper.tempC;
+  const draftMeta = deriveRecipeStepMeta(draftSequence);
+
   const compiledMilestones = compileSequenceToMilestones(
-    activeSequence,
+    draftSequence,
     dose,
     breakdown.totalWater
   );
 
   const handleSwitchBrewer = (dripper: DripperMethod) => {
     onSelectDripper(dripper.id);
-    setRatio(dripper.ratioVal);
-    setDose(calculateDoseForYield(dripper.baseWaterMl, dripper.ratioVal));
   };
 
   const handleDecreaseDose = () => {
@@ -96,10 +165,95 @@ export function RatioCalculatorView({
     setDose((prev) => Math.min(45, Math.round((prev + 0.5) * 10) / 10));
   };
 
-  const handleReset = () => {
-    setDose(calculateDoseForYield(selectedDripper.baseWaterMl, selectedDripper.ratioVal));
-    setRatio(selectedDripper.ratioVal);
-    onChangePourSequence(equipment, getDefaultSequenceForEquipment(equipment));
+  const handleDiscardDraft = () => {
+    setDose(savedDose);
+    setRatio(savedRatio);
+    setDraftSequence(cloneSequence(savedSequence));
+    setSaveAsNewOpen(false);
+  };
+
+  const buildUpdatedSequenceForRecipe = (titleEn: string, titleTr: string): PourSequence => {
+    const matchedPreset = findMatchingBuiltInPreset({
+      ...draftSequence,
+      equipment,
+    });
+    return {
+      ...cloneSequence(draftSequence),
+      equipment,
+      nameEn: titleEn,
+      nameTr: titleTr,
+      shortTagEn: draftMeta.shortTagEn,
+      shortTagTr: draftMeta.shortTagTr,
+      isCustom: !matchedPreset,
+    };
+  };
+
+  const handleUpdateActiveRecipe = () => {
+    if (!activeRecipe) return;
+    const doseLabel = `${round1(dose)}g / ${formatWaterAmount(breakdown.totalWater)}g`;
+    const ratioLabel = formatRatio(ratio);
+    const nextSeq = buildUpdatedSequenceForRecipe(activeRecipe.title, activeRecipe.titleTr || activeRecipe.title);
+    const matchedPreset = findMatchingBuiltInPreset(nextSeq);
+
+    onSaveRecipe(
+      {
+        ...activeRecipe,
+        ratio: ratioLabel,
+        dose: doseLabel,
+        time: draftMeta.timeLabel,
+        timeNote: draftMeta.shortTagEn,
+        timeNoteTr: draftMeta.shortTagTr,
+        pourSequenceId: matchedPreset?.id,
+        pourSequence: nextSeq,
+      },
+      true
+    );
+    setSaveToast(t.recipeUpdatedToast);
+  };
+
+  const handleOpenSaveAsNew = () => {
+    const suffix = isTr ? 'Özel' : 'Custom';
+    setNewRecipeTitle(`${activeRecipeTitle} (${suffix})`);
+    setSaveAsNewOpen(true);
+  };
+
+  const handleConfirmSaveAsNew = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = newRecipeTitle.trim();
+    if (!trimmed) return;
+    const doseLabel = `${round1(dose)}g / ${formatWaterAmount(breakdown.totalWater)}g`;
+    const ratioLabel = formatRatio(ratio);
+    const nextSeq = buildUpdatedSequenceForRecipe(trimmed, trimmed);
+    const matchedPreset = findMatchingBuiltInPreset(nextSeq);
+
+    const newRecipe: Recipe = {
+      id: `r_custom_${Date.now()}`,
+      method: selectedDripper.id,
+      tag: 'Custom',
+      tagTr: 'Özel',
+      title: trimmed,
+      titleTr: trimmed,
+      desc: activeRecipeLoc?.desc || `${selectedDripper.name} · ${isTr ? draftMeta.structureSummaryTr : draftMeta.structureSummaryEn}`,
+      descTr: activeRecipeLoc?.desc || `${selectedDripper.name} · ${draftMeta.structureSummaryTr}`,
+      ratio: ratioLabel,
+      dose: doseLabel,
+      grind: activeRecipe?.grind || selectedDripper.grind,
+      grindNote: activeRecipe?.grindNote || selectedDripper.grindNote,
+      time: draftMeta.timeLabel,
+      timeNote: draftMeta.shortTagEn,
+      timeNoteTr: draftMeta.shortTagTr,
+      temp: activeRecipe?.temp || `${activeTempC}°C`,
+      tempTr: activeRecipe?.tempTr || `${activeTempC}°C`,
+      points: activeRecipe?.points ?? 9.0,
+      saved: true,
+      pourSequenceId: matchedPreset?.id,
+      pourSequence: nextSeq,
+    };
+
+    onSaveRecipe(newRecipe, false);
+    setSaveAsNewOpen(false);
+    setNewRecipeTitle('');
+    setSaveToast(t.recipeCreatedToast);
   };
 
   return (
@@ -113,7 +267,7 @@ export function RatioCalculatorView({
           </span>
         </div>
         <span className="font-mono text-[13px] text-on-surface-variant font-medium truncate">
-          {selectedDripper.name} · {isTr ? activeSequence.nameTr : activeSequence.nameEn}
+          {selectedDripper.name} · {activeRecipeTitle}
         </span>
       </div>
 
@@ -122,7 +276,7 @@ export function RatioCalculatorView({
         role="group"
         aria-label={t.brewerSwitcherLabel}
         data-testid="calc-brewer-switcher"
-        className="flex items-center gap-2 overflow-x-auto pb-4 no-scrollbar"
+        className="flex items-center gap-2 overflow-x-auto pb-2.5 no-scrollbar"
       >
         {drippers.map((dripper) => {
           const isSelected = dripper.id === selectedDripper.id;
@@ -148,6 +302,39 @@ export function RatioCalculatorView({
           );
         })}
       </div>
+
+      {/* Unified Recipe Switcher for Selected Brewer */}
+      {methodRecipes.length > 0 && (
+        <div
+          role="group"
+          aria-label={t.selectRecipeLabel}
+          data-testid="calc-recipe-switcher"
+          className="flex items-center gap-1.5 overflow-x-auto pb-4 no-scrollbar"
+        >
+          <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold shrink-0 mr-1">
+            {t.selectRecipeLabel}:
+          </span>
+          {methodRecipes.map((recipe) => {
+            const isSelected = activeRecipe?.id === recipe.id;
+            const loc = getLocalizedRecipeFields(recipe, lang);
+            return (
+              <button
+                key={recipe.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => onSelectRecipe(selectedDripper.id, recipe.id)}
+                className={`shrink-0 px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-all active:scale-[0.98] ${
+                  isSelected
+                    ? 'bg-secondary text-on-secondary shadow-sm'
+                    : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+                }`}
+              >
+                {loc.title}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Responsive Desktop 2-Column Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -208,8 +395,8 @@ export function RatioCalculatorView({
                 <Icon name="thermostat" size={16} className="text-on-surface-variant" />
                 <span className="font-mono text-[14px] text-on-surface font-medium tabular-nums">
                   {tempUnit === 'C'
-                    ? `${selectedDripper.tempC}°C`
-                    : `${celsiusToFahrenheit(selectedDripper.tempC)}°F`}
+                    ? `${activeTempC}°C`
+                    : `${celsiusToFahrenheit(activeTempC)}°F`}
                 </span>
               </div>
             </div>
@@ -373,31 +560,112 @@ export function RatioCalculatorView({
           )}
         </div>
 
-        {/* Right Column: Pour Sequence Selector + Live Extraction Schedule Timeline + Actions */}
+        {/* Right Column: Pour Structure Editor + Live Timeline + Draft Save Actions */}
         <div className="lg:col-span-6 flex flex-col gap-5">
           {/* Dynamic Pour Sequencing + Live Schedule */}
           <div className="flex flex-col gap-4 bg-surface-container-lowest rounded-xl p-5 shadow-sm">
-            <div className="flex items-center justify-between pb-1">
-              <div>
-                <h2 className="text-[18px] text-on-surface font-semibold">
-                  {t.extractionSchedule}
-                </h2>
-                <span className="text-[12px] text-on-surface-variant">
-                  {isTr ? activeSequence.nameTr : activeSequence.nameEn}
+            <div className="flex items-start justify-between gap-2 pb-1">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-[18px] text-on-surface font-semibold">
+                    {t.extractionSchedule}
+                  </h2>
+                  {isDirty && (
+                    <span
+                      data-testid="calc-unsaved-badge"
+                      className="px-2 py-0.5 rounded-full bg-secondary/15 text-secondary font-mono text-[10px] uppercase tracking-[0.06em] font-semibold"
+                    >
+                      {t.unsavedChangesBadge}
+                    </span>
+                  )}
+                  {saveToast && (
+                    <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[10px] uppercase tracking-[0.06em] font-semibold">
+                      {saveToast}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[12px] text-on-surface-variant block truncate">
+                  {activeRecipeTitle} · {isTr ? draftMeta.structureSummaryTr : draftMeta.structureSummaryEn}
                 </span>
               </div>
-              <Icon name="hourglass_bottom" size={20} className="text-secondary" />
+              <Icon name="hourglass_bottom" size={20} className="text-secondary shrink-0" />
             </div>
 
-            {/* Interactive Preset Picker, Order Toggle & Collapsible Custom Step Editor */}
+            {/* Draft Save / Update Bar */}
+            {(isDirty || saveAsNewOpen) && (
+              <div
+                data-testid="calc-draft-actions"
+                className="flex flex-col gap-2 bg-surface-container-low rounded-xl p-3 border border-secondary/30"
+              >
+                {!saveAsNewOpen ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeRecipe && (
+                      <button
+                        type="button"
+                        data-testid="calc-update-recipe-btn"
+                        onClick={handleUpdateActiveRecipe}
+                        className="px-3 py-1.5 rounded-lg bg-primary text-on-primary font-mono text-[11px] uppercase tracking-[0.06em] font-semibold hover:opacity-90 transition-opacity"
+                      >
+                        {t.updateRecipeBtn}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="calc-save-as-new-btn"
+                      onClick={handleOpenSaveAsNew}
+                      className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary font-mono text-[11px] uppercase tracking-[0.06em] font-semibold hover:opacity-90 transition-opacity"
+                    >
+                      {t.saveAsNewRecipeBtn}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="calc-discard-draft-btn"
+                      onClick={handleDiscardDraft}
+                      className="px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant font-mono text-[11px] uppercase tracking-[0.06em] font-semibold transition-colors ml-auto"
+                    >
+                      {t.discardChangesBtn}
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleConfirmSaveAsNew} className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={newRecipeTitle}
+                      onChange={(e) => setNewRecipeTitle(e.target.value)}
+                      placeholder={t.newRecipeNamePrompt}
+                      aria-label={t.newRecipeNamePrompt}
+                      className="flex-1 min-w-[160px] h-9 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant/60 text-on-surface text-[13px] focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="submit"
+                      className="h-9 px-3 rounded-lg bg-primary text-on-primary font-mono text-[11px] uppercase tracking-[0.06em] font-semibold hover:opacity-90"
+                    >
+                      {t.saveAsNewConfirmBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSaveAsNewOpen(false)}
+                      className="h-9 px-2.5 rounded-lg bg-surface-container text-on-surface-variant font-mono text-[11px] uppercase tracking-[0.06em] font-semibold"
+                    >
+                      {t.cancel}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {/* Collapsible Custom Step Editor (No separate preset strip) */}
             <PourSequenceEditor
               equipment={equipment}
-              sequence={activeSequence}
+              sequence={draftSequence}
               totalWaterMl={breakdown.totalWater}
               coffeeGrams={dose}
               lang={lang}
               t={t}
-              onChange={(nextSeq) => onChangePourSequence(equipment, nextSeq)}
+              resetLabel={t.resetToRecipeBtn}
+              onResetSteps={() => setDraftSequence(cloneSequence(savedSequence))}
+              onChange={(nextSeq) => setDraftSequence(nextSeq)}
             />
 
             {/* Live Compiled Timeline */}
@@ -486,7 +754,8 @@ export function RatioCalculatorView({
                   dose,
                   breakdown.totalWater,
                   ratio,
-                  activeSequence
+                  draftSequence,
+                  activeRecipe
                 )
               }
               className="w-full h-12 bg-primary text-on-primary rounded-lg text-[16px] font-semibold flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.99] transition-all shadow-md"
@@ -494,14 +763,16 @@ export function RatioCalculatorView({
               <Icon name="play_arrow" size={18} />
               <span>{t.initiateBrewRitual}</span>
             </button>
-            <button
-              type="button"
-              onClick={handleReset}
-              className="w-full py-2.5 bg-transparent text-on-surface-variant font-mono text-[11px] uppercase tracking-[0.08em] font-semibold hover:text-on-surface transition-colors flex items-center justify-center gap-1"
-            >
-              <Icon name="refresh" size={15} />
-              <span>{t.resetDefault}</span>
-            </button>
+            {isDirty && (
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="w-full py-2.5 bg-transparent text-on-surface-variant font-mono text-[11px] uppercase tracking-[0.08em] font-semibold hover:text-on-surface transition-colors flex items-center justify-center gap-1"
+              >
+                <Icon name="refresh" size={15} />
+                <span>{t.resetToRecipeBtn}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

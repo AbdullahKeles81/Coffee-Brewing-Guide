@@ -28,11 +28,14 @@ import {
   round2,
 } from './lib/brewMath.ts';
 import {
-  getDefaultSequenceForEquipment,
   getSequenceTotalDurationSec,
   POUR_SEQUENCE_PRESETS,
   resolvePourSequence,
 } from './lib/pourSequences.ts';
+import {
+  createStarterRecipeForDripper,
+  migrateLegacyBrewData,
+} from './lib/recipeMigration.ts';
 import {
   getEnabledTipsByPlacement,
   getLocalizedRecipeFields,
@@ -80,18 +83,10 @@ const STORAGE_KEYS = {
   logs: 'drip_ratio_logs_v1',
   tips: 'drip_ratio_tips_v2',
   tempUnit: 'drip_ratio_temp_unit_v1',
-  sequences: 'drip_ratio_sequences_v1',
+  selectedRecipes: 'drip_ratio_selected_recipes_v1',
+  migrationFlag: 'drip_ratio_recipes_migrated_v3',
+  legacySequences: 'drip_ratio_sequences_v1',
 } as const;
-
-type SequenceMap = Record<BrewEquipmentKind, PourSequence>;
-
-function createDefaultSequenceMap(): SequenceMap {
-  return {
-    v60: getDefaultSequenceForEquipment('v60'),
-    clever: getDefaultSequenceForEquipment('clever'),
-    frenchpress: getDefaultSequenceForEquipment('frenchpress'),
-  };
-}
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
@@ -185,12 +180,39 @@ function normalizeLogsList(items: BrewLogEntry[]): BrewLogEntry[] {
   });
 }
 
-function normalizeSequenceMap(saved: Partial<SequenceMap>): SequenceMap {
-  return {
-    v60: resolvePourSequence('v60', saved.v60),
-    clever: resolvePourSequence('clever', saved.clever),
-    frenchpress: resolvePourSequence('frenchpress', saved.frenchpress),
-  };
+function bootstrapLocalRecipesState(drippers: DripperMethod[]) {
+  const rawRecipes = readStorage<Recipe[] | null>(STORAGE_KEYS.recipes, null);
+  const storedRecipes = rawRecipes ? normalizeRecipesList(rawRecipes) : INITIAL_RECIPES;
+  const storedSelected = readStorage<Record<string, string>>(STORAGE_KEYS.selectedRecipes, {});
+  const legacySeqs = readStorage<Partial<Record<BrewEquipmentKind, PourSequence>> | null>(
+    STORAGE_KEYS.legacySequences,
+    null
+  );
+  let alreadyMigrated = false;
+  try {
+    alreadyMigrated = window.localStorage.getItem(STORAGE_KEYS.migrationFlag) === '1';
+  } catch {
+    // ignore
+  }
+
+  const migrated = migrateLegacyBrewData({
+    recipes: storedRecipes,
+    drippers,
+    legacyPourSequences: legacySeqs,
+    selectedRecipeByMethod: storedSelected,
+    seedMissingBuiltIns: !alreadyMigrated || rawRecipes === null,
+  });
+
+  safeWriteStorage(STORAGE_KEYS.recipes, JSON.stringify(migrated.recipes));
+  safeWriteStorage(STORAGE_KEYS.selectedRecipes, JSON.stringify(migrated.selectedRecipeByMethod));
+  safeWriteStorage(STORAGE_KEYS.migrationFlag, '1');
+  try {
+    window.localStorage.removeItem(STORAGE_KEYS.legacySequences);
+  } catch {
+    // ignore
+  }
+
+  return migrated;
 }
 
 export default function App() {
@@ -225,19 +247,17 @@ export default function App() {
     normalizeDrippersList(readStorage<DripperMethod[]>(STORAGE_KEYS.drippers, INITIAL_DRIPPERS))
   );
   const [activeDripperId, setActiveDripperId] = useState<string>('v60');
-  const [selectedRecipeByMethod, setSelectedRecipeByMethod] = useState<Record<string, string>>({});
-  const [cups, setCups] = useState<number>(1);
-  const [recipes, setRecipes] = useState<Recipe[]>(() =>
-    normalizeRecipesList(readStorage<Recipe[]>(STORAGE_KEYS.recipes, INITIAL_RECIPES))
+  const [initialBootstrap] = useState(() => bootstrapLocalRecipesState(drippers));
+  const [selectedRecipeByMethod, setSelectedRecipeByMethod] = useState<Record<string, string>>(
+    () => initialBootstrap.selectedRecipeByMethod
   );
+  const [cups, setCups] = useState<number>(1);
+  const [recipes, setRecipes] = useState<Recipe[]>(() => initialBootstrap.recipes);
   const [logs, setLogs] = useState<BrewLogEntry[]>(() =>
     normalizeLogsList(readStorage<BrewLogEntry[]>(STORAGE_KEYS.logs, INITIAL_LOGS))
   );
   const [tips, setTips] = useState<BrewTip[]>(() =>
     mergeBuiltInTips(readStorage<BrewTip[]>(STORAGE_KEYS.tips, INITIAL_TIPS), INITIAL_TIPS)
-  );
-  const [pourSequencesByEquipment, setPourSequencesByEquipment] = useState<SequenceMap>(() =>
-    normalizeSequenceMap(readStorage<Partial<SequenceMap>>(STORAGE_KEYS.sequences, {}))
   );
   const [activeSession, setActiveSession] = useState<ActiveSessionConfig | null>(null);
 
@@ -254,6 +274,7 @@ export default function App() {
   const pendingDeletesRef = useRef<CloudDeletedIds>(readPendingDeletes());
   const pendingPushRef = useRef(false);
   const pendingReplaceAllRef = useRef(false);
+  const pendingClearLegacySequencesRef = useRef(initialBootstrap.didMigrateLegacySequences);
 
   useEffect(() => {
     if (activeSession) return;
@@ -304,8 +325,8 @@ export default function App() {
   }, [tips]);
 
   useEffect(() => {
-    safeWriteStorage(STORAGE_KEYS.sequences, JSON.stringify(pourSequencesByEquipment));
-  }, [pourSequencesByEquipment]);
+    safeWriteStorage(STORAGE_KEYS.selectedRecipes, JSON.stringify(selectedRecipeByMethod));
+  }, [selectedRecipeByMethod]);
 
   const buildCloudSnapshot = useCallback(
     (): CloudVaultSnapshot => ({
@@ -314,46 +335,28 @@ export default function App() {
         tempUnit,
         activeRoastId,
         activeDripperId,
+        selectedRecipes: selectedRecipeByMethod,
       },
       roasts,
       drippers,
       recipes,
       logs,
-      pourSequences: pourSequencesByEquipment,
+      pourSequences: {},
     }),
-    [lang, tempUnit, activeRoastId, activeDripperId, roasts, drippers, recipes, logs, pourSequencesByEquipment]
+    [lang, tempUnit, activeRoastId, activeDripperId, selectedRecipeByMethod, roasts, drippers, recipes, logs]
   );
 
-  const applyRemoteSnapshot = useCallback((remote: CloudVaultSnapshot) => {
-    isHydratingFromCloudRef.current = true;
-    setLang(remote.prefs.lang);
-    setTempUnit(remote.prefs.tempUnit);
-
-    const nextRoasts = remote.roasts.length > 0 ? normalizeRoastsList(remote.roasts) : INITIAL_ROASTS;
-    setRoasts(nextRoasts);
-    const hasActiveRoast = nextRoasts.some((r) => r.id === remote.prefs.activeRoastId);
-    setActiveRoastId(hasActiveRoast ? remote.prefs.activeRoastId : nextRoasts[0]?.id || INITIAL_ROASTS[0].id);
-
-    const nextDrippers =
-      remote.drippers.length > 0 ? normalizeDrippersList(remote.drippers) : INITIAL_DRIPPERS;
-    setDrippers(nextDrippers);
-    const hasActiveDripper = nextDrippers.some((d) => d.id === remote.prefs.activeDripperId);
-    setActiveDripperId(hasActiveDripper ? remote.prefs.activeDripperId : nextDrippers[0]?.id || 'v60');
-
-    setRecipes(remote.recipes.length > 0 ? normalizeRecipesList(remote.recipes) : INITIAL_RECIPES);
-    setLogs(normalizeLogsList(remote.logs));
-    setPourSequencesByEquipment(normalizeSequenceMap(remote.pourSequences));
-
-    window.setTimeout(() => {
-      isHydratingFromCloudRef.current = false;
-    }, 0);
-  }, []);
-
   const performCloudPush = useCallback(
-    async (targetKey: string, snapshot: CloudVaultSnapshot, replaceAll = false) => {
+    async (
+      targetKey: string,
+      snapshot: CloudVaultSnapshot,
+      replaceAll = false,
+      clearLegacyPourSequences = false
+    ) => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         pendingPushRef.current = true;
         if (replaceAll) pendingReplaceAllRef.current = true;
+        if (clearLegacyPourSequences) pendingClearLegacySequencesRef.current = true;
         setSyncStatus('offline');
         return;
       }
@@ -363,11 +366,13 @@ export default function App() {
       try {
         const res = await pushCloudVault(targetKey, snapshot, pendingDeletesRef.current, {
           replaceAll,
+          clearLegacyPourSequences,
         });
         pendingDeletesRef.current = emptyPendingDeletes();
         savePendingDeletes(pendingDeletesRef.current);
         pendingPushRef.current = false;
         pendingReplaceAllRef.current = false;
+        pendingClearLegacySequencesRef.current = false;
         setLastSyncedAt(res.updatedAt);
         saveLastSyncedAt(res.updatedAt);
         setSyncStatus('synced');
@@ -375,6 +380,7 @@ export default function App() {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
           pendingPushRef.current = true;
           if (replaceAll) pendingReplaceAllRef.current = true;
+          if (clearLegacyPourSequences) pendingClearLegacySequencesRef.current = true;
           setSyncStatus('offline');
           return;
         }
@@ -383,6 +389,77 @@ export default function App() {
       }
     },
     []
+  );
+
+  const applyRemoteSnapshot = useCallback(
+    (remote: CloudVaultSnapshot, activeKeyForMigration?: string) => {
+      isHydratingFromCloudRef.current = true;
+      setLang(remote.prefs.lang);
+      setTempUnit(remote.prefs.tempUnit);
+
+      const nextRoasts = remote.roasts.length > 0 ? normalizeRoastsList(remote.roasts) : INITIAL_ROASTS;
+      setRoasts(nextRoasts);
+      const hasActiveRoast = nextRoasts.some((r) => r.id === remote.prefs.activeRoastId);
+      setActiveRoastId(hasActiveRoast ? remote.prefs.activeRoastId : nextRoasts[0]?.id || INITIAL_ROASTS[0].id);
+
+      const nextDrippers =
+        remote.drippers.length > 0 ? normalizeDrippersList(remote.drippers) : INITIAL_DRIPPERS;
+      setDrippers(nextDrippers);
+      const hasActiveDripper = nextDrippers.some((d) => d.id === remote.prefs.activeDripperId);
+      setActiveDripperId(hasActiveDripper ? remote.prefs.activeDripperId : nextDrippers[0]?.id || 'v60');
+
+      const hasLegacySequences = Boolean(
+        remote.pourSequences && Object.keys(remote.pourSequences).length > 0
+      );
+      const missingSelectedPrefs = !remote.prefs.selectedRecipes;
+      const migrated = migrateLegacyBrewData({
+        recipes: remote.recipes.length > 0 ? normalizeRecipesList(remote.recipes) : INITIAL_RECIPES,
+        drippers: nextDrippers,
+        legacyPourSequences: remote.pourSequences,
+        selectedRecipeByMethod: remote.prefs.selectedRecipes ?? {},
+        seedMissingBuiltIns: hasLegacySequences || missingSelectedPrefs || remote.recipes.length === 0,
+      });
+
+      setRecipes(migrated.recipes);
+      setSelectedRecipeByMethod(migrated.selectedRecipeByMethod);
+      setLogs(normalizeLogsList(remote.logs));
+
+      const needsRemoteMigrationPush =
+        hasLegacySequences || migrated.didMigrateLegacySequences || missingSelectedPrefs;
+      if (needsRemoteMigrationPush) {
+        pendingClearLegacySequencesRef.current = true;
+      }
+
+      window.setTimeout(() => {
+        isHydratingFromCloudRef.current = false;
+        if (needsRemoteMigrationPush && activeKeyForMigration) {
+          void performCloudPush(
+            activeKeyForMigration,
+            {
+              prefs: {
+                lang: remote.prefs.lang,
+                tempUnit: remote.prefs.tempUnit,
+                activeRoastId: hasActiveRoast
+                  ? remote.prefs.activeRoastId
+                  : nextRoasts[0]?.id || INITIAL_ROASTS[0].id,
+                activeDripperId: hasActiveDripper
+                  ? remote.prefs.activeDripperId
+                  : nextDrippers[0]?.id || 'v60',
+                selectedRecipes: migrated.selectedRecipeByMethod,
+              },
+              roasts: nextRoasts,
+              drippers: nextDrippers,
+              recipes: migrated.recipes,
+              logs: normalizeLogsList(remote.logs),
+              pourSequences: {},
+            },
+            false,
+            true
+          );
+        }
+      }, 0);
+    },
+    [performCloudPush]
   );
 
   // Initial background pull when vaultKey is already stored
@@ -398,7 +475,7 @@ export default function App() {
     fetchCloudVault(vaultKey)
       .then((remote) => {
         if (cancelled) return;
-        applyRemoteSnapshot(remote);
+        applyRemoteSnapshot(remote, vaultKey);
         setLastSyncedAt(remote.updatedAt);
         saveLastSyncedAt(remote.updatedAt);
         setSyncStatus('synced');
@@ -430,7 +507,12 @@ export default function App() {
 
     const snapshot = buildCloudSnapshot();
     const timerId = window.setTimeout(() => {
-      void performCloudPush(vaultKey, snapshot, pendingReplaceAllRef.current);
+      void performCloudPush(
+        vaultKey,
+        snapshot,
+        pendingReplaceAllRef.current,
+        pendingClearLegacySequencesRef.current
+      );
     }, 900);
 
     return () => window.clearTimeout(timerId);
@@ -440,7 +522,12 @@ export default function App() {
   useEffect(() => {
     const handleOnline = () => {
       if (!vaultKey || !pendingPushRef.current) return;
-      void performCloudPush(vaultKey, buildCloudSnapshot(), pendingReplaceAllRef.current);
+      void performCloudPush(
+        vaultKey,
+        buildCloudSnapshot(),
+        pendingReplaceAllRef.current,
+        pendingClearLegacySequencesRef.current
+      );
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
@@ -449,21 +536,12 @@ export default function App() {
   const t = TRANSLATIONS[lang];
   const activeRoast = roasts.find((r) => r.id === activeRoastId) || roasts[0] || INITIAL_ROASTS[0];
   const activeDripper = drippers.find((d) => d.id === activeDripperId) || drippers[0];
-  const activeEquipment = normalizeEquipmentKind(activeDripper.id, activeDripper.type);
-  const activePourSequence = pourSequencesByEquipment[activeEquipment];
 
   const calculatorAdviceTip = tips.find((tip) => tip.placement === 'calculator_advice') || null;
   const homeFlowTip = tips.find((tip) => tip.placement === 'home_flow') || null;
   const recipesCuratorTips = getEnabledTipsByPlacement(tips, 'recipes_curator');
   const recipesTasteTips = getEnabledTipsByPlacement(tips, 'recipes_taste');
   const customTips = tips.filter((tip) => tip.placement === 'custom');
-
-  const handleChangePourSequence = (equipment: BrewEquipmentKind, nextSequence: PourSequence) => {
-    setPourSequencesByEquipment((prev) => ({
-      ...prev,
-      [equipment]: nextSequence,
-    }));
-  };
 
   const handleSaveRoast = (roast: RoastProfile, isEdit: boolean) => {
     setRoasts((prev) =>
@@ -511,7 +589,10 @@ export default function App() {
   };
 
   const handleAddCustomDripper = (newDripper: DripperMethod) => {
+    const starterRecipe = createStarterRecipeForDripper(newDripper);
     setDrippers((prev) => [...prev, newDripper]);
+    setRecipes((prev) => [starterRecipe, ...prev]);
+    setSelectedRecipeByMethod((prev) => ({ ...prev, [newDripper.id]: starterRecipe.id }));
     setActiveDripperId(newDripper.id);
   };
 
@@ -561,7 +642,7 @@ export default function App() {
 
     const totalWater = dripper.baseWaterMl * cupCount;
     const dose = calculateDoseForYield(totalWater, dripper.ratioVal);
-    const resolvedSeq = sequence || pourSequencesByEquipment[equip];
+    const resolvedSeq = sequence || resolvePourSequence(equip);
     const subtitle =
       cupCount === 1
         ? lang === 'tr'
@@ -593,19 +674,23 @@ export default function App() {
     doseGrams: number,
     waterGrams: number,
     ratio: number,
-    sequence: PourSequence
+    sequence: PourSequence,
+    recipe?: Recipe | null
   ) => {
+    const localizedRecipe = recipe ? getLocalizedRecipeFields(recipe, lang) : null;
+    const tempMatch = recipe?.temp.match(/(\d{2,3})/);
+    const tempC = tempMatch ? parseInt(tempMatch[1], 10) : dripper.tempC;
     const cfg = createSessionConfig({
-      title: dripper.name,
-      subtitle: `1:${ratio.toFixed(1)}`,
+      title: localizedRecipe ? localizedRecipe.title : dripper.name,
+      subtitle: localizedRecipe ? `${dripper.name} · 1:${ratio.toFixed(1)}` : `1:${ratio.toFixed(1)}`,
       methodId: dripper.id,
       methodLabel: dripper.name,
       dripperType: dripper.type,
       coffeeGrams: doseGrams,
       waterGrams: round2(waterGrams),
-      tempC: dripper.tempC,
-      grindLabel: dripper.grind,
-      grindDetail: dripper.grindNote,
+      tempC,
+      grindLabel: recipe ? recipe.grind : dripper.grind,
+      grindDetail: recipe ? recipe.grindNote : dripper.grindNote,
       roastName: activeRoast.name,
       targetDurationSec: getSequenceTotalDurationSec(sequence),
       pourSequence: sequence,
@@ -699,6 +784,31 @@ export default function App() {
     }
   };
 
+  const handleDeleteRecipe = (id: string) => {
+    if (vaultKey) {
+      pendingDeletesRef.current = {
+        ...pendingDeletesRef.current,
+        recipes: Array.from(new Set([...pendingDeletesRef.current.recipes, id])),
+      };
+      savePendingDeletes(pendingDeletesRef.current);
+    }
+    setRecipes((prev) => {
+      const target = prev.find((r) => r.id === id);
+      const next = prev.filter((r) => r.id !== id);
+      if (target) {
+        setSelectedRecipeByMethod((sel) => {
+          if (sel[target.method] !== id) return sel;
+          const fallback = next.find((r) => r.method === target.method);
+          const updated = { ...sel };
+          if (fallback) updated[target.method] = fallback.id;
+          else delete updated[target.method];
+          return updated;
+        });
+      }
+      return next;
+    });
+  };
+
   const handleToggleBookmark = (id: string) => {
     setRecipes((prev) => prev.map((r) => (r.id === id ? { ...r, saved: !r.saved } : r)));
   };
@@ -722,15 +832,16 @@ export default function App() {
   const handleResetDemoData = () => {
     if (vaultKey) {
       pendingReplaceAllRef.current = true;
+      pendingClearLegacySequencesRef.current = true;
     }
     setRoasts(INITIAL_ROASTS);
     setActiveRoastId(INITIAL_ROASTS[0].id);
     setDrippers(INITIAL_DRIPPERS);
     setActiveDripperId('v60');
     setRecipes(INITIAL_RECIPES);
+    setSelectedRecipeByMethod({});
     setLogs(INITIAL_LOGS);
     setTips(INITIAL_TIPS);
-    setPourSequencesByEquipment(createDefaultSequenceMap());
     setCups(1);
     setActiveSession(null);
   };
@@ -770,7 +881,7 @@ export default function App() {
       pendingDeletesRef.current = emptyPendingDeletes();
       savePendingDeletes(pendingDeletesRef.current);
       hasMountedSyncRef.current = true;
-      applyRemoteSnapshot(remote);
+      applyRemoteSnapshot(remote, normalized);
       setVaultKey(normalized);
       setLastSyncedAt(remote.updatedAt);
       setSyncStatus('synced');
@@ -810,7 +921,12 @@ export default function App() {
 
   const handleSyncNow = async () => {
     if (!vaultKey) return;
-    await performCloudPush(vaultKey, buildCloudSnapshot(), pendingReplaceAllRef.current);
+    await performCloudPush(
+      vaultKey,
+      buildCloudSnapshot(),
+      pendingReplaceAllRef.current,
+      pendingClearLegacySequencesRef.current
+    );
   };
 
   const handleExportBackup = () => {
@@ -887,8 +1003,12 @@ export default function App() {
           drippers={drippers}
           activeDripperId={activeDripperId}
           onSelectDripper={setActiveDripperId}
-          pourSequencesByEquipment={pourSequencesByEquipment}
-          onChangePourSequence={handleChangePourSequence}
+          recipes={recipes}
+          selectedRecipeId={selectedRecipeByMethod[activeDripper.id]}
+          onSelectRecipe={(methodId, recipeId) =>
+            setSelectedRecipeByMethod((prev) => ({ ...prev, [methodId]: recipeId }))
+          }
+          onSaveRecipe={handleSaveRecipe}
           adviceTip={calculatorAdviceTip}
           onStartFromCalculator={handleStartFromCalculator}
         />
@@ -901,6 +1021,7 @@ export default function App() {
           curatorTips={recipesCuratorTips}
           tasteTips={recipesTasteTips}
           onSaveRecipe={handleSaveRecipe}
+          onDeleteRecipe={handleDeleteRecipe}
           onToggleBookmark={handleToggleBookmark}
           onAdjustPoints={handleAdjustPoints}
           onBrewRecipe={handleBrewRecipe}

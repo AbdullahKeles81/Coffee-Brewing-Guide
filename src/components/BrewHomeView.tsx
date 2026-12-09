@@ -21,6 +21,7 @@ import {
   round2,
 } from '../lib/brewMath.ts';
 import {
+  deriveRecipeStepMeta,
   getDefaultSequenceForEquipment,
   getSequenceTotalDurationSec,
   resolvePourSequence,
@@ -157,6 +158,7 @@ export function BrewHomeView({
       )
     : getDefaultSequenceForEquipment(activeEquipment);
   const activeSequenceDuration = getSequenceTotalDurationSec(activeRecipeSequence);
+  const activeSequenceMeta = deriveRecipeStepMeta(activeRecipeSequence);
   const activeSequenceSummary = summarizePourSequence(activeRecipeSequence, totalWater, lang);
 
   const tempDisplay =
@@ -743,9 +745,8 @@ export function BrewHomeView({
                     <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold">
                       {t.navRecipes}
                     </span>
-                    <span className="font-mono text-[11px] text-outline tabular-nums">
-                      · {activeRecipeSequence.steps.length} {lang === 'tr' ? 'adım' : 'steps'} ·{' '}
-                      {formatTime(activeSequenceDuration)}
+                    <span className="font-mono text-[11px] text-outline tabular-nums truncate">
+                      · {lang === 'tr' ? activeSequenceMeta.structureSummaryTr : activeSequenceMeta.structureSummaryEn}
                     </span>
                   </div>
                   <button

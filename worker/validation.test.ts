@@ -87,4 +87,39 @@ test('validateSyncPayload accepts valid snapshot and rejects oversized photos or
   if (!oversizedPhoto.ok) {
     assert.equal(oversizedPhoto.error, 'photo_too_large');
   }
+
+  const unifiedNoLegacy = validateSyncPayload({
+    prefs: {
+      lang: 'tr',
+      tempUnit: 'C',
+      activeRoastId: 'ethiopia_yirgacheffe',
+      activeDripperId: 'v60',
+      selectedRecipes: { v60: 'r_v60_hoffmann' },
+    },
+    roasts: [],
+    drippers: [],
+    recipes: [],
+    logs: [],
+    clearLegacyPourSequences: true,
+  });
+  assert.equal(unifiedNoLegacy.ok, true);
+  if (unifiedNoLegacy.ok) {
+    assert.deepEqual(unifiedNoLegacy.data.prefs.selectedRecipes, { v60: 'r_v60_hoffmann' });
+    assert.equal(unifiedNoLegacy.data.clearLegacyPourSequences, true);
+  }
+
+  const invalidSelectedRecipes = validateSyncPayload({
+    prefs: {
+      lang: 'en',
+      tempUnit: 'C',
+      activeRoastId: 'x',
+      activeDripperId: 'v60',
+      selectedRecipes: { v60: '' },
+    },
+    roasts: [],
+    drippers: [],
+    recipes: [],
+    logs: [],
+  });
+  assert.equal(invalidSelectedRecipes.ok, false);
 });

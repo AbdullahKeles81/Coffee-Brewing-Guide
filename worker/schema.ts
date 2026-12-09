@@ -7,6 +7,7 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     temp_unit TEXT NOT NULL DEFAULT 'C',
     active_roast_id TEXT,
     active_dripper_id TEXT NOT NULL DEFAULT 'v60',
+    selected_recipes_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
@@ -80,5 +81,12 @@ let schemaVerified = false;
 export async function ensureSchema(db: D1Database): Promise<void> {
   if (schemaVerified) return;
   await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
+  const cols = await db.prepare('PRAGMA table_info(vaults)').all<{ name: string }>();
+  const hasSelectedRecipes = cols.results?.some((c) => c.name === 'selected_recipes_json');
+  if (!hasSelectedRecipes) {
+    await db
+      .prepare("ALTER TABLE vaults ADD COLUMN selected_recipes_json TEXT NOT NULL DEFAULT '{}'")
+      .run();
+  }
   schemaVerified = true;
 }

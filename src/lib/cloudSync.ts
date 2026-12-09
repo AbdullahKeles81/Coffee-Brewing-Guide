@@ -29,6 +29,7 @@ export interface CloudVaultPrefs {
   tempUnit: 'C' | 'F';
   activeRoastId: string;
   activeDripperId: string;
+  selectedRecipes?: Record<string, string>;
 }
 
 export interface CloudDeletedIds {
@@ -46,7 +47,7 @@ export interface CloudVaultSnapshot {
   drippers: DripperMethod[];
   recipes: Recipe[];
   logs: BrewLogEntry[];
-  pourSequences: CloudPourSequenceMap;
+  pourSequences?: CloudPourSequenceMap;
 }
 
 export interface CloudSyncResponse extends CloudVaultSnapshot {
@@ -262,13 +263,14 @@ export async function pushCloudVault(
   vaultKey: string,
   snapshot: CloudVaultSnapshot,
   deletedIds?: CloudDeletedIds,
-  options?: { replaceAll?: boolean }
+  options?: { replaceAll?: boolean; clearLegacyPourSequences?: boolean }
 ): Promise<{ ok: boolean; updatedAt: string }> {
   const prepared = await sanitizeSnapshotForCloud(snapshot);
   return requestVaultApi<{ ok: boolean; updatedAt: string }>('/api/sync', 'PUT', vaultKey, {
     ...prepared,
     ...(deletedIds && hasPendingDeletes(deletedIds) ? { deletedIds } : {}),
     ...(options?.replaceAll ? { replaceAll: true } : {}),
+    ...(options?.clearLegacyPourSequences ? { clearLegacyPourSequences: true } : {}),
   });
 }
 

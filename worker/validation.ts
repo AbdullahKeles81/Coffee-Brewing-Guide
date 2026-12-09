@@ -16,6 +16,7 @@ export interface VaultPrefs {
   tempUnit: 'C' | 'F';
   activeRoastId: string;
   activeDripperId: string;
+  selectedRecipes?: Record<string, string>;
 }
 
 export interface VaultDeletedIds {
@@ -33,9 +34,10 @@ export interface VaultSyncPayload {
   drippers: DripperMethod[];
   recipes: Recipe[];
   logs: BrewLogEntry[];
-  pourSequences: PartialPourSequenceMap;
+  pourSequences?: PartialPourSequenceMap;
   deletedIds?: VaultDeletedIds;
   replaceAll?: boolean;
+  clearLegacyPourSequences?: boolean;
 }
 
 type ValidationResult =
@@ -78,7 +80,7 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
   if (!isRecord(raw.prefs)) {
     return { ok: false, error: 'invalid_prefs' };
   }
-  const { lang, tempUnit, activeRoastId, activeDripperId } = raw.prefs;
+  const { lang, tempUnit, activeRoastId, activeDripperId, selectedRecipes } = raw.prefs;
   if (lang !== 'en' && lang !== 'tr') {
     return { ok: false, error: 'invalid_lang' };
   }
@@ -90,6 +92,20 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
   }
   if (!isNonEmptyString(activeDripperId, 128)) {
     return { ok: false, error: 'invalid_active_dripper_id' };
+  }
+
+  let validatedSelectedRecipes: Record<string, string> | undefined;
+  if (selectedRecipes !== undefined) {
+    if (!isRecord(selectedRecipes) || Object.keys(selectedRecipes).length > 50) {
+      return { ok: false, error: 'invalid_selected_recipes' };
+    }
+    validatedSelectedRecipes = {};
+    for (const [k, v] of Object.entries(selectedRecipes)) {
+      if (!isNonEmptyString(k, 128) || !isNonEmptyString(v, 128)) {
+        return { ok: false, error: 'invalid_selected_recipes' };
+      }
+      validatedSelectedRecipes[k] = v;
+    }
   }
 
   if (!Array.isArray(raw.roasts) || raw.roasts.length > 100) {
@@ -139,21 +155,23 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
     }
   }
 
-  if (!isRecord(raw.pourSequences)) {
-    return { ok: false, error: 'invalid_pour_sequences' };
-  }
   const allowedEquip: readonly BrewEquipmentKind[] = ['v60', 'clever', 'frenchpress'];
   const pourSequences: PartialPourSequenceMap = {};
-  for (const key of Object.keys(raw.pourSequences)) {
-    if (!allowedEquip.includes(key as BrewEquipmentKind)) {
-      return { ok: false, error: 'invalid_pour_sequence_equipment' };
+  if (raw.pourSequences !== undefined) {
+    if (!isRecord(raw.pourSequences)) {
+      return { ok: false, error: 'invalid_pour_sequences' };
     }
-    const seq = raw.pourSequences[key];
-    if (seq !== undefined) {
-      if (!isRecord(seq) || !isNonEmptyString(seq.id, 128) || !Array.isArray(seq.steps)) {
-        return { ok: false, error: 'invalid_pour_sequence_item' };
+    for (const key of Object.keys(raw.pourSequences)) {
+      if (!allowedEquip.includes(key as BrewEquipmentKind)) {
+        return { ok: false, error: 'invalid_pour_sequence_equipment' };
       }
-      pourSequences[key as BrewEquipmentKind] = seq as unknown as PourSequence;
+      const seq = raw.pourSequences[key];
+      if (seq !== undefined) {
+        if (!isRecord(seq) || !isNonEmptyString(seq.id, 128) || !Array.isArray(seq.steps)) {
+          return { ok: false, error: 'invalid_pour_sequence_item' };
+        }
+        pourSequences[key as BrewEquipmentKind] = seq as unknown as PourSequence;
+      }
     }
   }
 
@@ -180,6 +198,12 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
   if (raw.replaceAll !== undefined && typeof raw.replaceAll !== 'boolean') {
     return { ok: false, error: 'invalid_replace_all' };
   }
+  if (
+    raw.clearLegacyPourSequences !== undefined &&
+    typeof raw.clearLegacyPourSequences !== 'boolean'
+  ) {
+    return { ok: false, error: 'invalid_clear_legacy_sequences' };
+  }
 
   return {
     ok: true,
@@ -189,6 +213,7 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
         tempUnit,
         activeRoastId,
         activeDripperId,
+        ...(validatedSelectedRecipes ? { selectedRecipes: validatedSelectedRecipes } : {}),
       },
       roasts: raw.roasts as unknown as RoastProfile[],
       drippers: raw.drippers as unknown as DripperMethod[],
@@ -197,6 +222,7 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
       pourSequences,
       deletedIds,
       replaceAll: raw.replaceAll,
+      clearLegacyPourSequences: raw.clearLegacyPourSequences,
     },
   };
 }

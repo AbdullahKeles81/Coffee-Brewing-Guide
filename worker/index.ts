@@ -10,6 +10,7 @@ interface VaultRow {
   temp_unit: string;
   active_roast_id: string | null;
   active_dripper_id: string;
+  selected_recipes_json?: string | null;
   updated_at: string;
 }
 
@@ -196,19 +197,23 @@ function buildUpsertStatements(
     );
   }
 
-  for (const [equipment, seq] of Object.entries(payload.pourSequences)) {
-    if (!seq) continue;
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO pour_sequences (vault_id, equipment, payload_json, updated_at)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(vault_id, equipment) DO UPDATE SET
-             payload_json = excluded.payload_json,
-             updated_at = excluded.updated_at`
-        )
-        .bind(vaultId, equipment, JSON.stringify(seq), now)
-    );
+  if (payload.clearLegacyPourSequences) {
+    stmts.push(db.prepare('DELETE FROM pour_sequences WHERE vault_id = ?').bind(vaultId));
+  } else if (payload.pourSequences) {
+    for (const [equipment, seq] of Object.entries(payload.pourSequences)) {
+      if (!seq) continue;
+      stmts.push(
+        db
+          .prepare(
+            `INSERT INTO pour_sequences (vault_id, equipment, payload_json, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(vault_id, equipment) DO UPDATE SET
+               payload_json = excluded.payload_json,
+               updated_at = excluded.updated_at`
+          )
+          .bind(vaultId, equipment, JSON.stringify(seq), now)
+      );
+    }
   }
 
   if (payload.deletedIds) {
@@ -294,9 +299,18 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     const { prefs } = validated.data;
     const stmts: D1PreparedStatement[] = [
       env.DB.prepare(
-        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      ).bind(vaultId, prefs.lang, prefs.tempUnit, prefs.activeRoastId, prefs.activeDripperId, now, now),
+        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        vaultId,
+        prefs.lang,
+        prefs.tempUnit,
+        prefs.activeRoastId,
+        prefs.activeDripperId,
+        JSON.stringify(prefs.selectedRecipes ?? {}),
+        now,
+        now
+      ),
       ...buildUpsertStatements(env.DB, vaultId, validated.data, now),
     ];
 
@@ -312,7 +326,7 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
   if (pathname === '/api/sync' && method === 'GET') {
     const results = await env.DB.batch([
       env.DB.prepare(
-        'SELECT id, lang, temp_unit, active_roast_id, active_dripper_id, updated_at FROM vaults WHERE id = ?'
+        'SELECT id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, updated_at FROM vaults WHERE id = ?'
       ).bind(vaultId),
       env.DB.prepare('SELECT payload_json FROM roasts WHERE vault_id = ? AND deleted_at IS NULL').bind(vaultId),
       env.DB.prepare('SELECT payload_json FROM drippers WHERE vault_id = ? AND deleted_at IS NULL').bind(vaultId),
@@ -337,6 +351,18 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       }
     }
 
+    let selectedRecipes: Record<string, string> | undefined;
+    if (vaultRow.selected_recipes_json) {
+      try {
+        const parsed = JSON.parse(vaultRow.selected_recipes_json) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          selectedRecipes = parsed as Record<string, string>;
+        }
+      } catch {
+        // Ignore malformed selected_recipes_json
+      }
+    }
+
     return jsonResponse({
       ok: true,
       updatedAt: vaultRow.updated_at,
@@ -345,6 +371,7 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
         tempUnit: vaultRow.temp_unit === 'F' ? 'F' : 'C',
         activeRoastId: vaultRow.active_roast_id ?? '',
         activeDripperId: vaultRow.active_dripper_id || 'v60',
+        ...(selectedRecipes ? { selectedRecipes } : {}),
       },
       roasts: parseJsonRows<RoastProfile>(results[1].results as unknown as PayloadRow[]),
       drippers: parseJsonRows<DripperMethod>(results[2].results as unknown as PayloadRow[]),
@@ -368,15 +395,25 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     const { prefs } = validated.data;
     const stmts: D1PreparedStatement[] = [
       env.DB.prepare(
-        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            lang = excluded.lang,
            temp_unit = excluded.temp_unit,
            active_roast_id = excluded.active_roast_id,
            active_dripper_id = excluded.active_dripper_id,
+           selected_recipes_json = excluded.selected_recipes_json,
            updated_at = excluded.updated_at`
-      ).bind(vaultId, prefs.lang, prefs.tempUnit, prefs.activeRoastId, prefs.activeDripperId, now, now),
+      ).bind(
+        vaultId,
+        prefs.lang,
+        prefs.tempUnit,
+        prefs.activeRoastId,
+        prefs.activeDripperId,
+        JSON.stringify(prefs.selectedRecipes ?? {}),
+        now,
+        now
+      ),
       ...buildUpsertStatements(env.DB, vaultId, validated.data, now),
     ];
 

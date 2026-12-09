@@ -672,12 +672,22 @@ export const POUR_SEQUENCE_PRESETS: PourSequence[] = [
   },
 ];
 
-const BUILTIN_RECIPE_SEQUENCE_MAP: Record<string, string> = {
+export const BUILTIN_RECIPE_SEQUENCE_MAP: Record<string, string> = {
   r_v60_standard: 'v60_standard_3pour',
   r_v60_kasuya: 'v60_kasuya_46',
+  r_v60_single: 'v60_single_pour',
+  r_v60_hoffmann: 'v60_hoffmann_5pour',
   r_clever_standard: 'clever_water_first',
+  r_clever_coffee_first: 'clever_coffee_first',
+  r_clever_hybrid: 'clever_bloom_hybrid',
   r_french_classic: 'fp_water_first',
+  r_french_coffee_first: 'fp_coffee_first',
+  r_french_hoffmann: 'fp_hoffmann',
 };
+
+export const PRESET_TO_BUILTIN_RECIPE_MAP: Record<string, string> = Object.fromEntries(
+  Object.entries(BUILTIN_RECIPE_SEQUENCE_MAP).map(([recipeId, presetId]) => [presetId, recipeId])
+);
 
 export function cloneSequence(seq: PourSequence): PourSequence {
   return {
@@ -1225,4 +1235,102 @@ export function createDefaultStepForKind(
         durationSec: 25,
       };
   }
+}
+
+export interface RecipeStepMeta {
+  totalDurationSec: number;
+  timeLabel: string;
+  pourCount: number;
+  stepCount: number;
+  ingredientOrder: 'water_first' | 'coffee_first';
+  shortTagEn: string;
+  shortTagTr: string;
+  structureSummaryEn: string;
+  structureSummaryTr: string;
+}
+
+function formatMmSsPadded(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+/**
+ * Derives pour count, step count, ingredient order, and total duration directly
+ * from a PourSequence's steps so recipe cards and headers never drift out of sync.
+ */
+export function deriveRecipeStepMeta(sequence: PourSequence): RecipeStepMeta {
+  const totalDurationSec = getSequenceTotalDurationSec(sequence);
+  const mmss = formatMmSsPadded(totalDurationSec);
+  const timeLabel = mmss.replace(/^0/, '');
+  const pourCount = sequence.steps.filter((s) => s.stageKind === 'pour_water').length;
+  const stepCount = sequence.steps.length;
+  const ingredientOrder = detectIngredientOrder(sequence);
+  const isImmersion = sequence.equipment === 'clever' || sequence.equipment === 'frenchpress';
+
+  let shortTagEn: string;
+  let shortTagTr: string;
+  if (pourCount >= 2) {
+    shortTagEn = `${pourCount} Pours`;
+    shortTagTr = `${pourCount} Döküş`;
+  } else if (isImmersion) {
+    shortTagEn = ingredientOrder === 'water_first' ? 'Water-First' : 'Coffee-First';
+    shortTagTr = ingredientOrder === 'water_first' ? 'Önce Su' : 'Önce Kahve';
+  } else {
+    shortTagEn = `${pourCount} Pour`;
+    shortTagTr = `${pourCount} Döküş`;
+  }
+
+  return {
+    totalDurationSec,
+    timeLabel,
+    pourCount,
+    stepCount,
+    ingredientOrder,
+    shortTagEn,
+    shortTagTr,
+    structureSummaryEn: `${shortTagEn} · ${stepCount} ${stepCount === 1 ? 'step' : 'steps'} · ${mmss}`,
+    structureSummaryTr: `${shortTagTr} · ${stepCount} adım · ${mmss}`,
+  };
+}
+
+/**
+ * Compares two step arrays by stage kind, resolved pour/wait/total durations, and water %.
+ */
+export function areSequenceStepsEqual(
+  a: PourSequenceStep[],
+  b: PourSequenceStep[]
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const sa = a[i];
+    const sb = b[i];
+    if (sa.stageKind !== sb.stageKind) return false;
+    const ta = resolveStepPourAndWaitDurations(sa);
+    const tb = resolveStepPourAndWaitDurations(sb);
+    if (
+      ta.pourDurationSec !== tb.pourDurationSec ||
+      ta.waitDurationSec !== tb.waitDurationSec ||
+      ta.totalDurationSec !== tb.totalDurationSec
+    ) {
+      return false;
+    }
+    if (sa.stageKind === 'pour_water') {
+      const pctA = Math.round((Number(sa.waterPct) || 0) * 10);
+      const pctB = Math.round((Number(sb.waterPct) || 0) * 10);
+      if (pctA !== pctB) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Finds a built-in preset matching the given sequence's equipment and exact steps.
+ */
+export function findMatchingBuiltInPreset(sequence: PourSequence): PourSequence | undefined {
+  const found = POUR_SEQUENCE_PRESETS.find(
+    (p) => p.equipment === sequence.equipment && areSequenceStepsEqual(p.steps, sequence.steps)
+  );
+  return found ? cloneSequence(found) : undefined;
 }

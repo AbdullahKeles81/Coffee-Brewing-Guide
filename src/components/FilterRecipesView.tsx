@@ -3,13 +3,13 @@ import { StickerStudioModal } from './StickerStudioModal.tsx';
 import { PourSequenceEditor } from './PourSequenceEditor.tsx';
 import { Icon } from './Icon.tsx';
 import {
-  formatTime,
   normalizeEquipmentKind,
   parseDosePair,
 } from '../lib/brewMath.ts';
 import {
+  deriveRecipeStepMeta,
+  findMatchingBuiltInPreset,
   getDefaultSequenceForEquipment,
-  getSequenceTotalDurationSec,
   resolvePourSequence,
   summarizePourSequence,
 } from '../lib/pourSequences.ts';
@@ -29,6 +29,7 @@ interface FilterRecipesViewProps {
   curatorTips?: BrewTip[];
   tasteTips?: BrewTip[];
   onSaveRecipe: (recipe: Recipe, isEdit: boolean) => void;
+  onDeleteRecipe: (id: string) => void;
   onToggleBookmark: (id: string) => void;
   onAdjustPoints: (id: string, delta: number) => void;
   onBrewRecipe: (recipe: Recipe) => void;
@@ -42,12 +43,14 @@ export function FilterRecipesView({
   curatorTips = [],
   tasteTips = [],
   onSaveRecipe,
+  onDeleteRecipe,
   onToggleBookmark,
   onAdjustPoints,
   onBrewRecipe,
 }: FilterRecipesViewProps) {
   const [activeFilter, setActiveFilter] = useState<string>('all');
   const [stickerRecipe, setStickerRecipe] = useState<Recipe | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [curatorIdx, setCuratorIdx] = useState<number>(() =>
     getDailyNoteIndex(curatorTips.length)
   );
@@ -126,7 +129,7 @@ export function FilterRecipesView({
         ? '20g / 266.66g'
         : '20g / 300g'
     );
-    setFormTime(formatTime(getSequenceTotalDurationSec(defaultSeq)).replace(/^0/, ''));
+    setFormTime(deriveRecipeStepMeta(defaultSeq).timeLabel);
     setFormGrind(defaultMethod === 'frenchpress' ? 'Coarse' : 'Medium');
     setFormTemp(defaultMethod === 'v60' ? '93°C' : '95°C');
     setFormPoints('9.0');
@@ -166,7 +169,7 @@ export function FilterRecipesView({
     if (formSequence.equipment !== equip) {
       const nextSeq = getDefaultSequenceForEquipment(equip);
       setFormSequence(nextSeq);
-      setFormTime(formatTime(getSequenceTotalDurationSec(nextSeq)).replace(/^0/, ''));
+      setFormTime(deriveRecipeStepMeta(nextSeq).timeLabel);
     }
   };
 
@@ -189,6 +192,8 @@ export function FilterRecipesView({
         ? 'Damak tadınıza göre ayarlanmış özel filtre kahve demleme profili.'
         : 'Custom dialed filter extraction profile.');
     const trimmedTemp = formTemp.trim() || '93°C';
+    const seqMeta = deriveRecipeStepMeta(formSequence);
+    const matchedPreset = findMatchingBuiltInPreset(formSequence);
 
     const payload: Recipe = {
       id: editingId || `r_custom_${Date.now()}`,
@@ -203,14 +208,14 @@ export function FilterRecipesView({
       dose: formDose.trim() || '20g / 300g',
       grind: formGrind.trim() || 'Medium',
       grindNote: '',
-      time: formTime.trim() || '3:00',
-      timeNote: formSequence.shortTagEn,
-      timeNoteTr: formSequence.shortTagTr,
+      time: seqMeta.timeLabel,
+      timeNote: seqMeta.shortTagEn,
+      timeNoteTr: seqMeta.shortTagTr,
       temp: lang === 'tr' && existing ? existing.temp : trimmedTemp,
       tempTr: lang === 'tr' ? trimmedTemp : existing?.tempTr,
       points: parsedPoints,
       saved: existing ? existing.saved : true,
-      pourSequenceId: formSequence.isCustom ? undefined : formSequence.id,
+      pourSequenceId: matchedPreset?.id,
       pourSequence: formSequence,
     };
 
@@ -346,6 +351,17 @@ export function FilterRecipesView({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-5" data-testid="recipes-list">
           {filteredRecipes.map((recipe) => {
             const loc = getLocalizedRecipeFields(recipe, lang);
+            const equip = getEquipmentForMethod(recipe.method);
+            const seq = resolvePourSequence(
+              equip,
+              recipe.pourSequence,
+              recipe.pourSequenceId,
+              recipe.id
+            );
+            const stepMeta = deriveRecipeStepMeta(seq);
+            const pair = parseDosePair(recipe.dose);
+            const summary = summarizePourSequence(seq, pair ? pair.water : 300, lang);
+            const isConfirmingDelete = confirmDeleteId === recipe.id;
             return (
               <article
                 key={recipe.id}
@@ -382,6 +398,39 @@ export function FilterRecipesView({
                       >
                         <Icon name="edit" size={16} />
                       </button>
+                      {isConfirmingDelete ? (
+                        <div className="flex items-center gap-1 bg-error/10 rounded-full px-2 py-1">
+                          <button
+                            type="button"
+                            data-testid={`confirm-delete-recipe-${recipe.id}`}
+                            onClick={() => {
+                              onDeleteRecipe(recipe.id);
+                              setConfirmDeleteId(null);
+                            }}
+                            className="font-mono text-[10px] uppercase font-semibold text-error hover:underline px-1"
+                          >
+                            {t.deleteRecipeConfirm}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={t.cancel}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="w-6 h-6 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface"
+                          >
+                            <Icon name="close" size={13} />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid={`delete-recipe-${recipe.id}`}
+                          aria-label={`${t.deleteRecipeBtn} ${loc.title}`}
+                          onClick={() => setConfirmDeleteId(recipe.id)}
+                          className="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-error transition-colors"
+                        >
+                          <Icon name="delete_outline" size={16} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         aria-label={
@@ -409,25 +458,12 @@ export function FilterRecipesView({
                     <p className="text-[13px] text-on-surface-variant mt-1 leading-relaxed">
                       {loc.desc}
                     </p>
-                    {(() => {
-                      const equip = getEquipmentForMethod(recipe.method);
-                      const seq = resolvePourSequence(
-                        equip,
-                        recipe.pourSequence,
-                        recipe.pourSequenceId,
-                        recipe.id
-                      );
-                      const pair = parseDosePair(recipe.dose);
-                      const summary = summarizePourSequence(seq, pair ? pair.water : 300, lang);
-                      return (
-                        <p
-                          data-testid={`recipe-sequence-${recipe.id}`}
-                          className="font-mono text-[11px] text-secondary font-medium mt-2 tabular-nums truncate"
-                        >
-                          {summary}
-                        </p>
-                      );
-                    })()}
+                    <p
+                      data-testid={`recipe-sequence-${recipe.id}`}
+                      className="font-mono text-[11px] text-secondary font-medium mt-2 tabular-nums truncate"
+                    >
+                      {summary}
+                    </p>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2.5 bg-surface-container rounded-lg p-3 mb-4">
@@ -462,11 +498,11 @@ export function FilterRecipesView({
                       <div className="flex items-center gap-1 mt-0.5">
                         <Icon name="timer" size={14} className="text-on-surface-variant" />
                         <span className="font-mono text-[14px] text-on-surface font-semibold tabular-nums">
-                          {recipe.time}
+                          {stepMeta.timeLabel}
                         </span>
                       </div>
                       <span className="text-[11px] text-secondary leading-tight mt-1 truncate">
-                        {loc.timeNote}
+                        {lang === 'tr' ? stepMeta.shortTagTr : stepMeta.shortTagEn}
                       </span>
                     </div>
                   </div>
@@ -911,9 +947,7 @@ export function FilterRecipesView({
                       t={t}
                       onChange={(nextSeq) => {
                         setFormSequence(nextSeq);
-                        setFormTime(
-                          formatTime(getSequenceTotalDurationSec(nextSeq)).replace(/^0/, '')
-                        );
+                        setFormTime(deriveRecipeStepMeta(nextSeq).timeLabel);
                       }}
                     />
                   );
