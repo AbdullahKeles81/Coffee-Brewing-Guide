@@ -1,6 +1,10 @@
 import { DESIGN_ASSETS } from './assets.ts';
 import { ADMIN_CONTENT_TIPS } from './adminContentConfig.ts';
-import { toIsoDateOffset } from '../lib/brewMath.ts';
+import {
+  createBrewDateOffset,
+  formatBrewDateTime,
+  toIsoDateOffset,
+} from '../lib/brewMath.ts';
 import { getPresetById } from '../lib/pourSequences.ts';
 import type { DripperMethod, RoastProfile, Recipe, BrewLogEntry, BrewTip } from '../types/brew.ts';
 
@@ -348,6 +352,10 @@ export const INITIAL_RECIPES: Recipe[] = [
   },
 ];
 
+const LOG1_DATE = createBrewDateOffset(1, 8, 15);
+const LOG2_DATE = createBrewDateOffset(2, 9, 40);
+const LOG3_DATE = createBrewDateOffset(4, 10, 15);
+
 export const INITIAL_LOGS: BrewLogEntry[] = [
   {
     id: 'log_1',
@@ -355,8 +363,9 @@ export const INITIAL_LOGS: BrewLogEntry[] = [
     coffeeName: 'Ethiopia Yirgacheffe',
     methodId: 'v60',
     methodLabel: 'V60',
-    dateLabel: 'Yesterday at 08:15 AM',
-    dateLabelTr: 'Dün · 08:15',
+    brewedAt: LOG1_DATE.toISOString(),
+    dateLabel: formatBrewDateTime(LOG1_DATE),
+    dateLabelTr: formatBrewDateTime(LOG1_DATE),
     durationSec: 184,
     durationLabel: '03:04',
     coffeeGrams: 15.0,
@@ -376,8 +385,9 @@ export const INITIAL_LOGS: BrewLogEntry[] = [
     coffeeName: 'Ethiopia Yirgacheffe',
     methodId: 'clever',
     methodLabel: 'Clever Dripper',
-    dateLabel: '2 days ago at 09:40 AM',
-    dateLabelTr: '2 gün önce · 09:40',
+    brewedAt: LOG2_DATE.toISOString(),
+    dateLabel: formatBrewDateTime(LOG2_DATE),
+    dateLabelTr: formatBrewDateTime(LOG2_DATE),
     durationSec: 180,
     durationLabel: '03:00',
     coffeeGrams: 22.5,
@@ -397,8 +407,9 @@ export const INITIAL_LOGS: BrewLogEntry[] = [
     coffeeName: 'Colombia El Paraíso',
     methodId: 'frenchpress',
     methodLabel: 'French Press',
-    dateLabel: '4 days ago at 10:15 AM',
-    dateLabelTr: '4 gün önce · 10:15',
+    brewedAt: LOG3_DATE.toISOString(),
+    dateLabel: formatBrewDateTime(LOG3_DATE),
+    dateLabelTr: formatBrewDateTime(LOG3_DATE),
     durationSec: 245,
     durationLabel: '04:05',
     coffeeGrams: 20.0,

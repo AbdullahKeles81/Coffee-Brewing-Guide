@@ -5,6 +5,7 @@ import {
   celsiusToFahrenheit,
   computeBrewStateAtElapsedSec,
   deriveBrewVisualPhase,
+  formatBrewDateTime,
   formatTime,
   formatWaterAmount,
   normalizeEquipmentKind,
@@ -536,6 +537,8 @@ export function ActiveBrewSessionView({
 
   const handleSaveLog = (e: React.FormEvent) => {
     e.preventDefault();
+    const now = new Date();
+    const formattedDate = formatBrewDateTime(now);
     const durationSec = Math.max(elapsedSec, 60);
     const ratioNum = session.waterGrams / Math.max(1, session.coffeeGrams);
     const entry: BrewLogEntry = {
@@ -544,8 +547,9 @@ export function ActiveBrewSessionView({
       coffeeName: session.roastName,
       methodId: session.methodId,
       methodLabel: session.methodLabel,
-      dateLabel: 'Just now',
-      dateLabelTr: 'Az önce',
+      brewedAt: now.toISOString(),
+      dateLabel: formattedDate,
+      dateLabelTr: formattedDate,
       durationSec,
       durationLabel: formatTime(durationSec),
       coffeeGrams: session.coffeeGrams,

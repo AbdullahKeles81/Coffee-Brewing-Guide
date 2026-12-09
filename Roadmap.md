@@ -10,3 +10,5 @@
   - Birden fazla buz ekleme adımı olduğunda (ör. sürahiye ve bardağa ayrı ayrı) her kapta buz bulunup bulunmadığının takip edilerek görsel bütünlüğün korunması.
 - [ ] **Demleme Sonrası Sıcak Su Ekleme (Seyreltme / Bypass) Adımı**
   - Demleme sonrasında seyreltme amacıyla sürahiye veya bardağa sıcak su ekleme adımının desteklenmesi.
+- [ ] **README (TR ve EN) Düzenlemesi**
+  - `README.md` ve `README.tr.md` dosyalarının güncellenmesi (ana PC'ye geçince yapılacak).

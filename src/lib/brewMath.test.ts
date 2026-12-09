@@ -448,4 +448,51 @@ test('resolveSceneAmbiance switches between bright morning and warm evening cafe
   assert.ok(resolveSceneAmbiance(21).cafeAccentIntensity > 0);
 });
 
+test('formatBrewDate, formatBrewDateTime, and resolveBrewLogDates format real calendar dates and migrate legacy relative labels', async () => {
+  const {
+    formatBrewDate,
+    formatBrewDateTime,
+    isLegacyRelativeDateLabel,
+    resolveBrewLogDates,
+  } = await import('./brewMath.ts');
+
+  const fixedNow = new Date(2026, 11, 9, 14, 5, 0);
+  assert.equal(formatBrewDate(fixedNow), '09.12.2026');
+  assert.equal(formatBrewDateTime(fixedNow), '09.12.2026 · 14:05');
+
+  assert.equal(isLegacyRelativeDateLabel('4 gün önce · 10:15'), true);
+  assert.equal(isLegacyRelativeDateLabel('Yesterday at 08:15 AM'), true);
+  assert.equal(isLegacyRelativeDateLabel('Az önce'), true);
+  assert.equal(isLegacyRelativeDateLabel('09.12.2026 · 10:15'), false);
+
+  const fromLegacy4Days = resolveBrewLogDates(
+    { dateLabel: '4 days ago at 10:15 AM', dateLabelTr: '4 gün önce · 10:15' },
+    fixedNow
+  );
+  assert.equal(fromLegacy4Days.dateTimeLabel, '05.12.2026 · 10:15');
+  assert.equal(fromLegacy4Days.stickerDateLabel, '05.12.2026');
+
+  const fromLegacyPm = resolveBrewLogDates(
+    { dateLabel: 'Yesterday at 08:15 PM', dateLabelTr: 'Dün · 20:15' },
+    fixedNow
+  );
+  assert.equal(fromLegacyPm.dateTimeLabel, '08.12.2026 · 20:15');
+  assert.equal(fromLegacyPm.stickerDateLabel, '08.12.2026');
+
+  const ts = new Date(2026, 11, 7, 9, 30, 0);
+  const fromLogId = resolveBrewLogDates(
+    { id: `log_${ts.getTime()}`, dateLabel: 'Just now', dateLabelTr: 'Az önce' },
+    fixedNow
+  );
+  assert.equal(fromLogId.dateTimeLabel, '07.12.2026 · 09:30');
+  assert.equal(fromLogId.stickerDateLabel, '07.12.2026');
+
+  const fromFormatted = resolveBrewLogDates(
+    { dateLabel: '01.12.2026 · 11:20' },
+    fixedNow
+  );
+  assert.equal(fromFormatted.dateTimeLabel, '01.12.2026 · 11:20');
+  assert.equal(fromFormatted.stickerDateLabel, '01.12.2026');
+});
+
 

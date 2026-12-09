@@ -656,7 +656,7 @@ export function FilterRecipesView({
                 </p>
 
                 {(lang === 'tr' ? activeTasteTip.actionTr : activeTasteTip.actionEn) && (
-                  <div className="rounded-lg bg-surface-container-low px-3.5 py-2.5 border-l-2 border-secondary flex flex-col gap-0.5">
+                  <div className="rounded-lg bg-surface-container-low px-3.5 py-2.5 flex flex-col gap-0.5">
                     <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-secondary font-semibold">
                       {t.dialInActionLabel}
                     </span>
@@ -693,7 +693,7 @@ export function FilterRecipesView({
                     </p>
                   </div>
                   {(lang === 'tr' ? tip.actionTr : tip.actionEn) && (
-                    <div className="rounded-lg bg-surface-container-low px-3 py-2 border-l-2 border-secondary">
+                    <div className="rounded-lg bg-surface-container-low px-3 py-2">
                       <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-secondary font-semibold block">
                         {t.dialInActionLabel}
                       </span>

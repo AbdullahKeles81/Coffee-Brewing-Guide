@@ -1,3 +1,4 @@
+import { isLegacyRelativeDateLabel, resolveBrewLogDates } from './brewMath.ts';
 import type { BrewLogEntry, BrewTip, Language, Recipe, TipPlacement } from '../types/brew.ts';
 
 /**
@@ -136,8 +137,15 @@ export function getLocalizedRecipeFields(recipe: Recipe, lang: Language) {
 
 export function getLocalizedLogFields(entry: BrewLogEntry, lang: Language) {
   const isTr = lang === 'tr';
+  const rawLabel = isTr && entry.dateLabelTr ? entry.dateLabelTr : entry.dateLabel;
+  const resolvedDates = resolveBrewLogDates(entry);
+  const dateLabel =
+    entry.brewedAt || isLegacyRelativeDateLabel(rawLabel)
+      ? resolvedDates.dateTimeLabel
+      : rawLabel;
   return {
-    dateLabel: isTr && entry.dateLabelTr ? entry.dateLabelTr : entry.dateLabel,
+    dateLabel,
+    stickerDateLabel: resolvedDates.stickerDateLabel,
     notes: isTr && entry.notesTr ? entry.notesTr : entry.notes,
     grind: localizeGrind(entry.grind, lang),
     pourSequenceName:

@@ -813,6 +813,156 @@ export function getRestedDaysFromRoastDate(
   return Math.max(0, Math.round(fallbackDays));
 }
 
+function pad2(n: number): string {
+  return String(Math.max(0, Math.floor(n))).padStart(2, '0');
+}
+
+/** Formats a Date as `DD.MM.YYYY` (e.g. `09.12.2026`). */
+export function formatBrewDate(date: Date): string {
+  return `${pad2(date.getDate())}.${pad2(date.getMonth() + 1)}.${date.getFullYear()}`;
+}
+
+/** Formats a Date as `DD.MM.YYYY · HH:mm` (e.g. `09.12.2026 · 10:15`). */
+export function formatBrewDateTime(date: Date): string {
+  return `${formatBrewDate(date)} · ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/** Returns a local Date offset by `daysAgo` days at `hours:minutes`. */
+export function createBrewDateOffset(
+  daysAgo: number,
+  hours: number,
+  minutes: number,
+  now = new Date()
+): Date {
+  return new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - Math.max(0, Math.floor(daysAgo)),
+    hours,
+    minutes,
+    0,
+    0
+  );
+}
+
+const LEGACY_RELATIVE_DATE_RE =
+  /^(just now|today|yesterday|\d+\s+days?\s+ago|az önce|bugün|dün|\d+\s+gün\s+önce)\b/i;
+
+export function isLegacyRelativeDateLabel(label?: string): boolean {
+  return Boolean(label && LEGACY_RELATIVE_DATE_RE.test(label.trim()));
+}
+
+function parseClockTime(text: string): { hours: number; minutes: number } | null {
+  const m = text.match(/(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/i);
+  if (!m) return null;
+  let hours = parseInt(m[1], 10);
+  const minutes = parseInt(m[2], 10);
+  if (Number.isNaN(hours) || Number.isNaN(minutes) || minutes > 59) return null;
+  const meridiem = m[3]?.toUpperCase();
+  if (meridiem === 'PM' && hours < 12) hours += 12;
+  else if (meridiem === 'AM' && hours === 12) hours = 0;
+  if (hours > 23) return null;
+  return { hours, minutes };
+}
+
+function parseLegacyRelativeDate(label: string, now: Date): Date | null {
+  const trimmed = label.trim();
+  if (!LEGACY_RELATIVE_DATE_RE.test(trimmed)) return null;
+
+  let daysAgo = 0;
+  const daysMatch = trimmed.match(/^(\d+)\s+(?:days?\s+ago|gün\s+önce)/i);
+  if (daysMatch) {
+    daysAgo = parseInt(daysMatch[1], 10);
+  } else if (/^(yesterday|dün)\b/i.test(trimmed)) {
+    daysAgo = 1;
+  }
+
+  const clock = parseClockTime(trimmed);
+  if (clock) {
+    return createBrewDateOffset(daysAgo, clock.hours, clock.minutes, now);
+  }
+  return new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - daysAgo,
+    now.getHours(),
+    now.getMinutes(),
+    0,
+    0
+  );
+}
+
+function parseFormattedBrewDate(label: string): Date | null {
+  const m = label
+    .trim()
+    .match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s*[·•-]\s*(\d{2}):(\d{2}))?/);
+  if (!m) return null;
+  const day = parseInt(m[1], 10);
+  const month = parseInt(m[2], 10) - 1;
+  const year = parseInt(m[3], 10);
+  const hours = m[4] ? parseInt(m[4], 10) : 0;
+  const minutes = m[5] ? parseInt(m[5], 10) : 0;
+  const d = new Date(year, month, day, hours, minutes, 0, 0);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * Resolves a BrewLogEntry's canonical ISO timestamp and formatted calendar labels
+ * (`DD.MM.YYYY · HH:mm` for log cards and `DD.MM.YYYY` for 1:1 printable stickers).
+ */
+export function resolveBrewLogDates(
+  entry: { id?: string; brewedAt?: string; dateLabel?: string; dateLabelTr?: string },
+  now = new Date()
+): { brewedAt: string; dateTimeLabel: string; stickerDateLabel: string } {
+  let resolved: Date | null = null;
+
+  if (entry.brewedAt) {
+    const parsed = new Date(entry.brewedAt);
+    if (!Number.isNaN(parsed.getTime())) {
+      resolved = parsed;
+    }
+  }
+
+  if (!resolved && entry.id) {
+    const idMatch = entry.id.match(/^log_(\d{13})$/);
+    if (idMatch) {
+      const fromId = new Date(Number(idMatch[1]));
+      if (!Number.isNaN(fromId.getTime())) {
+        resolved = fromId;
+      }
+    }
+  }
+
+  if (!resolved) {
+    for (const candidate of [entry.dateLabel, entry.dateLabelTr]) {
+      if (!candidate) continue;
+      const fromRel = parseLegacyRelativeDate(candidate, now);
+      if (fromRel) {
+        resolved = fromRel;
+        break;
+      }
+    }
+  }
+
+  if (!resolved) {
+    for (const candidate of [entry.dateLabel, entry.dateLabelTr]) {
+      if (!candidate) continue;
+      const fromFormatted = parseFormattedBrewDate(candidate);
+      if (fromFormatted) {
+        resolved = fromFormatted;
+        break;
+      }
+    }
+  }
+
+  const finalDate = resolved ?? now;
+  return {
+    brewedAt: finalDate.toISOString(),
+    dateTimeLabel: formatBrewDateTime(finalDate),
+    stickerDateLabel: formatBrewDate(finalDate),
+  };
+}
+
 export type SceneAmbianceMode = 'morning' | 'evening';
 
 export interface SceneAmbiancePreset {

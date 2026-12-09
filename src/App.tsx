@@ -21,10 +21,12 @@ import { TRANSLATIONS } from './i18n/translations.ts';
 import {
   calculateDoseForYield,
   createSessionConfig,
+  isLegacyRelativeDateLabel,
   normalizeEquipmentKind,
   parseDosePair,
   parseDurationToSeconds,
   parseRatioString,
+  resolveBrewLogDates,
   round2,
 } from './lib/brewMath.ts';
 import {
@@ -172,11 +174,25 @@ function normalizeLogsList(items: BrewLogEntry[]): BrewLogEntry[] {
           notesTr: item.notesTr ?? fresh.notesTr,
           pourSequenceNameTr: item.pourSequenceNameTr ?? fresh.pourSequenceNameTr,
         };
-    return {
+    const migrated = {
       ...base,
       notes: migrateSeparatorText(base.notes) || base.notes,
       notesTr: migrateSeparatorText(base.notesTr),
     };
+    if (
+      !migrated.brewedAt ||
+      isLegacyRelativeDateLabel(migrated.dateLabel) ||
+      isLegacyRelativeDateLabel(migrated.dateLabelTr)
+    ) {
+      const resolvedDates = resolveBrewLogDates(migrated);
+      return {
+        ...migrated,
+        brewedAt: resolvedDates.brewedAt,
+        dateLabel: resolvedDates.dateTimeLabel,
+        dateLabelTr: resolvedDates.dateTimeLabel,
+      };
+    }
+    return migrated;
   });
 }
 

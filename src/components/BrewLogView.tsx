@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { celsiusToFahrenheit } from '../lib/brewMath.ts';
+import { celsiusToFahrenheit, formatBrewDateTime } from '../lib/brewMath.ts';
 import { getLocalizedLogFields } from '../lib/baristaGuides.ts';
 import { StickerStudioModal } from './StickerStudioModal.tsx';
 import { Icon } from './Icon.tsx';
@@ -71,14 +71,17 @@ export function BrewLogView({
     };
 
     const trimmedNotes = notes.trim();
+    const now = new Date();
+    const formattedDate = formatBrewDateTime(now);
     const entry: BrewLogEntry = {
       id: `log_${Date.now()}`,
       score: sc,
       coffeeName: coffeeName.trim(),
       methodId,
       methodLabel: labelMap[methodId] || methodId,
-      dateLabel: 'Today',
-      dateLabelTr: 'Bugün',
+      brewedAt: now.toISOString(),
+      dateLabel: formattedDate,
+      dateLabelTr: formattedDate,
       durationSec: 180,
       durationLabel: durationLabel.trim() || '03:00',
       coffeeGrams: cGrams,
@@ -101,7 +104,8 @@ export function BrewLogView({
     return {
       id: entry.id,
       method: entry.methodId,
-      tag: loc.dateLabel,
+      tag: loc.stickerDateLabel,
+      tagTr: loc.stickerDateLabel,
       title: `${entry.coffeeName} · ${entry.methodLabel}`,
       desc: loc.notes,
       ratio: entry.ratio,

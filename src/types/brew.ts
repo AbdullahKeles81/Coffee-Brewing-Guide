@@ -197,6 +197,7 @@ export interface BrewLogEntry {
   coffeeName: string;
   methodId: string;
   methodLabel: string;
+  brewedAt?: string;
   dateLabel: string;
   dateLabelTr?: string;
   durationSec: number;
