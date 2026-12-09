@@ -187,6 +187,34 @@ export interface Translations {
   openAdminPanelBtn: string;
   resetDemoDataBtn: string;
   closeLabel: string;
+  // Cloud Sync (Zero-PII D1 Vault)
+  cloudSyncTitle: string;
+  cloudSyncPrivacyNote: string;
+  cloudSyncStatusLocal: string;
+  cloudSyncStatusSyncing: string;
+  cloudSyncStatusSynced: string;
+  cloudSyncStatusOffline: string;
+  cloudSyncStatusError: string;
+  cloudSyncLastSynced: (timeLabel: string) => string;
+  cloudSyncEnableBtn: string;
+  cloudSyncConnectTitle: string;
+  cloudSyncCodePlaceholder: string;
+  cloudSyncConnectBtn: string;
+  cloudSyncVaultKeyLabel: string;
+  cloudSyncCopyBtn: string;
+  cloudSyncCopiedBtn: string;
+  cloudSyncSaveKeyWarning: string;
+  cloudSyncSyncNowBtn: string;
+  cloudSyncExportJsonBtn: string;
+  cloudSyncDisconnectBtn: string;
+  cloudSyncDeleteBtn: string;
+  cloudSyncDeleteConfirmTitle: string;
+  cloudSyncDeleteConfirmBtn: string;
+  cloudSyncErrorInvalidCode: string;
+  cloudSyncErrorNotFound: string;
+  cloudSyncErrorPhotoTooLarge: string;
+  cloudSyncErrorPayloadTooLarge: string;
+  cloudSyncErrorGeneric: string;
   // Coffee Manager
   addCoffeeBtn: string;
   editCoffeeBtn: string;
@@ -481,6 +509,37 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     openAdminPanelBtn: 'Admin Content Panel',
     resetDemoDataBtn: 'Reset Sample Data',
     closeLabel: 'Close',
+    cloudSyncTitle: 'Cloud Sync (D1)',
+    cloudSyncPrivacyNote:
+      'No email, name, or personal data is collected. Your brews sync via an anonymous vault code stored in the EU.',
+    cloudSyncStatusLocal: 'Local Only',
+    cloudSyncStatusSyncing: 'Syncing...',
+    cloudSyncStatusSynced: 'Synced',
+    cloudSyncStatusOffline: 'Offline · Queued',
+    cloudSyncStatusError: 'Sync Error',
+    cloudSyncLastSynced: (timeLabel) => `Last synced ${timeLabel}`,
+    cloudSyncEnableBtn: 'Enable Cloud Sync',
+    cloudSyncConnectTitle: 'Or connect another device',
+    cloudSyncCodePlaceholder: 'DRIP-XXXXX-XXXXX-...',
+    cloudSyncConnectBtn: 'Connect',
+    cloudSyncVaultKeyLabel: 'Anonymous Vault Code',
+    cloudSyncCopyBtn: 'Copy',
+    cloudSyncCopiedBtn: 'Copied',
+    cloudSyncSaveKeyWarning:
+      'Save this code to sync other devices. Avoid entering personal info in tasting notes or photos.',
+    cloudSyncSyncNowBtn: 'Sync Now',
+    cloudSyncExportJsonBtn: 'Export JSON',
+    cloudSyncDisconnectBtn: 'Disconnect Device',
+    cloudSyncDeleteBtn: 'Delete Cloud Data',
+    cloudSyncDeleteConfirmTitle: 'Permanently delete all cloud data for this vault? Local copy stays.',
+    cloudSyncDeleteConfirmBtn: 'Yes, Delete Cloud',
+    cloudSyncErrorInvalidCode: 'Please enter a valid DRIP-... vault code.',
+    cloudSyncErrorNotFound: 'No cloud vault found for this code.',
+    cloudSyncErrorPhotoTooLarge:
+      'One of the photos is still too large to sync. Try replacing it with a smaller image.',
+    cloudSyncErrorPayloadTooLarge:
+      'Total cloud sync size exceeded the 1.5 MB limit. Try removing old photos or exporting JSON.',
+    cloudSyncErrorGeneric: 'Could not reach cloud sync. Your data is safe locally.',
     addCoffeeBtn: 'Add Coffee',
     editCoffeeBtn: 'Edit',
     deleteCoffeeBtn: 'Delete',
@@ -784,6 +843,38 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     openAdminPanelBtn: 'İçerik Yönetim Paneli',
     resetDemoDataBtn: 'Örnek Verileri Sıfırla',
     closeLabel: 'Kapat',
+    cloudSyncTitle: 'Bulut Senkronizasyonu (D1)',
+    cloudSyncPrivacyNote:
+      'E-posta, ad veya kişisel veri toplanmaz. Kayıtlarınız yalnızca anonim kasa kodunuzla AB sunucularında saklanır.',
+    cloudSyncStatusLocal: 'Yalnızca Bu Cihaz',
+    cloudSyncStatusSyncing: 'Eşitleniyor...',
+    cloudSyncStatusSynced: 'Eşitlendi',
+    cloudSyncStatusOffline: 'Çevrimdışı · Kuyrukta',
+    cloudSyncStatusError: 'Eşitleme Hatası',
+    cloudSyncLastSynced: (timeLabel) => `Son eşitleme: ${timeLabel}`,
+    cloudSyncEnableBtn: 'Bulut Senkronizasyonu Aç',
+    cloudSyncConnectTitle: 'Veya başka bir cihazı bağla',
+    cloudSyncCodePlaceholder: 'DRIP-XXXXX-XXXXX-...',
+    cloudSyncConnectBtn: 'Bağlan',
+    cloudSyncVaultKeyLabel: 'Anonim Kasa Kodu',
+    cloudSyncCopyBtn: 'Kopyala',
+    cloudSyncCopiedBtn: 'Kopyalandı',
+    cloudSyncSaveKeyWarning:
+      'Diğer cihazlar için bu kodu saklayın. Kahve notlarına ve fotoğraflara kişisel bilgi girmeyin.',
+    cloudSyncSyncNowBtn: 'Şimdi Eşitle',
+    cloudSyncExportJsonBtn: 'JSON İndir',
+    cloudSyncDisconnectBtn: 'Bu Cihazı Ayır',
+    cloudSyncDeleteBtn: 'Bulut Verisini Sil',
+    cloudSyncDeleteConfirmTitle:
+      'Bu kasaya ait tüm bulut verileri kalıcı olarak silinsin mi? Yerel kopya korunur.',
+    cloudSyncDeleteConfirmBtn: 'Evet, Bulutu Sil',
+    cloudSyncErrorInvalidCode: 'Lütfen geçerli bir DRIP-... kasa kodu girin.',
+    cloudSyncErrorNotFound: 'Bu kasa koduna ait bulut verisi bulunamadı.',
+    cloudSyncErrorPhotoTooLarge:
+      'Fotoğraflardan biri senkronizasyon için hâlâ çok büyük. Daha küçük bir görsel seçmeyi deneyin.',
+    cloudSyncErrorPayloadTooLarge:
+      'Toplam bulut veri boyutu 1.5 MB sınırını aştı. Eski fotoğrafları azaltın veya JSON yedeği alın.',
+    cloudSyncErrorGeneric: 'Bulut sunucusuna ulaşılamadı. Verileriniz cihazınızda güvende.',
     addCoffeeBtn: 'Kahve Ekle',
     editCoffeeBtn: 'Düzenle',
     deleteCoffeeBtn: 'Sil',

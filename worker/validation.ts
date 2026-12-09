@@ -1,0 +1,202 @@
+import type {
+  BrewEquipmentKind,
+  BrewLogEntry,
+  DripperMethod,
+  Language,
+  PourSequence,
+  Recipe,
+  RoastProfile,
+} from '../src/types/brew.ts';
+
+export const MAX_BODY_BYTES = 1_500_000;
+export const MAX_PHOTO_DATA_URL_LENGTH = 160_000;
+
+export interface VaultPrefs {
+  lang: Language;
+  tempUnit: 'C' | 'F';
+  activeRoastId: string;
+  activeDripperId: string;
+}
+
+export interface VaultDeletedIds {
+  roasts?: string[];
+  drippers?: string[];
+  recipes?: string[];
+  logs?: string[];
+}
+
+export type PartialPourSequenceMap = Partial<Record<BrewEquipmentKind, PourSequence>>;
+
+export interface VaultSyncPayload {
+  prefs: VaultPrefs;
+  roasts: RoastProfile[];
+  drippers: DripperMethod[];
+  recipes: Recipe[];
+  logs: BrewLogEntry[];
+  pourSequences: PartialPourSequenceMap;
+  deletedIds?: VaultDeletedIds;
+  replaceAll?: boolean;
+}
+
+type ValidationResult =
+  | { ok: true; data: VaultSyncPayload }
+  | { ok: false; error: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown, maxLen = 500): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= maxLen;
+}
+
+function isValidPhotoUrl(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value !== 'string') return false;
+  if (value.startsWith('data:')) {
+    return value.startsWith('data:image/') && value.length <= MAX_PHOTO_DATA_URL_LENGTH;
+  }
+  return value.length <= 2048;
+}
+
+function validateIdArray(value: unknown, maxLen: number): string[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > maxLen) return null;
+  const out: string[] = [];
+  for (const item of value) {
+    if (!isNonEmptyString(item, 128)) return null;
+    out.push(item);
+  }
+  return out;
+}
+
+export function validateSyncPayload(raw: unknown): ValidationResult {
+  if (!isRecord(raw)) {
+    return { ok: false, error: 'invalid_payload_object' };
+  }
+
+  if (!isRecord(raw.prefs)) {
+    return { ok: false, error: 'invalid_prefs' };
+  }
+  const { lang, tempUnit, activeRoastId, activeDripperId } = raw.prefs;
+  if (lang !== 'en' && lang !== 'tr') {
+    return { ok: false, error: 'invalid_lang' };
+  }
+  if (tempUnit !== 'C' && tempUnit !== 'F') {
+    return { ok: false, error: 'invalid_temp_unit' };
+  }
+  if (typeof activeRoastId !== 'string' || activeRoastId.length > 128) {
+    return { ok: false, error: 'invalid_active_roast_id' };
+  }
+  if (!isNonEmptyString(activeDripperId, 128)) {
+    return { ok: false, error: 'invalid_active_dripper_id' };
+  }
+
+  if (!Array.isArray(raw.roasts) || raw.roasts.length > 100) {
+    return { ok: false, error: 'invalid_roasts_list' };
+  }
+  for (const item of raw.roasts) {
+    if (!isRecord(item) || !isNonEmptyString(item.id, 128) || !isNonEmptyString(item.name, 200)) {
+      return { ok: false, error: 'invalid_roast_item' };
+    }
+    if (!isValidPhotoUrl(item.photoUrl)) {
+      return { ok: false, error: 'photo_too_large' };
+    }
+  }
+
+  if (!Array.isArray(raw.drippers) || raw.drippers.length > 50) {
+    return { ok: false, error: 'invalid_drippers_list' };
+  }
+  for (const item of raw.drippers) {
+    if (!isRecord(item) || !isNonEmptyString(item.id, 128) || !isNonEmptyString(item.name, 200)) {
+      return { ok: false, error: 'invalid_dripper_item' };
+    }
+    if (!isValidPhotoUrl(item.photoUrl)) {
+      return { ok: false, error: 'photo_too_large' };
+    }
+  }
+
+  if (!Array.isArray(raw.recipes) || raw.recipes.length > 200) {
+    return { ok: false, error: 'invalid_recipes_list' };
+  }
+  for (const item of raw.recipes) {
+    if (!isRecord(item) || !isNonEmptyString(item.id, 128) || !isNonEmptyString(item.title, 200)) {
+      return { ok: false, error: 'invalid_recipe_item' };
+    }
+  }
+
+  if (!Array.isArray(raw.logs) || raw.logs.length > 1000) {
+    return { ok: false, error: 'invalid_logs_list' };
+  }
+  for (const item of raw.logs) {
+    if (
+      !isRecord(item) ||
+      !isNonEmptyString(item.id, 128) ||
+      typeof item.score !== 'number' ||
+      !Number.isFinite(item.score)
+    ) {
+      return { ok: false, error: 'invalid_log_item' };
+    }
+  }
+
+  if (!isRecord(raw.pourSequences)) {
+    return { ok: false, error: 'invalid_pour_sequences' };
+  }
+  const allowedEquip: readonly BrewEquipmentKind[] = ['v60', 'clever', 'frenchpress'];
+  const pourSequences: PartialPourSequenceMap = {};
+  for (const key of Object.keys(raw.pourSequences)) {
+    if (!allowedEquip.includes(key as BrewEquipmentKind)) {
+      return { ok: false, error: 'invalid_pour_sequence_equipment' };
+    }
+    const seq = raw.pourSequences[key];
+    if (seq !== undefined) {
+      if (!isRecord(seq) || !isNonEmptyString(seq.id, 128) || !Array.isArray(seq.steps)) {
+        return { ok: false, error: 'invalid_pour_sequence_item' };
+      }
+      pourSequences[key as BrewEquipmentKind] = seq as unknown as PourSequence;
+    }
+  }
+
+  let deletedIds: VaultDeletedIds | undefined;
+  if (raw.deletedIds !== undefined) {
+    if (!isRecord(raw.deletedIds)) {
+      return { ok: false, error: 'invalid_deleted_ids' };
+    }
+    const roastsDel = validateIdArray(raw.deletedIds.roasts, 100);
+    const drippersDel = validateIdArray(raw.deletedIds.drippers, 50);
+    const recipesDel = validateIdArray(raw.deletedIds.recipes, 200);
+    const logsDel = validateIdArray(raw.deletedIds.logs, 1000);
+    if (!roastsDel || !drippersDel || !recipesDel || !logsDel) {
+      return { ok: false, error: 'invalid_deleted_id_entry' };
+    }
+    deletedIds = {
+      roasts: roastsDel,
+      drippers: drippersDel,
+      recipes: recipesDel,
+      logs: logsDel,
+    };
+  }
+
+  if (raw.replaceAll !== undefined && typeof raw.replaceAll !== 'boolean') {
+    return { ok: false, error: 'invalid_replace_all' };
+  }
+
+  return {
+    ok: true,
+    data: {
+      prefs: {
+        lang,
+        tempUnit,
+        activeRoastId,
+        activeDripperId,
+      },
+      roasts: raw.roasts as unknown as RoastProfile[],
+      drippers: raw.drippers as unknown as DripperMethod[],
+      recipes: raw.recipes as unknown as Recipe[],
+      logs: raw.logs as unknown as BrewLogEntry[],
+      pourSequences,
+      deletedIds,
+      replaceAll: raw.replaceAll,
+    },
+  };
+}

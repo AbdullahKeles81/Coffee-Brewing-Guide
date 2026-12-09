@@ -12,7 +12,11 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Cloud,
+  CloudOff,
   Coffee,
+  Copy,
+  Download,
   Droplet,
   Edit3,
   Eye,
@@ -20,7 +24,9 @@ import {
   Filter,
   GripVertical,
   Hourglass,
+  KeyRound,
   Lightbulb,
+  Link2,
   Maximize2,
   Mic,
   MicOff,
@@ -45,6 +51,7 @@ import {
   Thermometer,
   Timer,
   Trash2,
+  Unlink,
   Volume2,
   VolumeX,
   X,
@@ -174,6 +181,20 @@ export function Icon({ name, size = 18, className = '', filled = false }: IconPr
       return <MicOff {...props} />;
     case 'drag_indicator':
       return <GripVertical {...props} />;
+    case 'cloud':
+      return <Cloud {...props} />;
+    case 'cloud_off':
+      return <CloudOff {...props} />;
+    case 'content_copy':
+      return <Copy {...props} />;
+    case 'download':
+      return <Download {...props} />;
+    case 'key':
+      return <KeyRound {...props} />;
+    case 'link':
+      return <Link2 {...props} />;
+    case 'link_off':
+      return <Unlink {...props} />;
     default:
       return <Coffee {...props} />;
   }

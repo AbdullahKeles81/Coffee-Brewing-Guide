@@ -5,11 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev:api": "npx wrangler dev --port 8787",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/brewMath.test.ts src/lib/pourSequences.test.ts src/lib/brewAudioCues.test.ts src/lib/baristaGuides.test.ts"
+    "test": "tsx --test src/lib/brewMath.test.ts src/lib/pourSequences.test.ts src/lib/brewAudioCues.test.ts src/lib/baristaGuides.test.ts src/lib/cloudSync.test.ts worker/validation.test.ts",
+    "db:migrate:local": "npx wrangler d1 migrations apply coffee-brewing-db --local",
+    "db:migrate:remote": "npx wrangler d1 migrations apply coffee-brewing-db --remote",
+    "cf:typegen": "npx wrangler types"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",

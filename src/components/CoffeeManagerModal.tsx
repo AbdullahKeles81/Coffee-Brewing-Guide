@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { DESIGN_ASSETS } from '../data/assets.ts';
 import { getRestedDaysFromRoastDate, toIsoDateOffset } from '../lib/brewMath.ts';
-import { compressImageFileToDataUrl } from '../lib/imageCompress.ts';
+import {
+  compressImageFileToDataUrl,
+  MAX_CLOUD_PHOTO_DATA_URL_LENGTH,
+} from '../lib/imageCompress.ts';
 import { Icon } from './Icon.tsx';
 import type { Language, RoastProfile } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
@@ -100,12 +103,18 @@ export function CoffeeManagerModal({
     if (!file) return;
     try {
       const compressed = await compressImageFileToDataUrl(file, {
-        maxEdge: 640,
-        quality: 0.78,
+        maxEdge: 480,
+        quality: 0.72,
+        maxDataUrlLength: MAX_CLOUD_PHOTO_DATA_URL_LENGTH,
       });
       setPhotoUrl(compressed);
+      setError('');
     } catch {
-      // ignore invalid file
+      setError(
+        lang === 'tr'
+          ? 'Görsel sıkıştırılamadı veya çok büyük. Lütfen başka bir fotoğraf seçin.'
+          : 'Could not compress image within size limits. Please choose another photo.'
+      );
     }
   };
 

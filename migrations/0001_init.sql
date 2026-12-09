@@ -1,0 +1,77 @@
+-- Drip & Ratio — Zero-PII Anonymous Sync Vault Schema (Cloudflare D1 / SQLite)
+
+CREATE TABLE IF NOT EXISTS vaults (
+  id TEXT PRIMARY KEY,
+  lang TEXT NOT NULL DEFAULT 'tr',
+  temp_unit TEXT NOT NULL DEFAULT 'C',
+  active_roast_id TEXT,
+  active_dripper_id TEXT NOT NULL DEFAULT 'v60',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS roasts (
+  id TEXT NOT NULL,
+  vault_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  roast_date TEXT,
+  payload_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  PRIMARY KEY (vault_id, id),
+  FOREIGN KEY (vault_id) REFERENCES vaults(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS drippers (
+  id TEXT NOT NULL,
+  vault_id TEXT NOT NULL,
+  is_custom INTEGER NOT NULL DEFAULT 0,
+  payload_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  PRIMARY KEY (vault_id, id),
+  FOREIGN KEY (vault_id) REFERENCES vaults(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS recipes (
+  id TEXT NOT NULL,
+  vault_id TEXT NOT NULL,
+  method TEXT NOT NULL,
+  saved INTEGER NOT NULL DEFAULT 0,
+  points REAL NOT NULL DEFAULT 9.0,
+  payload_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  PRIMARY KEY (vault_id, id),
+  FOREIGN KEY (vault_id) REFERENCES vaults(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS brew_logs (
+  id TEXT NOT NULL,
+  vault_id TEXT NOT NULL,
+  score REAL NOT NULL,
+  coffee_name TEXT NOT NULL,
+  method_id TEXT NOT NULL,
+  duration_sec INTEGER NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  PRIMARY KEY (vault_id, id),
+  FOREIGN KEY (vault_id) REFERENCES vaults(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS pour_sequences (
+  vault_id TEXT NOT NULL,
+  equipment TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (vault_id, equipment),
+  FOREIGN KEY (vault_id) REFERENCES vaults(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_brew_logs_vault_created
+  ON brew_logs (vault_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_roasts_vault_updated
+  ON roasts (vault_id, updated_at DESC);

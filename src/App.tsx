@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from './components/AppShell.tsx';
 import { BrewHomeView } from './components/BrewHomeView.tsx';
 import { RatioCalculatorView } from './components/RatioCalculatorView.tsx';
@@ -38,6 +38,27 @@ import {
   getLocalizedRecipeFields,
   mergeBuiltInTips,
 } from './lib/baristaGuides.ts';
+import {
+  clearStoredVaultKey,
+  CloudSyncError,
+  type CloudDeletedIds,
+  type CloudVaultSnapshot,
+  createCloudVault,
+  emptyPendingDeletes,
+  exportBackupJson,
+  fetchCloudVault,
+  generateVaultKey,
+  normalizeVaultKey,
+  pushCloudVault,
+  readLastSyncedAt,
+  readPendingDeletes,
+  readStoredVaultKey,
+  saveLastSyncedAt,
+  savePendingDeletes,
+  saveStoredVaultKey,
+  type SyncStatus,
+  deleteCloudVault,
+} from './lib/cloudSync.ts';
 import type {
   ActiveSessionConfig,
   BrewEquipmentKind,
@@ -106,6 +127,72 @@ function migrateNoteArray(items?: string[]): string[] | undefined {
     .filter(Boolean);
 }
 
+function normalizeRoastsList(items: RoastProfile[]): RoastProfile[] {
+  const builtInMap = new Map(INITIAL_ROASTS.map((r) => [r.id, r]));
+  return items.map((item) => ({
+    ...item,
+    originNote: migrateSeparatorText(item.originNote) || item.originNote,
+    originNoteTr: migrateSeparatorText(item.originNoteTr),
+    tastingNotes: migrateNoteArray(item.tastingNotes) || item.tastingNotes,
+    tastingNotesTr: migrateNoteArray(item.tastingNotesTr),
+    photoUrl:
+      migrateLegacyAssetUrl(item.photoUrl) ||
+      builtInMap.get(item.id)?.photoUrl ||
+      DESIGN_ASSETS.beansCupping,
+  }));
+}
+
+function normalizeDrippersList(items: DripperMethod[]): DripperMethod[] {
+  return items.map((item) => ({
+    ...item,
+    photoUrl: migrateLegacyAssetUrl(item.photoUrl),
+  }));
+}
+
+function normalizeRecipesList(items: Recipe[]): Recipe[] {
+  const builtInMap = new Map(INITIAL_RECIPES.map((r) => [r.id, r]));
+  return items.map((item) => {
+    const fresh = builtInMap.get(item.id);
+    if (!fresh) return item;
+    return {
+      ...item,
+      tagTr: item.tagTr ?? fresh.tagTr,
+      titleTr: item.titleTr ?? fresh.titleTr,
+      descTr: item.descTr ?? fresh.descTr,
+      timeNoteTr: item.timeNoteTr ?? fresh.timeNoteTr,
+      tempTr: item.tempTr ?? fresh.tempTr,
+    };
+  });
+}
+
+function normalizeLogsList(items: BrewLogEntry[]): BrewLogEntry[] {
+  const builtInMap = new Map(INITIAL_LOGS.map((l) => [l.id, l]));
+  return items.map((item) => {
+    const fresh = builtInMap.get(item.id);
+    const base = !fresh
+      ? item
+      : {
+          ...item,
+          dateLabelTr: item.dateLabelTr ?? fresh.dateLabelTr,
+          notesTr: item.notesTr ?? fresh.notesTr,
+          pourSequenceNameTr: item.pourSequenceNameTr ?? fresh.pourSequenceNameTr,
+        };
+    return {
+      ...base,
+      notes: migrateSeparatorText(base.notes) || base.notes,
+      notesTr: migrateSeparatorText(base.notesTr),
+    };
+  });
+}
+
+function normalizeSequenceMap(saved: Partial<SequenceMap>): SequenceMap {
+  return {
+    v60: resolvePourSequence('v60', saved.v60),
+    clever: resolvePourSequence('clever', saved.clever),
+    frenchpress: resolvePourSequence('frenchpress', saved.frenchpress),
+  };
+}
+
 export default function App() {
   const [lang, setLang] = useState<Language>(() => {
     try {
@@ -128,82 +215,45 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<TabId>('brew');
-  const [roasts, setRoasts] = useState<RoastProfile[]>(() => {
-    const stored = readStorage<RoastProfile[]>(STORAGE_KEYS.roasts, INITIAL_ROASTS);
-    const builtInMap = new Map(INITIAL_ROASTS.map((r) => [r.id, r]));
-    return stored.map((item) => ({
-      ...item,
-      originNote: migrateSeparatorText(item.originNote) || item.originNote,
-      originNoteTr: migrateSeparatorText(item.originNoteTr),
-      tastingNotes: migrateNoteArray(item.tastingNotes) || item.tastingNotes,
-      tastingNotesTr: migrateNoteArray(item.tastingNotesTr),
-      photoUrl:
-        migrateLegacyAssetUrl(item.photoUrl) ||
-        builtInMap.get(item.id)?.photoUrl ||
-        DESIGN_ASSETS.beansCupping,
-    }));
-  });
+  const [roasts, setRoasts] = useState<RoastProfile[]>(() =>
+    normalizeRoastsList(readStorage<RoastProfile[]>(STORAGE_KEYS.roasts, INITIAL_ROASTS))
+  );
   const [activeRoastId, setActiveRoastId] = useState<string>(
     () => readStorage<RoastProfile[]>(STORAGE_KEYS.roasts, INITIAL_ROASTS)[0]?.id || INITIAL_ROASTS[0].id
   );
-  const [drippers, setDrippers] = useState<DripperMethod[]>(() => {
-    const stored = readStorage<DripperMethod[]>(STORAGE_KEYS.drippers, INITIAL_DRIPPERS);
-    return stored.map((item) => ({
-      ...item,
-      photoUrl: migrateLegacyAssetUrl(item.photoUrl),
-    }));
-  });
+  const [drippers, setDrippers] = useState<DripperMethod[]>(() =>
+    normalizeDrippersList(readStorage<DripperMethod[]>(STORAGE_KEYS.drippers, INITIAL_DRIPPERS))
+  );
   const [activeDripperId, setActiveDripperId] = useState<string>('v60');
   const [selectedRecipeByMethod, setSelectedRecipeByMethod] = useState<Record<string, string>>({});
   const [cups, setCups] = useState<number>(1);
-  const [recipes, setRecipes] = useState<Recipe[]>(() => {
-    const stored = readStorage<Recipe[]>(STORAGE_KEYS.recipes, INITIAL_RECIPES);
-    const builtInMap = new Map(INITIAL_RECIPES.map((r) => [r.id, r]));
-    return stored.map((item) => {
-      const fresh = builtInMap.get(item.id);
-      if (!fresh) return item;
-      return {
-        ...item,
-        tagTr: item.tagTr ?? fresh.tagTr,
-        titleTr: item.titleTr ?? fresh.titleTr,
-        descTr: item.descTr ?? fresh.descTr,
-        timeNoteTr: item.timeNoteTr ?? fresh.timeNoteTr,
-        tempTr: item.tempTr ?? fresh.tempTr,
-      };
-    });
-  });
-  const [logs, setLogs] = useState<BrewLogEntry[]>(() => {
-    const stored = readStorage<BrewLogEntry[]>(STORAGE_KEYS.logs, INITIAL_LOGS);
-    const builtInMap = new Map(INITIAL_LOGS.map((l) => [l.id, l]));
-    return stored.map((item) => {
-      const fresh = builtInMap.get(item.id);
-      const base = !fresh
-        ? item
-        : {
-            ...item,
-            dateLabelTr: item.dateLabelTr ?? fresh.dateLabelTr,
-            notesTr: item.notesTr ?? fresh.notesTr,
-            pourSequenceNameTr: item.pourSequenceNameTr ?? fresh.pourSequenceNameTr,
-          };
-      return {
-        ...base,
-        notes: migrateSeparatorText(base.notes) || base.notes,
-        notesTr: migrateSeparatorText(base.notesTr),
-      };
-    });
-  });
+  const [recipes, setRecipes] = useState<Recipe[]>(() =>
+    normalizeRecipesList(readStorage<Recipe[]>(STORAGE_KEYS.recipes, INITIAL_RECIPES))
+  );
+  const [logs, setLogs] = useState<BrewLogEntry[]>(() =>
+    normalizeLogsList(readStorage<BrewLogEntry[]>(STORAGE_KEYS.logs, INITIAL_LOGS))
+  );
   const [tips, setTips] = useState<BrewTip[]>(() =>
     mergeBuiltInTips(readStorage<BrewTip[]>(STORAGE_KEYS.tips, INITIAL_TIPS), INITIAL_TIPS)
   );
-  const [pourSequencesByEquipment, setPourSequencesByEquipment] = useState<SequenceMap>(() => {
-    const saved = readStorage<Partial<SequenceMap>>(STORAGE_KEYS.sequences, {});
-    return {
-      v60: resolvePourSequence('v60', saved.v60),
-      clever: resolvePourSequence('clever', saved.clever),
-      frenchpress: resolvePourSequence('frenchpress', saved.frenchpress),
-    };
-  });
+  const [pourSequencesByEquipment, setPourSequencesByEquipment] = useState<SequenceMap>(() =>
+    normalizeSequenceMap(readStorage<Partial<SequenceMap>>(STORAGE_KEYS.sequences, {}))
+  );
   const [activeSession, setActiveSession] = useState<ActiveSessionConfig | null>(null);
+
+  // Cloud Sync (Zero-PII D1 Vault)
+  const [vaultKey, setVaultKey] = useState<string | null>(() => readStoredVaultKey());
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
+    readStoredVaultKey() ? (typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced') : 'local'
+  );
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => readLastSyncedAt());
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const isHydratingFromCloudRef = useRef(false);
+  const hasMountedSyncRef = useRef(false);
+  const pendingDeletesRef = useRef<CloudDeletedIds>(readPendingDeletes());
+  const pendingPushRef = useRef(false);
+  const pendingReplaceAllRef = useRef(false);
 
   useEffect(() => {
     if (activeSession) return;
@@ -257,6 +307,145 @@ export default function App() {
     safeWriteStorage(STORAGE_KEYS.sequences, JSON.stringify(pourSequencesByEquipment));
   }, [pourSequencesByEquipment]);
 
+  const buildCloudSnapshot = useCallback(
+    (): CloudVaultSnapshot => ({
+      prefs: {
+        lang,
+        tempUnit,
+        activeRoastId,
+        activeDripperId,
+      },
+      roasts,
+      drippers,
+      recipes,
+      logs,
+      pourSequences: pourSequencesByEquipment,
+    }),
+    [lang, tempUnit, activeRoastId, activeDripperId, roasts, drippers, recipes, logs, pourSequencesByEquipment]
+  );
+
+  const applyRemoteSnapshot = useCallback((remote: CloudVaultSnapshot) => {
+    isHydratingFromCloudRef.current = true;
+    setLang(remote.prefs.lang);
+    setTempUnit(remote.prefs.tempUnit);
+
+    const nextRoasts = remote.roasts.length > 0 ? normalizeRoastsList(remote.roasts) : INITIAL_ROASTS;
+    setRoasts(nextRoasts);
+    const hasActiveRoast = nextRoasts.some((r) => r.id === remote.prefs.activeRoastId);
+    setActiveRoastId(hasActiveRoast ? remote.prefs.activeRoastId : nextRoasts[0]?.id || INITIAL_ROASTS[0].id);
+
+    const nextDrippers =
+      remote.drippers.length > 0 ? normalizeDrippersList(remote.drippers) : INITIAL_DRIPPERS;
+    setDrippers(nextDrippers);
+    const hasActiveDripper = nextDrippers.some((d) => d.id === remote.prefs.activeDripperId);
+    setActiveDripperId(hasActiveDripper ? remote.prefs.activeDripperId : nextDrippers[0]?.id || 'v60');
+
+    setRecipes(remote.recipes.length > 0 ? normalizeRecipesList(remote.recipes) : INITIAL_RECIPES);
+    setLogs(normalizeLogsList(remote.logs));
+    setPourSequencesByEquipment(normalizeSequenceMap(remote.pourSequences));
+
+    window.setTimeout(() => {
+      isHydratingFromCloudRef.current = false;
+    }, 0);
+  }, []);
+
+  const performCloudPush = useCallback(
+    async (targetKey: string, snapshot: CloudVaultSnapshot, replaceAll = false) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        pendingPushRef.current = true;
+        if (replaceAll) pendingReplaceAllRef.current = true;
+        setSyncStatus('offline');
+        return;
+      }
+
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        const res = await pushCloudVault(targetKey, snapshot, pendingDeletesRef.current, {
+          replaceAll,
+        });
+        pendingDeletesRef.current = emptyPendingDeletes();
+        savePendingDeletes(pendingDeletesRef.current);
+        pendingPushRef.current = false;
+        pendingReplaceAllRef.current = false;
+        setLastSyncedAt(res.updatedAt);
+        saveLastSyncedAt(res.updatedAt);
+        setSyncStatus('synced');
+      } catch (err) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          pendingPushRef.current = true;
+          if (replaceAll) pendingReplaceAllRef.current = true;
+          setSyncStatus('offline');
+          return;
+        }
+        setSyncStatus('error');
+        setSyncError(err instanceof CloudSyncError ? err.code : 'request_failed');
+      }
+    },
+    []
+  );
+
+  // Initial background pull when vaultKey is already stored
+  useEffect(() => {
+    if (!vaultKey) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncStatus('offline');
+      return;
+    }
+
+    let cancelled = false;
+    setSyncStatus('syncing');
+    fetchCloudVault(vaultKey)
+      .then((remote) => {
+        if (cancelled) return;
+        applyRemoteSnapshot(remote);
+        setLastSyncedAt(remote.updatedAt);
+        saveLastSyncedAt(remote.updatedAt);
+        setSyncStatus('synced');
+        setSyncError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setSyncStatus('offline');
+          return;
+        }
+        setSyncStatus('error');
+        setSyncError(err instanceof CloudSyncError ? err.code : 'request_failed');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [vaultKey, applyRemoteSnapshot]);
+
+  // Debounced cloud push on local edits
+  useEffect(() => {
+    if (!vaultKey) return;
+    if (!hasMountedSyncRef.current) {
+      hasMountedSyncRef.current = true;
+      return;
+    }
+    if (isHydratingFromCloudRef.current) return;
+
+    const snapshot = buildCloudSnapshot();
+    const timerId = window.setTimeout(() => {
+      void performCloudPush(vaultKey, snapshot, pendingReplaceAllRef.current);
+    }, 900);
+
+    return () => window.clearTimeout(timerId);
+  }, [vaultKey, buildCloudSnapshot, performCloudPush]);
+
+  // Flush queued changes when coming back online
+  useEffect(() => {
+    const handleOnline = () => {
+      if (!vaultKey || !pendingPushRef.current) return;
+      void performCloudPush(vaultKey, buildCloudSnapshot(), pendingReplaceAllRef.current);
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [vaultKey, buildCloudSnapshot, performCloudPush]);
+
   const t = TRANSLATIONS[lang];
   const activeRoast = roasts.find((r) => r.id === activeRoastId) || roasts[0] || INITIAL_ROASTS[0];
   const activeDripper = drippers.find((d) => d.id === activeDripperId) || drippers[0];
@@ -289,6 +478,13 @@ export default function App() {
       const next = prev.filter((r) => r.id !== id);
       if (activeRoastId === id && next[0]) {
         setActiveRoastId(next[0].id);
+      }
+      if (vaultKey) {
+        pendingDeletesRef.current = {
+          ...pendingDeletesRef.current,
+          roasts: Array.from(new Set([...pendingDeletesRef.current.roasts, id])),
+        };
+        savePendingDeletes(pendingDeletesRef.current);
       }
       return next;
     });
@@ -524,6 +720,9 @@ export default function App() {
   };
 
   const handleResetDemoData = () => {
+    if (vaultKey) {
+      pendingReplaceAllRef.current = true;
+    }
     setRoasts(INITIAL_ROASTS);
     setActiveRoastId(INITIAL_ROASTS[0].id);
     setDrippers(INITIAL_DRIPPERS);
@@ -534,6 +733,88 @@ export default function App() {
     setPourSequencesByEquipment(createDefaultSequenceMap());
     setCups(1);
     setActiveSession(null);
+  };
+
+  const handleEnableCloudSync = async (): Promise<void> => {
+    const newKey = generateVaultKey();
+    setSyncStatus('syncing');
+    setSyncError(null);
+    try {
+      const res = await createCloudVault(newKey, buildCloudSnapshot());
+      saveStoredVaultKey(newKey);
+      saveLastSyncedAt(res.updatedAt);
+      pendingDeletesRef.current = emptyPendingDeletes();
+      savePendingDeletes(pendingDeletesRef.current);
+      hasMountedSyncRef.current = true;
+      setVaultKey(newKey);
+      setLastSyncedAt(res.updatedAt);
+      setSyncStatus('synced');
+    } catch (err) {
+      setSyncStatus('local');
+      setSyncError(err instanceof CloudSyncError ? err.code : 'request_failed');
+    }
+  };
+
+  const handleConnectCloudSync = async (rawCode: string): Promise<boolean> => {
+    const normalized = normalizeVaultKey(rawCode);
+    if (!normalized) {
+      setSyncError('invalid_vault_key');
+      return false;
+    }
+    setSyncStatus('syncing');
+    setSyncError(null);
+    try {
+      const remote = await fetchCloudVault(normalized);
+      saveStoredVaultKey(normalized);
+      saveLastSyncedAt(remote.updatedAt);
+      pendingDeletesRef.current = emptyPendingDeletes();
+      savePendingDeletes(pendingDeletesRef.current);
+      hasMountedSyncRef.current = true;
+      applyRemoteSnapshot(remote);
+      setVaultKey(normalized);
+      setLastSyncedAt(remote.updatedAt);
+      setSyncStatus('synced');
+      return true;
+    } catch (err) {
+      setSyncStatus(vaultKey ? 'error' : 'local');
+      setSyncError(err instanceof CloudSyncError ? err.code : 'request_failed');
+      return false;
+    }
+  };
+
+  const handleDisconnectDevice = () => {
+    clearStoredVaultKey();
+    pendingDeletesRef.current = emptyPendingDeletes();
+    pendingPushRef.current = false;
+    pendingReplaceAllRef.current = false;
+    setVaultKey(null);
+    setLastSyncedAt(null);
+    setSyncError(null);
+    setSyncStatus('local');
+  };
+
+  const handleDeleteCloudVault = async (): Promise<boolean> => {
+    if (!vaultKey) return false;
+    setSyncStatus('syncing');
+    setSyncError(null);
+    try {
+      await deleteCloudVault(vaultKey);
+      handleDisconnectDevice();
+      return true;
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncError(err instanceof CloudSyncError ? err.code : 'request_failed');
+      return false;
+    }
+  };
+
+  const handleSyncNow = async () => {
+    if (!vaultKey) return;
+    await performCloudPush(vaultKey, buildCloudSnapshot(), pendingReplaceAllRef.current);
+  };
+
+  const handleExportBackup = () => {
+    exportBackupJson(buildCloudSnapshot());
   };
 
   return (
@@ -550,6 +831,16 @@ export default function App() {
       onResetData={handleResetDemoData}
       tempUnit={tempUnit}
       onChangeTempUnit={setTempUnit}
+      vaultKey={vaultKey}
+      syncStatus={syncStatus}
+      lastSyncedAt={lastSyncedAt}
+      syncError={syncError}
+      onEnableCloudSync={handleEnableCloudSync}
+      onConnectCloudSync={handleConnectCloudSync}
+      onDisconnectDevice={handleDisconnectDevice}
+      onDeleteCloudVault={handleDeleteCloudVault}
+      onSyncNow={handleSyncNow}
+      onExportBackup={handleExportBackup}
     >
       {activeSession ? (
         <ActiveBrewSessionView
@@ -639,7 +930,16 @@ export default function App() {
           tempUnit={tempUnit}
           logs={logs}
           onAddLog={(entry) => setLogs((prev) => [entry, ...prev])}
-          onDeleteLog={(id) => setLogs((prev) => prev.filter((l) => l.id !== id))}
+          onDeleteLog={(id) => {
+            if (vaultKey) {
+              pendingDeletesRef.current = {
+                ...pendingDeletesRef.current,
+                logs: Array.from(new Set([...pendingDeletesRef.current.logs, id])),
+              };
+              savePendingDeletes(pendingDeletesRef.current);
+            }
+            setLogs((prev) => prev.filter((l) => l.id !== id));
+          }}
           onReplayLog={handleReplayLog}
         />
       )}

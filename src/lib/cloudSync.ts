@@ -1,0 +1,294 @@
+import type {
+  BrewEquipmentKind,
+  BrewLogEntry,
+  DripperMethod,
+  Language,
+  PourSequence,
+  Recipe,
+  RoastProfile,
+} from '../types/brew.ts';
+import {
+  compressDataUrlToLimit,
+  MAX_CLOUD_PHOTO_DATA_URL_LENGTH,
+} from './imageCompress.ts';
+
+export const VAULT_KEY_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+export const VAULT_KEY_LENGTH = 25;
+const VAULT_KEY_BODY_REGEX = new RegExp(`^[${VAULT_KEY_ALPHABET}]{${VAULT_KEY_LENGTH}}$`);
+
+const VAULT_STORAGE_KEYS = {
+  vaultKey: 'drip_ratio_vault_key_v1',
+  lastSyncedAt: 'drip_ratio_sync_meta_v1',
+  pendingDeletes: 'drip_ratio_pending_deletes_v1',
+} as const;
+
+export type SyncStatus = 'local' | 'syncing' | 'synced' | 'offline' | 'error';
+
+export interface CloudVaultPrefs {
+  lang: Language;
+  tempUnit: 'C' | 'F';
+  activeRoastId: string;
+  activeDripperId: string;
+}
+
+export interface CloudDeletedIds {
+  roasts: string[];
+  drippers: string[];
+  recipes: string[];
+  logs: string[];
+}
+
+export type CloudPourSequenceMap = Partial<Record<BrewEquipmentKind, PourSequence>>;
+
+export interface CloudVaultSnapshot {
+  prefs: CloudVaultPrefs;
+  roasts: RoastProfile[];
+  drippers: DripperMethod[];
+  recipes: Recipe[];
+  logs: BrewLogEntry[];
+  pourSequences: CloudPourSequenceMap;
+}
+
+export interface CloudSyncResponse extends CloudVaultSnapshot {
+  ok: boolean;
+  updatedAt: string;
+}
+
+export class CloudSyncError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, status: number) {
+    super(code);
+    this.name = 'CloudSyncError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export function generateVaultKey(): string {
+  const bytes = new Uint8Array(VAULT_KEY_LENGTH);
+  crypto.getRandomValues(bytes);
+  let body = '';
+  for (let i = 0; i < VAULT_KEY_LENGTH; i += 1) {
+    body += VAULT_KEY_ALPHABET[bytes[i] % VAULT_KEY_ALPHABET.length];
+  }
+  return `DRIP-${body.slice(0, 5)}-${body.slice(5, 10)}-${body.slice(10, 15)}-${body.slice(15, 20)}-${body.slice(20, 25)}`;
+}
+
+export function normalizeVaultKey(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  let cleaned = raw.trim().toUpperCase().replace(/[\s-]+/g, '');
+  if (cleaned.startsWith('DRIP')) {
+    cleaned = cleaned.slice(4);
+  }
+  if (!VAULT_KEY_BODY_REGEX.test(cleaned)) {
+    return null;
+  }
+  const groups: string[] = [];
+  for (let i = 0; i < VAULT_KEY_LENGTH; i += 5) {
+    groups.push(cleaned.slice(i, i + 5));
+  }
+  return `DRIP-${groups.join('-')}`;
+}
+
+export function isValidVaultKey(raw: string): boolean {
+  return normalizeVaultKey(raw) !== null;
+}
+
+export function emptyPendingDeletes(): CloudDeletedIds {
+  return { roasts: [], drippers: [], recipes: [], logs: [] };
+}
+
+export function hasPendingDeletes(deletes: CloudDeletedIds): boolean {
+  return (
+    deletes.roasts.length > 0 ||
+    deletes.drippers.length > 0 ||
+    deletes.recipes.length > 0 ||
+    deletes.logs.length > 0
+  );
+}
+
+export function readStoredVaultKey(): string | null {
+  try {
+    const raw = window.localStorage.getItem(VAULT_STORAGE_KEYS.vaultKey);
+    return raw ? normalizeVaultKey(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredVaultKey(vaultKey: string): void {
+  try {
+    window.localStorage.setItem(VAULT_STORAGE_KEYS.vaultKey, vaultKey);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearStoredVaultKey(): void {
+  try {
+    window.localStorage.removeItem(VAULT_STORAGE_KEYS.vaultKey);
+    window.localStorage.removeItem(VAULT_STORAGE_KEYS.lastSyncedAt);
+    window.localStorage.removeItem(VAULT_STORAGE_KEYS.pendingDeletes);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function readLastSyncedAt(): string | null {
+  try {
+    return window.localStorage.getItem(VAULT_STORAGE_KEYS.lastSyncedAt);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastSyncedAt(isoTimestamp: string): void {
+  try {
+    window.localStorage.setItem(VAULT_STORAGE_KEYS.lastSyncedAt, isoTimestamp);
+  } catch {
+    // ignore
+  }
+}
+
+export function readPendingDeletes(): CloudDeletedIds {
+  try {
+    const raw = window.localStorage.getItem(VAULT_STORAGE_KEYS.pendingDeletes);
+    if (!raw) return emptyPendingDeletes();
+    const parsed = JSON.parse(raw) as Partial<CloudDeletedIds>;
+    return {
+      roasts: Array.isArray(parsed.roasts) ? parsed.roasts : [],
+      drippers: Array.isArray(parsed.drippers) ? parsed.drippers : [],
+      recipes: Array.isArray(parsed.recipes) ? parsed.recipes : [],
+      logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+    };
+  } catch {
+    return emptyPendingDeletes();
+  }
+}
+
+export function savePendingDeletes(deletes: CloudDeletedIds): void {
+  try {
+    window.localStorage.setItem(VAULT_STORAGE_KEYS.pendingDeletes, JSON.stringify(deletes));
+  } catch {
+    // ignore
+  }
+}
+
+async function requestVaultApi<T>(
+  path: string,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  vaultKey: string,
+  body?: unknown
+): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    headers: {
+      'X-Vault-Key': vaultKey,
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+
+  let parsed: { error?: string } & Record<string, unknown> = {};
+  try {
+    parsed = (await response.json()) as { error?: string } & Record<string, unknown>;
+  } catch {
+    // non-JSON response
+  }
+
+  if (!response.ok) {
+    throw new CloudSyncError(parsed.error || 'request_failed', response.status);
+  }
+
+  return parsed as unknown as T;
+}
+
+export async function sanitizeSnapshotForCloud(
+  snapshot: CloudVaultSnapshot
+): Promise<CloudVaultSnapshot> {
+  const roasts = await Promise.all(
+    snapshot.roasts.map(async (roast) => {
+      if (
+        !roast.photoUrl.startsWith('data:image/') ||
+        roast.photoUrl.length <= MAX_CLOUD_PHOTO_DATA_URL_LENGTH
+      ) {
+        return roast;
+      }
+      return {
+        ...roast,
+        photoUrl: await compressDataUrlToLimit(roast.photoUrl, MAX_CLOUD_PHOTO_DATA_URL_LENGTH),
+      };
+    })
+  );
+
+  const drippers = await Promise.all(
+    snapshot.drippers.map(async (dripper) => {
+      if (
+        !dripper.photoUrl ||
+        !dripper.photoUrl.startsWith('data:image/') ||
+        dripper.photoUrl.length <= MAX_CLOUD_PHOTO_DATA_URL_LENGTH
+      ) {
+        return dripper;
+      }
+      return {
+        ...dripper,
+        photoUrl: await compressDataUrlToLimit(dripper.photoUrl, MAX_CLOUD_PHOTO_DATA_URL_LENGTH),
+      };
+    })
+  );
+
+  return {
+    ...snapshot,
+    roasts,
+    drippers,
+  };
+}
+
+export async function createCloudVault(
+  vaultKey: string,
+  snapshot: CloudVaultSnapshot
+): Promise<{ ok: boolean; updatedAt: string }> {
+  const prepared = await sanitizeSnapshotForCloud(snapshot);
+  return requestVaultApi<{ ok: boolean; updatedAt: string }>('/api/vault', 'POST', vaultKey, prepared);
+}
+
+export async function fetchCloudVault(vaultKey: string): Promise<CloudSyncResponse> {
+  return requestVaultApi<CloudSyncResponse>('/api/sync', 'GET', vaultKey);
+}
+
+export async function pushCloudVault(
+  vaultKey: string,
+  snapshot: CloudVaultSnapshot,
+  deletedIds?: CloudDeletedIds,
+  options?: { replaceAll?: boolean }
+): Promise<{ ok: boolean; updatedAt: string }> {
+  const prepared = await sanitizeSnapshotForCloud(snapshot);
+  return requestVaultApi<{ ok: boolean; updatedAt: string }>('/api/sync', 'PUT', vaultKey, {
+    ...prepared,
+    ...(deletedIds && hasPendingDeletes(deletedIds) ? { deletedIds } : {}),
+    ...(options?.replaceAll ? { replaceAll: true } : {}),
+  });
+}
+
+export async function deleteCloudVault(vaultKey: string): Promise<{ ok: boolean; deleted: boolean }> {
+  return requestVaultApi<{ ok: boolean; deleted: boolean }>('/api/vault', 'DELETE', vaultKey);
+}
+
+export function exportBackupJson(snapshot: CloudVaultSnapshot): void {
+  const payload = {
+    app: 'Drip & Ratio',
+    exportedAt: new Date().toISOString(),
+    ...snapshot,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `drip-and-ratio-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}

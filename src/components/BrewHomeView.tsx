@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { DESIGN_ASSETS } from '../data/assets.ts';
-import { compressImageFileToDataUrl } from '../lib/imageCompress.ts';
+import {
+  compressImageFileToDataUrl,
+  MAX_CLOUD_PHOTO_DATA_URL_LENGTH,
+} from '../lib/imageCompress.ts';
 import { Icon } from './Icon.tsx';
 import { NumericInput } from './NumericInput.tsx';
 import { CoffeeManagerModal } from './CoffeeManagerModal.tsx';
@@ -188,12 +191,18 @@ export function BrewHomeView({
     if (!file) return;
     try {
       const compressed = await compressImageFileToDataUrl(file, {
-        maxEdge: 640,
-        quality: 0.78,
+        maxEdge: 480,
+        quality: 0.72,
+        maxDataUrlLength: MAX_CLOUD_PHOTO_DATA_URL_LENGTH,
       });
       setCustomPhoto(compressed);
+      setCustomError('');
     } catch {
-      // ignore invalid file
+      setCustomError(
+        lang === 'tr'
+          ? 'Görsel sıkıştırılamadı veya çok büyük. Lütfen başka bir fotoğraf seçin.'
+          : 'Could not compress image within size limits. Please choose another photo.'
+      );
     }
   };
 

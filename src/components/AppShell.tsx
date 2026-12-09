@@ -4,6 +4,7 @@ import { ADMIN_CONFIG } from '../data/adminContentConfig.ts';
 import { Icon } from './Icon.tsx';
 import type { Language, TabId } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
+import type { SyncStatus } from '../lib/cloudSync.ts';
 
 interface AppShellProps {
   activeTab: TabId;
@@ -16,6 +17,16 @@ interface AppShellProps {
   onResetData: () => void;
   tempUnit: 'C' | 'F';
   onChangeTempUnit: (unit: 'C' | 'F') => void;
+  vaultKey: string | null;
+  syncStatus: SyncStatus;
+  lastSyncedAt: string | null;
+  syncError: string | null;
+  onEnableCloudSync: () => Promise<void>;
+  onConnectCloudSync: (code: string) => Promise<boolean>;
+  onDisconnectDevice: () => void;
+  onDeleteCloudVault: () => Promise<boolean>;
+  onSyncNow: () => Promise<void>;
+  onExportBackup: () => void;
   children: React.ReactNode;
 }
 
@@ -30,9 +41,64 @@ export function AppShell({
   onResetData,
   tempUnit,
   onChangeTempUnit,
+  vaultKey,
+  syncStatus,
+  lastSyncedAt,
+  syncError,
+  onEnableCloudSync,
+  onConnectCloudSync,
+  onDisconnectDevice,
+  onDeleteCloudVault,
+  onSyncNow,
+  onExportBackup,
   children,
 }: AppShellProps) {
   const [profileOpen, setProfileOpen] = useState(false);
+  const [connectCodeInput, setConnectCodeInput] = useState('');
+  const [copiedKey, setCopiedKey] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  const syncStatusLabel =
+    syncStatus === 'syncing'
+      ? t.cloudSyncStatusSyncing
+      : syncStatus === 'synced'
+        ? t.cloudSyncStatusSynced
+        : syncStatus === 'offline'
+          ? t.cloudSyncStatusOffline
+          : syncStatus === 'error'
+            ? t.cloudSyncStatusError
+            : t.cloudSyncStatusLocal;
+
+  const syncErrorText =
+    syncError === 'invalid_vault_key'
+      ? t.cloudSyncErrorInvalidCode
+      : syncError === 'vault_not_found'
+        ? t.cloudSyncErrorNotFound
+        : syncError === 'photo_too_large'
+          ? t.cloudSyncErrorPhotoTooLarge
+          : syncError === 'payload_too_large'
+            ? t.cloudSyncErrorPayloadTooLarge
+            : syncError
+              ? t.cloudSyncErrorGeneric
+              : null;
+
+  const formattedLastSynced = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleTimeString(lang === 'tr' ? 'tr-TR' : 'en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
+
+  const handleCopyVaultKey = async () => {
+    if (!vaultKey) return;
+    try {
+      await navigator.clipboard.writeText(vaultKey);
+      setCopiedKey(true);
+      window.setTimeout(() => setCopiedKey(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const navItems: Array<{ id: TabId; label: string; icon: string }> = [
     { id: 'brew', label: t.navBrew, icon: 'coffee_maker' },
@@ -200,7 +266,7 @@ export function AppShell({
               type="button"
               aria-label={t.baristaProfile}
               onClick={() => setProfileOpen(true)}
-              className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-container transition-colors"
+              className="relative w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-container transition-colors"
             >
               <img
                 src={DESIGN_ASSETS.profile}
@@ -208,6 +274,20 @@ export function AppShell({
                 referrerPolicy="no-referrer"
                 className="w-8 h-8 rounded-full object-cover border border-outline-variant/40"
               />
+              {vaultKey && (
+                <span
+                  title={syncStatusLabel}
+                  className={`absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full border-2 border-surface ${
+                    syncStatus === 'synced'
+                      ? 'bg-emerald-500'
+                      : syncStatus === 'syncing'
+                        ? 'bg-amber-400 animate-pulse'
+                        : syncStatus === 'error'
+                          ? 'bg-error'
+                          : 'bg-outline'
+                  }`}
+                />
+              )}
             </button>
           </div>
         </div>
@@ -265,7 +345,7 @@ export function AppShell({
             if (e.target === e.currentTarget) setProfileOpen(false);
           }}
         >
-          <div className="w-full max-w-md bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl p-6">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl p-6">
             <div className="flex items-center justify-between mb-5">
               <div className="flex items-center gap-3">
                 <img
@@ -322,6 +402,194 @@ export function AppShell({
                     °F
                   </button>
                 </div>
+              </div>
+
+              {/* Cloud Sync (Zero-PII D1 Vault) */}
+              <div className="flex flex-col gap-3 bg-surface-container-low rounded-xl p-3.5 border border-outline-variant/30">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Icon
+                      name={syncStatus === 'offline' ? 'cloud_off' : 'cloud'}
+                      size={16}
+                      className={vaultKey ? 'text-secondary' : 'text-on-surface-variant'}
+                    />
+                    <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface font-semibold">
+                      {t.cloudSyncTitle}
+                    </span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full font-mono text-[10px] uppercase tracking-[0.06em] font-semibold ${
+                      syncStatus === 'synced'
+                        ? 'bg-secondary-fixed text-on-secondary-fixed'
+                        : syncStatus === 'error'
+                          ? 'bg-error-container text-on-error-container'
+                          : 'bg-surface-container-high text-on-surface-variant'
+                    }`}
+                  >
+                    {syncStatusLabel}
+                  </span>
+                </div>
+
+                {!vaultKey ? (
+                  <>
+                    <p className="text-[12px] text-on-surface-variant leading-relaxed">
+                      {t.cloudSyncPrivacyNote}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={syncStatus === 'syncing'}
+                      onClick={() => void onEnableCloudSync()}
+                      className="w-full h-10 rounded-xl bg-primary text-on-primary font-mono text-[11px] uppercase tracking-[0.08em] font-semibold flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-60 transition-opacity"
+                    >
+                      <Icon name="cloud" size={15} />
+                      <span>{t.cloudSyncEnableBtn}</span>
+                    </button>
+
+                    <div className="pt-2 border-t border-outline-variant/30 flex flex-col gap-1.5">
+                      <label
+                        htmlFor="cloudSyncCodeInput"
+                        className="font-mono text-[10px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold"
+                      >
+                        {t.cloudSyncConnectTitle}
+                      </label>
+                      <form
+                        className="flex items-center gap-1.5"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void onConnectCloudSync(connectCodeInput).then((ok) => {
+                            if (ok) setConnectCodeInput('');
+                          });
+                        }}
+                      >
+                        <input
+                          id="cloudSyncCodeInput"
+                          type="text"
+                          value={connectCodeInput}
+                          onChange={(e) => setConnectCodeInput(e.target.value)}
+                          placeholder={t.cloudSyncCodePlaceholder}
+                          className="flex-1 min-w-0 h-9 px-2.5 rounded-lg bg-surface border border-outline-variant/60 text-on-surface font-mono text-[11px] uppercase focus:outline-none focus:border-primary"
+                        />
+                        <button
+                          type="submit"
+                          disabled={syncStatus === 'syncing' || !connectCodeInput.trim()}
+                          className="h-9 px-3 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-mono text-[11px] uppercase tracking-[0.06em] font-semibold flex items-center gap-1 disabled:opacity-50 shrink-0"
+                        >
+                          <Icon name="link" size={14} />
+                          <span>{t.cloudSyncConnectBtn}</span>
+                        </button>
+                      </form>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex flex-col gap-1.5 bg-surface rounded-lg p-2.5 border border-outline-variant/40">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-secondary font-semibold flex items-center gap-1">
+                          <Icon name="key" size={12} />
+                          <span>{t.cloudSyncVaultKeyLabel}</span>
+                        </span>
+                        {formattedLastSynced && (
+                          <span className="font-mono text-[10px] text-on-surface-variant">
+                            {t.cloudSyncLastSynced(formattedLastSynced)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <code className="font-mono text-[11px] text-on-surface break-all select-all">
+                          {vaultKey}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyVaultKey()}
+                          className="px-2.5 py-1 rounded-md bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-[10px] uppercase tracking-[0.06em] font-semibold flex items-center gap-1 shrink-0"
+                        >
+                          <Icon name={copiedKey ? 'check' : 'content_copy'} size={12} />
+                          <span>{copiedKey ? t.cloudSyncCopiedBtn : t.cloudSyncCopyBtn}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                      {t.cloudSyncSaveKeyWarning}
+                    </p>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={syncStatus === 'syncing'}
+                        onClick={() => void onSyncNow()}
+                        className="flex-1 h-9 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-[11px] uppercase tracking-[0.06em] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Icon name="refresh" size={13} />
+                        <span>{t.cloudSyncSyncNowBtn}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeleteOpen(false);
+                          onDisconnectDevice();
+                        }}
+                        className="flex-1 h-9 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant font-mono text-[11px] uppercase tracking-[0.06em] font-semibold flex items-center justify-center gap-1.5"
+                      >
+                        <Icon name="link_off" size={13} />
+                        <span>{t.cloudSyncDisconnectBtn}</span>
+                      </button>
+                    </div>
+
+                    {!confirmDeleteOpen ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteOpen(true)}
+                        className="w-full h-8 rounded-lg text-error hover:bg-error-container/40 font-mono text-[10px] uppercase tracking-[0.06em] font-semibold flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <Icon name="delete_outline" size={13} />
+                        <span>{t.cloudSyncDeleteBtn}</span>
+                      </button>
+                    ) : (
+                      <div className="flex flex-col gap-2 bg-error-container/30 rounded-lg p-2.5 border border-error/30">
+                        <p className="text-[11px] text-on-surface leading-snug font-medium">
+                          {t.cloudSyncDeleteConfirmTitle}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteOpen(false)}
+                            className="flex-1 h-8 rounded-lg bg-surface text-on-surface font-mono text-[10px] uppercase font-semibold"
+                          >
+                            {t.cancel}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={syncStatus === 'syncing'}
+                            onClick={() => {
+                              void onDeleteCloudVault().then((ok) => {
+                                if (ok) setConfirmDeleteOpen(false);
+                              });
+                            }}
+                            className="flex-1 h-8 rounded-lg bg-error text-on-error font-mono text-[10px] uppercase font-semibold"
+                          >
+                            {t.cloudSyncDeleteConfirmBtn}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {syncErrorText && (
+                  <p role="alert" className="text-[11px] text-error font-medium">
+                    {syncErrorText}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onExportBackup}
+                  className="w-full h-9 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-[11px] uppercase tracking-[0.06em] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Icon name="download" size={14} />
+                  <span>{t.cloudSyncExportJsonBtn}</span>
+                </button>
               </div>
 
               {ADMIN_CONFIG.ENABLE_ADMIN_UI && (

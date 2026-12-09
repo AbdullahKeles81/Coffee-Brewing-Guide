@@ -1,0 +1,423 @@
+import type { D1PreparedStatement, Env, ExecutionContext } from './env.ts';
+import { ensureSchema } from './schema.ts';
+import { MAX_BODY_BYTES, type PartialPourSequenceMap, type VaultSyncPayload, validateSyncPayload } from './validation.ts';
+import { hashVaultKey, normalizeVaultKey } from './vaultCrypto.ts';
+import type { BrewEquipmentKind, BrewLogEntry, DripperMethod, PourSequence, Recipe, RoastProfile } from '../src/types/brew.ts';
+
+interface VaultRow {
+  id: string;
+  lang: string;
+  temp_unit: string;
+  active_roast_id: string | null;
+  active_dripper_id: string;
+  updated_at: string;
+}
+
+interface PayloadRow {
+  payload_json: string;
+}
+
+interface SequenceRow {
+  equipment: string;
+  payload_json: string;
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
+function logEvent(event: string, meta?: Record<string, string | number | boolean>): void {
+  // Zero-PII structured log: never record IPs, headers, vault keys, or user content.
+  console.log(JSON.stringify({ event, ...meta, ts: new Date().toISOString() }));
+}
+
+async function readBoundedJson(request: Request): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
+  const contentLengthHeader = request.headers.get('content-length');
+  if (contentLengthHeader) {
+    const declared = Number(contentLengthHeader);
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+      return { ok: false, status: 413, error: 'payload_too_large' };
+    }
+  }
+
+  if (!request.body) {
+    return { ok: false, status: 400, error: 'empty_body' };
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    totalBytes += value.byteLength;
+    if (totalBytes > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return { ok: false, status: 413, error: 'payload_too_large' };
+    }
+    chunks.push(value);
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    const text = new TextDecoder().decode(merged);
+    return { ok: true, data: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false, status: 400, error: 'invalid_json' };
+  }
+}
+
+async function resolveVaultId(request: Request): Promise<string | null> {
+  const rawKey = request.headers.get('X-Vault-Key');
+  if (!rawKey) return null;
+  const normalized = normalizeVaultKey(rawKey);
+  if (!normalized) return null;
+  return hashVaultKey(normalized);
+}
+
+function buildUpsertStatements(
+  db: Env['DB'],
+  vaultId: string,
+  payload: VaultSyncPayload,
+  now: string
+): D1PreparedStatement[] {
+  const stmts: D1PreparedStatement[] = [];
+
+  if (payload.replaceAll) {
+    stmts.push(
+      db.prepare('DELETE FROM roasts WHERE vault_id = ?').bind(vaultId),
+      db.prepare('DELETE FROM drippers WHERE vault_id = ?').bind(vaultId),
+      db.prepare('DELETE FROM recipes WHERE vault_id = ?').bind(vaultId),
+      db.prepare('DELETE FROM brew_logs WHERE vault_id = ?').bind(vaultId),
+      db.prepare('DELETE FROM pour_sequences WHERE vault_id = ?').bind(vaultId)
+    );
+  }
+
+  for (const roast of payload.roasts) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO roasts (id, vault_id, name, roast_date, payload_json, updated_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, ?, NULL)
+           ON CONFLICT(vault_id, id) DO UPDATE SET
+             name = excluded.name,
+             roast_date = excluded.roast_date,
+             payload_json = excluded.payload_json,
+             updated_at = excluded.updated_at,
+             deleted_at = NULL`
+        )
+        .bind(roast.id, vaultId, roast.name, roast.roastDate ?? null, JSON.stringify(roast), now)
+    );
+  }
+
+  for (const dripper of payload.drippers) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO drippers (id, vault_id, is_custom, payload_json, updated_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, NULL)
+           ON CONFLICT(vault_id, id) DO UPDATE SET
+             is_custom = excluded.is_custom,
+             payload_json = excluded.payload_json,
+             updated_at = excluded.updated_at,
+             deleted_at = NULL`
+        )
+        .bind(dripper.id, vaultId, dripper.isCustom ? 1 : 0, JSON.stringify(dripper), now)
+    );
+  }
+
+  for (const recipe of payload.recipes) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO recipes (id, vault_id, method, saved, points, payload_json, updated_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+           ON CONFLICT(vault_id, id) DO UPDATE SET
+             method = excluded.method,
+             saved = excluded.saved,
+             points = excluded.points,
+             payload_json = excluded.payload_json,
+             updated_at = excluded.updated_at,
+             deleted_at = NULL`
+        )
+        .bind(
+          recipe.id,
+          vaultId,
+          recipe.method,
+          recipe.saved ? 1 : 0,
+          recipe.points,
+          JSON.stringify(recipe),
+          now
+        )
+    );
+  }
+
+  for (const entry of payload.logs) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO brew_logs (id, vault_id, score, coffee_name, method_id, duration_sec, payload_json, created_at, updated_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+           ON CONFLICT(vault_id, id) DO UPDATE SET
+             score = excluded.score,
+             coffee_name = excluded.coffee_name,
+             method_id = excluded.method_id,
+             duration_sec = excluded.duration_sec,
+             payload_json = excluded.payload_json,
+             updated_at = excluded.updated_at,
+             deleted_at = NULL`
+        )
+        .bind(
+          entry.id,
+          vaultId,
+          entry.score,
+          entry.coffeeName,
+          entry.methodId,
+          Math.round(entry.durationSec),
+          JSON.stringify(entry),
+          now,
+          now
+        )
+    );
+  }
+
+  for (const [equipment, seq] of Object.entries(payload.pourSequences)) {
+    if (!seq) continue;
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO pour_sequences (vault_id, equipment, payload_json, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(vault_id, equipment) DO UPDATE SET
+             payload_json = excluded.payload_json,
+             updated_at = excluded.updated_at`
+        )
+        .bind(vaultId, equipment, JSON.stringify(seq), now)
+    );
+  }
+
+  if (payload.deletedIds) {
+    for (const id of payload.deletedIds.roasts ?? []) {
+      stmts.push(
+        db
+          .prepare('UPDATE roasts SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ?')
+          .bind(now, now, vaultId, id)
+      );
+    }
+    for (const id of payload.deletedIds.drippers ?? []) {
+      stmts.push(
+        db
+          .prepare('UPDATE drippers SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ?')
+          .bind(now, now, vaultId, id)
+      );
+    }
+    for (const id of payload.deletedIds.recipes ?? []) {
+      stmts.push(
+        db
+          .prepare('UPDATE recipes SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ?')
+          .bind(now, now, vaultId, id)
+      );
+    }
+    for (const id of payload.deletedIds.logs ?? []) {
+      stmts.push(
+        db
+          .prepare('UPDATE brew_logs SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ?')
+          .bind(now, now, vaultId, id)
+      );
+    }
+  }
+
+  return stmts;
+}
+
+function parseJsonRows<T>(rows: PayloadRow[]): T[] {
+  const items: T[] = [];
+  for (const row of rows) {
+    try {
+      items.push(JSON.parse(row.payload_json) as T);
+    } catch {
+      // Skip malformed row gracefully
+    }
+  }
+  return items;
+}
+
+async function handleApiRequest(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const method = request.method.toUpperCase();
+
+  if (pathname === '/api/health' && method === 'GET') {
+    await ensureSchema(env.DB);
+    await env.DB.prepare('SELECT 1 AS ok').first();
+    return jsonResponse({ ok: true, db: 'd1', timestamp: new Date().toISOString() });
+  }
+
+  const vaultId = await resolveVaultId(request);
+  if (!vaultId) {
+    return jsonResponse({ error: 'invalid_vault_key' }, 401);
+  }
+
+  await ensureSchema(env.DB);
+
+  if (pathname === '/api/vault' && method === 'POST') {
+    const existing = await env.DB.prepare('SELECT id FROM vaults WHERE id = ?').bind(vaultId).first();
+    if (existing) {
+      return jsonResponse({ error: 'vault_exists' }, 409);
+    }
+
+    const bodyResult = await readBoundedJson(request);
+    if (!bodyResult.ok) {
+      return jsonResponse({ error: bodyResult.error }, bodyResult.status);
+    }
+    const validated = validateSyncPayload(bodyResult.data);
+    if (!validated.ok) {
+      return jsonResponse({ error: validated.error }, 400);
+    }
+
+    const now = new Date().toISOString();
+    const { prefs } = validated.data;
+    const stmts: D1PreparedStatement[] = [
+      env.DB.prepare(
+        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).bind(vaultId, prefs.lang, prefs.tempUnit, prefs.activeRoastId, prefs.activeDripperId, now, now),
+      ...buildUpsertStatements(env.DB, vaultId, validated.data, now),
+    ];
+
+    await env.DB.batch(stmts);
+    logEvent('vault_created', {
+      roasts: validated.data.roasts.length,
+      recipes: validated.data.recipes.length,
+      logs: validated.data.logs.length,
+    });
+    return jsonResponse({ ok: true, created: true, updatedAt: now }, 201);
+  }
+
+  if (pathname === '/api/sync' && method === 'GET') {
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        'SELECT id, lang, temp_unit, active_roast_id, active_dripper_id, updated_at FROM vaults WHERE id = ?'
+      ).bind(vaultId),
+      env.DB.prepare('SELECT payload_json FROM roasts WHERE vault_id = ? AND deleted_at IS NULL').bind(vaultId),
+      env.DB.prepare('SELECT payload_json FROM drippers WHERE vault_id = ? AND deleted_at IS NULL').bind(vaultId),
+      env.DB.prepare('SELECT payload_json FROM recipes WHERE vault_id = ? AND deleted_at IS NULL').bind(vaultId),
+      env.DB.prepare(
+        'SELECT payload_json FROM brew_logs WHERE vault_id = ? AND deleted_at IS NULL ORDER BY created_at DESC'
+      ).bind(vaultId),
+      env.DB.prepare('SELECT equipment, payload_json FROM pour_sequences WHERE vault_id = ?').bind(vaultId),
+    ]);
+
+    const vaultRow = (results[0].results[0] as VaultRow | undefined) ?? null;
+    if (!vaultRow) {
+      return jsonResponse({ error: 'vault_not_found' }, 404);
+    }
+
+    const pourSequences: PartialPourSequenceMap = {};
+    for (const row of results[5].results as unknown as SequenceRow[]) {
+      try {
+        pourSequences[row.equipment as BrewEquipmentKind] = JSON.parse(row.payload_json) as PourSequence;
+      } catch {
+        // Skip malformed sequence
+      }
+    }
+
+    return jsonResponse({
+      ok: true,
+      updatedAt: vaultRow.updated_at,
+      prefs: {
+        lang: vaultRow.lang === 'tr' ? 'tr' : 'en',
+        tempUnit: vaultRow.temp_unit === 'F' ? 'F' : 'C',
+        activeRoastId: vaultRow.active_roast_id ?? '',
+        activeDripperId: vaultRow.active_dripper_id || 'v60',
+      },
+      roasts: parseJsonRows<RoastProfile>(results[1].results as unknown as PayloadRow[]),
+      drippers: parseJsonRows<DripperMethod>(results[2].results as unknown as PayloadRow[]),
+      recipes: parseJsonRows<Recipe>(results[3].results as unknown as PayloadRow[]),
+      logs: parseJsonRows<BrewLogEntry>(results[4].results as unknown as PayloadRow[]),
+      pourSequences,
+    });
+  }
+
+  if (pathname === '/api/sync' && method === 'PUT') {
+    const bodyResult = await readBoundedJson(request);
+    if (!bodyResult.ok) {
+      return jsonResponse({ error: bodyResult.error }, bodyResult.status);
+    }
+    const validated = validateSyncPayload(bodyResult.data);
+    if (!validated.ok) {
+      return jsonResponse({ error: validated.error }, 400);
+    }
+
+    const now = new Date().toISOString();
+    const { prefs } = validated.data;
+    const stmts: D1PreparedStatement[] = [
+      env.DB.prepare(
+        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           lang = excluded.lang,
+           temp_unit = excluded.temp_unit,
+           active_roast_id = excluded.active_roast_id,
+           active_dripper_id = excluded.active_dripper_id,
+           updated_at = excluded.updated_at`
+      ).bind(vaultId, prefs.lang, prefs.tempUnit, prefs.activeRoastId, prefs.activeDripperId, now, now),
+      ...buildUpsertStatements(env.DB, vaultId, validated.data, now),
+    ];
+
+    await env.DB.batch(stmts);
+    logEvent('vault_synced', {
+      roasts: validated.data.roasts.length,
+      recipes: validated.data.recipes.length,
+      logs: validated.data.logs.length,
+    });
+    return jsonResponse({ ok: true, updatedAt: now });
+  }
+
+  if (pathname === '/api/vault' && method === 'DELETE') {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM roasts WHERE vault_id = ?').bind(vaultId),
+      env.DB.prepare('DELETE FROM drippers WHERE vault_id = ?').bind(vaultId),
+      env.DB.prepare('DELETE FROM recipes WHERE vault_id = ?').bind(vaultId),
+      env.DB.prepare('DELETE FROM brew_logs WHERE vault_id = ?').bind(vaultId),
+      env.DB.prepare('DELETE FROM pour_sequences WHERE vault_id = ?').bind(vaultId),
+      env.DB.prepare('DELETE FROM vaults WHERE id = ?').bind(vaultId),
+    ]);
+    logEvent('vault_deleted');
+    return jsonResponse({ ok: true, deleted: true });
+  }
+
+  return jsonResponse({ error: 'not_found' }, 404);
+}
+
+export default {
+  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
+      try {
+        return await handleApiRequest(request, env);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'internal_error';
+        logEvent('api_error', { message });
+        return jsonResponse({ error: 'internal_error' }, 500);
+      }
+    }
+
+    return env.ASSETS.fetch(request);
+  },
+};
