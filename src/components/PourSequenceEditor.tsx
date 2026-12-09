@@ -4,6 +4,8 @@ import { NumericInput } from './NumericInput.tsx';
 import {
   compileSequenceToMilestones,
   createDefaultStepForKind,
+  defaultAdditionGrams,
+  isVesselAddition,
   deriveRecipeStepMeta,
   detectIngredientOrder,
   flipImmersionIngredientOrder,
@@ -17,6 +19,7 @@ import { formatTime, formatWaterAmount } from '../lib/brewMath.ts';
 import type {
   BrewEquipmentKind,
   BrewStageKind,
+  BrewTargetVessel,
   Language,
   PourSequence,
   PourSequenceStep,
@@ -37,10 +40,12 @@ interface PourSequenceEditorProps {
   onChange: (nextSequence: PourSequence) => void;
 }
 
+const vesselStages = ['add_ice', 'bypass_water', 'serve_cup'] as const;
+
 const STAGE_OPTIONS_BY_EQUIPMENT: Record<BrewEquipmentKind, BrewStageKind[]> = {
-  v60: ['dose_coffee', 'pour_water', 'swirl', 'stir', 'steep'],
-  clever: ['dose_coffee', 'pour_water', 'stir', 'swirl', 'steep', 'release'],
-  frenchpress: ['dose_coffee', 'pour_water', 'stir', 'break_crust', 'steep', 'plunge'],
+  v60: ['dose_coffee', 'pour_water', 'swirl', 'stir', 'steep', ...vesselStages],
+  clever: ['dose_coffee', 'pour_water', 'stir', 'swirl', 'steep', 'release', ...vesselStages],
+  frenchpress: ['dose_coffee', 'pour_water', 'stir', 'break_crust', 'steep', 'plunge', ...vesselStages],
 };
 
 export function PourSequenceEditor({
@@ -163,6 +168,8 @@ export function PourSequenceEditor({
       const updated = { ...step, ...patch };
       if (patch.stageKind && patch.stageKind !== step.stageKind) {
         const template = createDefaultStepForKind(patch.stageKind, equipment);
+        updated.amountGrams = template.amountGrams;
+        updated.targetVessel = template.targetVessel;
         updated.labelEn = template.labelEn;
         updated.labelTr = template.labelTr;
         updated.cueEn = template.cueEn;
@@ -177,6 +184,10 @@ export function PourSequenceEditor({
           updated.waterPct = undefined;
           updated.pourDurationSec = undefined;
           updated.waitDurationSec = undefined;
+        }
+      } else if (patch.targetVessel && isVesselAddition(step.stageKind)) {
+        if (step.amountGrams === undefined || step.amountGrams === defaultAdditionGrams(step.stageKind, step.targetVessel)) {
+          updated.amountGrams = defaultAdditionGrams(step.stageKind, patch.targetVessel);
         }
       } else if (updated.stageKind === 'pour_water') {
         const resolved = resolveStepPourAndWaitDurations(updated);
@@ -467,6 +478,29 @@ export function PourSequenceEditor({
                     return (
                       <div className="flex flex-wrap items-center justify-between gap-2 pl-8">
                         <div className="flex flex-wrap items-center gap-2.5">
+                          {isVesselAddition(step.stageKind) && (
+                            <>
+                              <label className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant">
+                                {t.vesselLabel}
+                                <select className="h-7 rounded border border-outline-variant/50 bg-surface-container-low px-1 text-on-surface text-[12px] tabular-nums focus:outline-none focus:border-primary"
+                                  aria-label={t.vesselLabel} data-testid={`step-vessel-${idx}`}
+                                  value={step.targetVessel ?? 'carafe'}
+                                  onChange={(e) => handleUpdateStep(idx, { targetVessel: e.target.value as BrewTargetVessel })}>
+                                  <option value="carafe">{equipment === 'frenchpress' ? 'French Press' : t.carafeLabel}</option>
+                                  <option value="cup">{t.cupLabel}</option>
+                                </select>
+                              </label>
+                              <label className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant">
+                                {t.amountLabel}
+                                <NumericInput min={5} max={500} step={1} integer
+                                  aria-label={t.amountLabel} data-testid={`step-amount-g-${idx}`}
+                                  value={step.amountGrams ?? defaultAdditionGrams(step.stageKind, step.targetVessel)}
+                                  fallbackValue={defaultAdditionGrams(step.stageKind, step.targetVessel)}
+                                  onCommit={(amountGrams) => handleUpdateStep(idx, { amountGrams })}
+                                  className="w-14 h-7 rounded border border-outline-variant/50 bg-surface-container-low px-1 text-on-surface text-[12px] text-right tabular-nums focus:outline-none focus:border-primary" />
+                              </label>
+                            </>
+                          )}
                           {isPour && (
                             <label className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant whitespace-nowrap">
                               <span>{t.stepWaterPctLabel}</span>
@@ -558,7 +592,7 @@ export function PourSequenceEditor({
 
                         <span className="font-mono text-[10px] text-outline tabular-nums whitespace-nowrap">
                           {formatTime(milestone?.startSec || 0)}–{formatTime(milestone?.endSec || 0)}
-                          {isPour ? ` → ${formatWaterAmount(milestone?.targetWeightGrams || 0)}g` : ''}
+                          {isPour || ((step.stageKind === 'bypass_water' || step.stageKind === 'add_ice') && (step.targetVessel ?? 'carafe') === 'carafe') ? ` → ${formatWaterAmount(milestone?.targetWeightGrams || 0)}g` : ''}
                         </span>
                       </div>
                     );
@@ -600,6 +634,13 @@ export function PourSequenceEditor({
               <Icon name="add" size={13} className="text-secondary" />
               <span>{t.stageLabels.steep}</span>
             </button>
+            {vesselStages.map((kind) => (
+              <button key={kind} type="button" onClick={() => handleAddStep(kind)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-[10px] uppercase tracking-[0.06em] font-semibold transition-colors">
+                <Icon name="add" size={13} className="text-secondary" />
+                {t.stageLabels[kind]}
+              </button>
+            ))}
           </div>
         </div>
       )}

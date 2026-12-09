@@ -1,4 +1,6 @@
-import type { BrewMilestone, BrewStageKind, Language } from '../types/brew.ts';
+import { TRANSLATIONS } from '../i18n/translations.ts';
+import { defaultAdditionGrams, formatVesselInstruction } from './pourSequences.ts';
+import type { BrewEquipmentKind, BrewMilestone, BrewStageKind, Language } from '../types/brew.ts';
 
 export type BrewCueKind =
   | 'start'
@@ -10,6 +12,9 @@ export type BrewCueKind =
   | 'steep'
   | 'release'
   | 'plunge'
+  | 'ice'
+  | 'bypass'
+  | 'serve'
   | 'complete';
 
 export interface BrewCueEvent {
@@ -24,6 +29,9 @@ export function stageKindToCueKind(
   pourAmountGrams = 0
 ): BrewCueKind {
   switch (stageKind) {
+    case 'add_ice': return 'ice';
+    case 'bypass_water': return 'bypass';
+    case 'serve_cup': return 'serve';
     case 'dose_coffee':
       return 'dose';
     case 'pour_water':
@@ -115,7 +123,7 @@ export function resolveBrewTickCue(
 export function formatVoiceCallout(
   kind: BrewCueKind,
   lang: Language,
-  opts: { coffeeGrams: number; milestone?: BrewMilestone }
+  opts: { coffeeGrams: number; milestone?: BrewMilestone; equipment?: BrewEquipmentKind }
 ): string | null {
   const { coffeeGrams, milestone } = opts;
   const targetG = milestone ? Math.round(milestone.targetWeightGrams) : 0;
@@ -124,6 +132,13 @@ export function formatVoiceCallout(
   const isBloomStep = Boolean(
     milestone && /bloom|ön demleme|degassing/i.test(`${milestone.id} ${milestone.title} ${milestone.phaseSubtitle}`)
   );
+
+  if (kind === 'ice' || kind === 'bypass' || kind === 'serve') {
+    const stage = kind === 'ice' ? 'add_ice' : kind === 'bypass' ? 'bypass_water' : 'serve_cup';
+    const target = milestone?.targetVessel ?? 'carafe';
+    return formatVesselInstruction(TRANSLATIONS[lang].vesselStage[stage].cue, lang,
+      opts.equipment ?? 'v60', target, milestone?.amountGrams ?? defaultAdditionGrams(stage, target));
+  }
 
   if (lang === 'tr') {
     switch (kind) {
@@ -219,6 +234,18 @@ interface ToneSpec {
 }
 
 const CUE_TONES: Record<BrewCueKind, ToneSpec[]> = {
+  ice: [
+    { freq: 1568, delay: 0, duration: 0.12, gain: 0.09, type: 'triangle' },
+    { freq: 2093, delay: 0.10, duration: 0.18, gain: 0.07, type: 'sine' },
+  ],
+  bypass: [
+    { freq: 494, delay: 0, duration: 0.25, gain: 0.12, type: 'sine' },
+    { freq: 740, delay: 0.16, duration: 0.34, gain: 0.12, type: 'sine' },
+  ],
+  serve: [
+    { freq: 784, delay: 0, duration: 0.24, gain: 0.12, type: 'triangle' },
+    { freq: 523, delay: 0.16, duration: 0.4, gain: 0.11, type: 'sine' },
+  ],
   countdown_tick: [
     { freq: 880, delay: 0, duration: 0.065, gain: 0.08, type: 'triangle' },
   ],

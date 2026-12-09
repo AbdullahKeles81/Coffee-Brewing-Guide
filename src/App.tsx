@@ -651,6 +651,7 @@ export default function App() {
         targetDurationSec: getSequenceTotalDurationSec(resolvedSeq),
         pourSequence: resolvedSeq,
         lang,
+        cupCount,
       });
       setActiveSession(cfg);
       return;
@@ -681,6 +682,7 @@ export default function App() {
       targetDurationSec: getSequenceTotalDurationSec(resolvedSeq),
       pourSequence: resolvedSeq,
       lang,
+      cupCount,
     });
     setActiveSession(cfg);
   };

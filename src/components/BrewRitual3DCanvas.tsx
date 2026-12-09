@@ -5,17 +5,26 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Icon } from './Icon.tsx';
 import {
   calculateVesselFillRatio,
+  computeVesselVisualState,
+  computeBrewStateAtElapsedSec,
+  type VesselVisualState,
   formatTime,
   resolveSceneAmbiance,
   type SceneAmbiancePreset,
 } from '../lib/brewMath.ts';
-import { createBrewProceduralTextures } from './three/brewTextures.ts';
+import { createBrewProceduralTextures, type BrewProceduralTextures } from './three/brewTextures.ts';
 import {
   BLOOM_BUBBLE_COUNT,
   buildBrewSceneRig,
   CARAFE_LIQUID_BASE_Y,
   CARAFE_MAX_LIQUID_HEIGHT,
   carafeInnerRadiusAtY,
+  CUP_SINGLE_POS,
+  CUP_PAIR_POS,
+  CUP_LIQUID_BASE,
+  CUP_LIQUID_HEIGHT,
+  MAX_ICE_CUBES,
+  STREAM_HEIGHT_SEGMENTS, STREAM_RADIAL_SEGMENTS,
   DROPLET_COUNT,
   GROUNDS_PARTICLE_COUNT,
   STEAM_COUNT,
@@ -23,6 +32,7 @@ import {
 import type {
   BrewAgitationKind,
   BrewEquipmentKind,
+  BrewMilestone,
   BrewVisualPhase,
   Language,
 } from '../types/brew.ts';
@@ -31,6 +41,9 @@ import type { Translations } from '../i18n/translations.ts';
 interface BrewRitual3DCanvasProps {
   equipment: BrewEquipmentKind;
   visualPhase: BrewVisualPhase;
+  activeStageKind?: BrewMilestone['stageKind'];
+  vesselState: VesselVisualState;
+  milestones: BrewMilestone[];
   fillProgress: number; // 0..1
   elapsedSec: number;
   liveWeightGrams: number;
@@ -43,6 +56,7 @@ interface BrewRitual3DCanvasProps {
   ingredientOrder?: 'coffee_first' | 'water_first';
   isBloomWait?: boolean;
   isPourWait?: boolean;
+  requestedCups?: number;
   lang: Language;
   t: Translations;
   onSaveToLog?: () => void;
@@ -63,9 +77,47 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _camGoalPos = new THREE.Vector3();
 const _camGoalTarget = new THREE.Vector3();
 const _waterColor = new THREE.Color(0x99bcd8);
-const _coffeeColor = new THREE.Color(0x321406);
+const _coffeeColor = new THREE.Color(0x421c0a);
 const _waterEmissive = new THREE.Color(0x3b5870);
-const _coffeeEmissive = new THREE.Color(0x260b02);
+const _coffeeEmissive = new THREE.Color(0x381506);
+const CUP_TUMBLER_Z_OFFSET = -0.07;
+
+const vesselPreviewModes = [
+  { stage: 'add_ice', phase: 'adding_ice', icon: 'cube_3d', scaleLabel: 'ICE' },
+  { stage: 'bypass_water', phase: 'bypass_water', icon: 'water_drop', scaleLabel: 'BYPASS' },
+  { stage: 'serve_cup', phase: 'serving', icon: 'local_cafe', scaleLabel: 'SERVE' },
+] as const;
+
+function iceCubeCount(additions: number, isCup = false): number {
+  if (additions <= 0) return 0;
+  if (isCup) return additions === 1 ? 7 : 11;
+  return additions === 1 ? 9 : 15;
+}
+
+function iceDistance(index: number, count: number, radius: number, minRadius: number) {
+  return THREE.MathUtils.lerp(minRadius, Math.max(minRadius + 0.04, radius - 0.14), Math.sqrt(index / Math.max(1, count - 1)));
+}
+
+function updateRestingIce(group: THREE.Group, count: number, bottom: number, surface: number, radius: number, time: number, minRadius = 0) {
+  group.visible = count > 0;
+  if (!group.visible) return;
+  const isWet = surface > bottom + 0.04;
+  for (let i = 0; i < group.children.length; i++) {
+    const cube = group.children[i];
+    cube.visible = i < count;
+    if (!cube.visible) continue;
+    const angle = i * 2.4;
+    const layer = isWet ? 0 : Math.floor(i / 6);
+    const layerIdx = isWet ? i : i % 6;
+    const layerDenom = isWet ? Math.max(1, count - 1) : 5;
+    const maxR = Math.max(minRadius + 0.04, radius - 0.14 - layer * 0.05);
+    const distance = THREE.MathUtils.lerp(minRadius, maxR, Math.sqrt(layerIdx / layerDenom));
+    const y = isWet
+      ? surface + 0.032 + 0.016 * Math.sin(time * 1.7 + i)
+      : bottom + 0.09 + layer * 0.155;
+    cube.position.set(Math.cos(angle) * distance, y, Math.sin(angle) * distance);
+  }
+}
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -97,6 +149,9 @@ function detectLowPowerDevice(isSoftwareGl: boolean): boolean {
 export function BrewRitual3DCanvas({
   equipment,
   visualPhase,
+  activeStageKind,
+  vesselState,
+  milestones,
   fillProgress,
   elapsedSec,
   liveWeightGrams,
@@ -109,6 +164,7 @@ export function BrewRitual3DCanvas({
   ingredientOrder,
   isBloomWait = false,
   isPourWait = false,
+  requestedCups,
   t,
   onSaveToLog,
 }: BrewRitual3DCanvasProps) {
@@ -117,6 +173,8 @@ export function BrewRitual3DCanvas({
   const [isCinemaMode, setIsCinemaMode] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [ambiance, setAmbiance] = useState<SceneAmbiancePreset>(() => resolveSceneAmbiance());
+  const scaleDisplayRef = useRef<BrewProceduralTextures['updateScaleDisplay'] | null>(null);
+  const cupScaleDisplayRef = useRef<BrewProceduralTextures['updateCupScaleDisplay'] | null>(null);
   const applyAmbianceRef = useRef<((preset: SceneAmbiancePreset) => void) | null>(null);
 
   const resolvedOrder: 'coffee_first' | 'water_first' =
@@ -128,7 +186,7 @@ export function BrewRitual3DCanvas({
   // 800 ml vessel capacity scaling (e.g. 300 ml -> 37.5%, 266.66 ml -> 33.3%, >= 800 ml -> capped at 100%)
   const maxRecipeFill = calculateVesselFillRatio(targetWaterGrams);
 
-  const effectiveFill =
+  let effectiveFill =
     previewOverride === 'idle'
       ? 0
       : previewOverride === 'dosing'
@@ -144,6 +202,55 @@ export function BrewRitual3DCanvas({
               : previewOverride === 'ready' || effectivePhase === 'ready'
                 ? maxRecipeFill
                 : Math.min(maxRecipeFill, fillProgress);
+
+  const vesselPreview = vesselPreviewModes.find((mode) => mode.phase === previewOverride);
+  let shownVessels = vesselState;
+  let previewScaleWeight = targetWaterGrams;
+  if (previewOverride !== 'auto') {
+    let idx = -1;
+    if (vesselPreview) {
+      idx = milestones.findIndex((step) => step.stageKind === vesselPreview.stage);
+    } else if (previewOverride === 'dosing') {
+      idx = milestones.findIndex((step) => step.stageKind === 'dose_coffee');
+    } else if (previewOverride === 'pouring') {
+      idx = milestones.findIndex((step) => step.stageKind === 'pour_water');
+    } else if (previewOverride === 'agitating') {
+      idx = milestones.findIndex(
+        (step) => step.stageKind === 'swirl' || step.stageKind === 'stir' || step.stageKind === 'break_crust'
+      );
+      if (idx < 0) idx = milestones.map((step) => step.stageKind).lastIndexOf('pour_water');
+    } else if (previewOverride === 'draining') {
+      idx = milestones.findIndex(
+        (step) => step.stageKind === 'release' || step.stageKind === 'plunge'
+      );
+      if (idx < 0) idx = milestones.map((step) => step.stageKind).lastIndexOf('steep');
+      if (idx < 0) idx = milestones.map((step) => step.stageKind).lastIndexOf('pour_water');
+    } else if (previewOverride === 'waiting') {
+      idx = milestones.findIndex((step) => step.stageKind === 'steep');
+      if (idx < 0) {
+        idx = milestones.findIndex((step) => step.stageKind === 'pour_water' && (step.waitDurationSec ?? 0) > 0);
+      }
+      if (idx < 0) idx = milestones.map((step) => step.stageKind).lastIndexOf('pour_water');
+    }
+    if (idx < 0) idx = previewOverride === 'dosing' ? 0 : Math.max(0, milestones.length - 1);
+    const step = milestones[idx];
+    const previewStart = previewOverride === 'waiting' && step?.stageKind === 'pour_water'
+      ? step.pourEndSec ?? step.startSec : step?.startSec ?? 0;
+    const midpoint = step ? (previewStart + step.endSec) / 2 : 0;
+    shownVessels = computeVesselVisualState({
+      milestones, activeStepIdx: idx, elapsedSec: midpoint, hasStarted: previewOverride !== 'idle',
+      isComplete: previewOverride === 'ready', brewWaterGrams: targetWaterGrams, equipment,
+      requestedCups,
+    });
+    if (vesselPreview && step) {
+      const previewWeight = computeBrewStateAtElapsedSec({ milestones, elapsedSec: midpoint,
+        targetDurationSec: milestones[milestones.length - 1].endSec, waterGrams: targetWaterGrams });
+      previewScaleWeight = previewWeight.currentWeightGrams;
+      effectiveFill = calculateVesselFillRatio(
+        Math.max(0, previewScaleWeight - shownVessels.carafeBypassAddedMl - shownVessels.carafeIceGrams)
+      );
+    }
+  }
 
   const effectiveHasCoffee =
     previewOverride === 'auto'
@@ -168,12 +275,13 @@ export function BrewRitual3DCanvas({
             : targetWaterGrams + coffeeDoseGrams
           : previewOverride === 'pouring'
             ? Math.round(targetWaterGrams * 0.65 * 10) / 10
-            : targetWaterGrams;
+            : previewOverride === 'ready' ? (milestones.at(-1)?.targetWeightGrams ?? targetWaterGrams) : previewScaleWeight;
 
   const activeBloomWait = previewOverride === 'auto' && effectivePhase === 'waiting' && isBloomWait;
   const activePourWait = previewOverride === 'auto' && effectivePhase === 'waiting' && isPourWait;
 
-  const effectiveScaleLabel =
+  const activeVesselMode = vesselPreviewModes.find((mode) => mode.phase === effectivePhase);
+  const effectiveScaleLabel = activeVesselMode?.scaleLabel ?? (
     effectivePhase === 'idle'
       ? 'READY'
       : effectivePhase === 'dosing'
@@ -196,17 +304,22 @@ export function BrewRitual3DCanvas({
                   ? 'BLOOM'
                   : activePourWait
                     ? 'WAIT'
-                    : 'STEEP';
+                    : 'STEEP');
 
   // Mutable ref read by the WebGL loop without tearing down the canvas
+  const pausedIce = previewOverride === 'auto' && effectivePhase === 'waiting' && activeStageKind === 'add_ice';
+  const splitCupIce =
+    shownVessels.cupCount === 2 &&
+    milestones.filter((m) => m.stageKind === 'add_ice' && m.targetVessel === 'cup').length === 1;
   const sceneStateRef = useRef({
     equipment,
     phase: effectivePhase,
+    vessels: shownVessels,
+    previewIce: previewOverride === 'adding_ice',
+    pausedIce,
+    splitCupIce,
     fill: effectiveFill,
     maxFill: maxRecipeFill,
-    elapsedSec,
-    scaleWeight: effectiveScaleWeight,
-    scaleLabel: effectiveScaleLabel,
     hasCoffee: effectiveHasCoffee,
     agitationKind,
     ingredientOrder: resolvedOrder,
@@ -219,10 +332,11 @@ export function BrewRitual3DCanvas({
     sceneStateRef.current.equipment = equipment;
     sceneStateRef.current.phase = effectivePhase;
     sceneStateRef.current.fill = effectiveFill;
+    sceneStateRef.current.vessels = shownVessels;
+    sceneStateRef.current.previewIce = previewOverride === 'adding_ice';
+    sceneStateRef.current.pausedIce = pausedIce;
+    sceneStateRef.current.splitCupIce = splitCupIce;
     sceneStateRef.current.maxFill = maxRecipeFill;
-    sceneStateRef.current.elapsedSec = elapsedSec;
-    sceneStateRef.current.scaleWeight = effectiveScaleWeight;
-    sceneStateRef.current.scaleLabel = effectiveScaleLabel;
     sceneStateRef.current.hasCoffee = effectiveHasCoffee;
     sceneStateRef.current.agitationKind = agitationKind;
     sceneStateRef.current.ingredientOrder = resolvedOrder;
@@ -233,11 +347,12 @@ export function BrewRitual3DCanvas({
   }, [
     equipment,
     effectivePhase,
+    shownVessels,
+    previewOverride,
+    pausedIce,
+    splitCupIce,
     effectiveFill,
     maxRecipeFill,
-    elapsedSec,
-    effectiveScaleWeight,
-    effectiveScaleLabel,
     effectiveHasCoffee,
     agitationKind,
     resolvedOrder,
@@ -396,6 +511,8 @@ export function BrewRitual3DCanvas({
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const textures = createBrewProceduralTextures(maxAniso);
+    scaleDisplayRef.current = textures.updateScaleDisplay;
+    cupScaleDisplayRef.current = textures.updateCupScaleDisplay;
     const rig = buildBrewSceneRig(textures, isSoftwareGl, equipment);
     const activeDropletCount = isLowPower ? Math.ceil(DROPLET_COUNT * 0.5) : DROPLET_COUNT;
     const activeGroundsCount = isLowPower ? Math.ceil(GROUNDS_PARTICLE_COUNT * 0.5) : GROUNDS_PARTICLE_COUNT;
@@ -407,13 +524,9 @@ export function BrewRitual3DCanvas({
     rig.bloomBubblesInstanced.count = activeBubbleCount;
     scene.add(rig.root);
 
-    // Replace waterStreamMesh geometry with an in-place deformable cylindrical tube
-    const radialSegs = 8;
-    const heightSegs = 16;
-    const streamGeo = new THREE.CylinderGeometry(1, 1, 1, radialSegs, heightSegs, true);
-    rig.waterStreamMesh.geometry.dispose();
-    rig.waterStreamMesh.geometry = streamGeo;
-    const streamPosAttr = streamGeo.attributes.position as THREE.BufferAttribute;
+    // Both streams use the same cylinder topology and independent vertex buffers.
+    const radialSegs = STREAM_RADIAL_SEGMENTS;
+    const heightSegs = STREAM_HEIGHT_SEGMENTS;
 
     // Replace coffeeLiquidMesh geometry with an in-place deformable wall-hugging cylinder (zero GC)
     const liquidRadialSegs = 44;
@@ -489,14 +602,19 @@ export function BrewRitual3DCanvas({
     let v60Z = -0.14;
     let v60BedDomeScaleY = 0.04;
 
-    // Clever dripper & lid state (starts cleanly seated on left ceramic dish in IDLE)
-    let cleverX = -2.05;
-    let cleverY = 0.06;
-    let cleverZ = -0.12;
-    let cleverLidX = -0.95;
-    let cleverLidY = 0.08;
+    // Clever dripper & lid state (starts seated on main scale in IDLE; carafe parks on left dish)
+    let cleverX = equipment === 'clever' ? 0 : -2.05;
+    let cleverY = equipment === 'clever' ? 0.295 : 0.055;
+    let cleverZ = equipment === 'clever' ? -0.14 : -0.12;
+    let cleverLidX = equipment === 'clever' ? -0.85 : 0;
+    let cleverLidY = equipment === 'clever' ? -0.22 : 1.24;
+    let cleverLidZ = equipment === 'clever' ? -1.48 : 0;
     let cleverSlurryLevel = 0;
     let cleverCoffeeMix = 0; // 0 = hot water, 1 = steeped coffee
+    if (equipment === 'clever') {
+      rig.cleverGroup.position.set(cleverX, cleverY, cleverZ);
+      rig.carafeGroup.position.set(-2.05, 0.055, -0.12);
+    }
 
     // French Press lid & plunger state
     let fpLidX = -2.05;
@@ -509,6 +627,9 @@ export function BrewRitual3DCanvas({
     // Shared carafe liquid & stream
     let carafeLiquidLevel = 0;
     let streamAlpha = 0;
+    const cupFills = [0, 0];
+    let iceProgress: number | null = null;
+    let iceTime = 0;
 
     let frameId = 0;
     let disposed = false;
@@ -521,9 +642,13 @@ export function BrewRitual3DCanvas({
       targetX: number,
       targetY: number,
       targetZ: number,
-      spiralRadius: number
+      spiralRadius: number,
+      source = rig.spoutTipMarker,
+      geometry = rig.waterStreamMesh.geometry
     ) => {
-      rig.spoutTipMarker.getWorldPosition(_spoutWorld);
+      const streamPosAttr = geometry.attributes.position;
+      const normals = geometry.attributes.normal;
+      source.getWorldPosition(_spoutWorld);
       _bedTarget.set(
         targetX + Math.cos(timeSec * 2.1) * spiralRadius,
         targetY,
@@ -555,7 +680,7 @@ export function BrewRitual3DCanvas({
         _normal.crossVectors(_tangent, _up);
         if (_normal.lengthSq() < 0.0001) _normal.set(1, 0, 0);
         else _normal.normalize();
-        _binormal.crossVectors(_tangent, _normal).normalize();
+        _binormal.crossVectors(_normal, _tangent).normalize();
 
         const shimmer = 1 + Math.sin(u * 14 - timeSec * 18) * 0.14;
         const rad = THREE.MathUtils.lerp(0.036, 0.022, u) * shimmer * radiusScale;
@@ -568,31 +693,28 @@ export function BrewRitual3DCanvas({
             .copy(_p0)
             .addScaledVector(_normal, ct)
             .addScaledVector(_binormal, st);
-          streamPosAttr.setXYZ(vertIdx++, _p1.x, _p1.y, _p1.z);
+          streamPosAttr.setXYZ(vertIdx, _p1.x, _p1.y, _p1.z);
+          _p1.sub(_p0).normalize();
+          normals.setXYZ(vertIdx++, _p1.x, _p1.y, _p1.z);
         }
       }
       streamPosAttr.needsUpdate = true;
-      streamGeo.computeVertexNormals();
+      normals.needsUpdate = true;
     };
 
-    const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (disposed) {
-          if (sync) gl.deleteSync(sync);
-          return;
-        }
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    let pendingFence: WebGLSync | null = null;
+    const clearFence = () => {
+      if (pendingFence) gl.deleteSync(pendingFence);
+      pendingFence = null;
+    };
+    const pollFrame = () => {
+      if (pendingFence && gl.getSyncParameter(pendingFence, gl.SYNC_STATUS) === gl.UNSIGNALED) {
+        frameId = window.setTimeout(pollFrame, 5);
+      } else {
+        clearFence();
+        frameId = window.setTimeout(tick, 80);
+      }
     };
 
     const tick = () => {
@@ -607,16 +729,14 @@ export function BrewRitual3DCanvas({
         phase,
         fill,
         maxFill,
-        elapsedSec: liveSec,
-        scaleWeight,
-        scaleLabel,
+        vessels,
+        previewIce,
+        pausedIce,
+        splitCupIce: isSplitCupIce,
         hasCoffee,
         agitationKind: activeAgitation,
         isBloomWait: bloomWaitActive,
       } = sceneStateRef.current;
-
-      // Update LIVE dynamic digital scale OLED display!
-      textures.updateScaleDisplay(formatTime(liveSec), scaleWeight, scaleLabel);
 
       const isIdle = phase === 'idle';
       const isDosing = phase === 'dosing';
@@ -626,29 +746,44 @@ export function BrewRitual3DCanvas({
       const isDraining = phase === 'draining';
       const isReady = phase === 'ready';
 
+      const isIce = phase === 'adding_ice' || pausedIce;
+      const isBypass = phase === 'bypass_water';
+      const isServing = phase === 'serving';
+      const targetCup = vessels.activeTargetVessel === 'cup';
+      const activeIdx: 0 | 1 = vessels.activeCupIndex ?? 0;
+      const cup0Target = vessels.cupCount === 2 ? CUP_PAIR_POS[0] : CUP_SINGLE_POS;
+      const activeCupTargetPos = activeIdx === 1 ? CUP_PAIR_POS[1] : cup0Target;
+      const activeCupWorldX = rig.servingCups[activeIdx].group.position.x || activeCupTargetPos.x;
+      const activeCupWorldZ = (rig.servingCups[activeIdx].group.position.z || activeCupTargetPos.z) + CUP_TUMBLER_Z_OFFSET;
+      const activeCupSurface = CUP_LIQUID_BASE + cupFills[activeIdx] * CUP_LIQUID_HEIGHT;
+
+      const pourFromKettle = isPouring || isBypass;
+      const retained = 1 - vessels.carafeServedFraction;
+      const bypassFill = vessels.carafeBypassAddedMl / 800;
+      const wetFill = Math.min(1, (fill + bypassFill) * retained);
       const poseRate = isSoftwareGl ? 15 : 5.6;
 
       // ================================================================
       // 1. Gooseneck Kettle Kinematics (NEVER pours in idle/dosing/waiting/ready!)
       // ================================================================
-      const spiralAmt = equipment === 'v60' ? 0.11 : 0.04;
+      const spiralAmt = isBypass ? 0.02 : equipment === 'v60' ? 0.11 : 0.04;
       const spiralX = isPouring ? Math.cos(elapsed * 2.1) * spiralAmt : 0;
       const spiralZ = isPouring ? Math.sin(elapsed * 2.1) * spiralAmt : 0;
 
-      // Pour target coordinate depends on equipment vessel position!
-      const pourVesselX = equipment === 'clever' ? -2.05 : 0;
-      const pourVesselY =
+      // Pour target coordinate depends on equipment vessel position (Clever sits on main scale during pour!)
+      const pourVesselX = isBypass ? (targetCup ? activeCupWorldX : 0) : 0;
+      const pourVesselY = isBypass ? (targetCup ? 1.55 : equipment === 'frenchpress' ? 2.25 : 1.75) :
         equipment === 'clever'
-          ? 1.55
+          ? 1.78
           : equipment === 'frenchpress'
             ? 2.2
             : 2.26;
-      const pourVesselZ = equipment === 'clever' ? -0.12 : -0.14;
+      const pourVesselZ = isBypass ? (targetCup ? activeCupWorldZ : -0.14) : -0.14;
 
-      const targetKettleX = isPouring ? pourVesselX + 2.02 + spiralX : 2.38;
-      const targetKettleY = isPouring ? pourVesselY + Math.sin(elapsed * 3.0) * 0.025 : 0.08;
-      const targetKettleZ = isPouring ? pourVesselZ + spiralZ : 0.05;
-      const targetKettleTilt = isPouring ? 0.36 : 0.0;
+      const targetKettleX = pourFromKettle ? pourVesselX + 2.02 + spiralX : 2.38;
+      const targetKettleY = pourFromKettle ? pourVesselY + Math.sin(elapsed * 3.0) * 0.025 : 0.08;
+      const targetKettleZ = pourFromKettle ? pourVesselZ + spiralZ : 0.05;
+      const targetKettleTilt = pourFromKettle ? 0.36 : 0.0;
 
       kettlePosX = THREE.MathUtils.damp(kettlePosX, targetKettleX, poseRate, dt);
       kettlePosY = THREE.MathUtils.damp(kettlePosY, targetKettleY, poseRate, dt);
@@ -660,7 +795,7 @@ export function BrewRitual3DCanvas({
       rig.kettleGroup.updateMatrixWorld(true);
 
       // Parabolic Water Stream (ONLY visible when actively pouring!)
-      const kettleHighEnough = isPouring && kettlePosY > 1.2;
+      const kettleHighEnough = pourFromKettle && kettlePosY > 1.2 && Math.abs(kettlePosX - targetKettleX) < 0.35;
       streamAlpha = THREE.MathUtils.damp(
         streamAlpha,
         kettleHighEnough ? 1 : 0,
@@ -669,9 +804,12 @@ export function BrewRitual3DCanvas({
       );
       rig.waterStreamMesh.visible = streamAlpha > 0.04;
       if (rig.waterStreamMesh.visible) {
-        const streamTargetY =
-          equipment === 'clever'
-            ? 0.92
+        const streamTargetY = isBypass
+          ? targetCup ? activeCupSurface
+            : equipment === 'frenchpress' ? 0.48 + fpLiquidLevel * 1.42
+            : rig.carafeGroup.position.y + CARAFE_LIQUID_BASE_Y + carafeLiquidLevel * CARAFE_MAX_LIQUID_HEIGHT
+          : equipment === 'clever'
+            ? rig.cleverGroup.position.y + 0.86
             : equipment === 'frenchpress'
               ? 1.15
               : rig.dripperGroup.position.y + 0.56;
@@ -690,17 +828,17 @@ export function BrewRitual3DCanvas({
       // ================================================================
       // 2. Coffee Grounds Dosing Cup & Falling Coffee Particles Animation
       // ================================================================
-      const doseTargetX = equipment === 'clever' ? -2.05 : 0;
-      const doseTargetZ = equipment === 'clever' ? -0.12 : -0.14;
+      const doseTargetX = 0;
+      const doseTargetZ = -0.14;
       const dosePourY =
         equipment === 'clever'
-          ? 1.85
+          ? 2.08
           : equipment === 'frenchpress'
             ? 2.68
             : 3.12;
       const doseLandingY =
         equipment === 'clever'
-          ? 1.02
+          ? 1.25
           : equipment === 'frenchpress'
             ? 1.65
             : 2.22;
@@ -762,9 +900,9 @@ export function BrewRitual3DCanvas({
         // V60: Coffee FIRST (dosing) -> Water Pouring -> Bloom/Swirl/Waiting -> Ready (dripper moves to left dish)
         const swirlOffsetX = isAgitating ? Math.cos(elapsed * 5.2) * 0.08 : 0;
         const swirlOffsetZ = isAgitating ? Math.sin(elapsed * 5.2) * 0.08 : 0;
-        const targetV60X = isReady ? -2.05 : swirlOffsetX;
-        const targetV60Y = isReady ? 0.06 : 1.69;
-        const targetV60Z = isReady ? -0.12 : -0.14 + swirlOffsetZ;
+        const targetV60X = vessels.dripperShouldPark ? -2.05 : swirlOffsetX;
+        const targetV60Y = vessels.dripperShouldPark ? 0.06 : 1.69;
+        const targetV60Z = vessels.dripperShouldPark ? -0.12 : -0.14 + swirlOffsetZ;
 
         v60X = THREE.MathUtils.damp(v60X, targetV60X, poseRate, dt);
         v60Y = THREE.MathUtils.damp(v60Y, targetV60Y, poseRate, dt);
@@ -839,12 +977,7 @@ export function BrewRitual3DCanvas({
         }
 
         // Carafe liquid stays 0 during idle & coffee dosing (before water), scaled proportionally to 800 ml capacity
-        const targetCarafeFill =
-          isIdle || (isDosing && fill <= 0.02)
-            ? 0
-            : isReady
-              ? maxFill
-              : Math.min(maxFill, Math.max(Math.min(0.08, maxFill), fill));
+        const targetCarafeFill = isIdle ? 0 : wetFill;
         carafeLiquidLevel = THREE.MathUtils.damp(
           carafeLiquidLevel,
           targetCarafeFill,
@@ -861,13 +994,9 @@ export function BrewRitual3DCanvas({
           carafeLiquidLevel * CARAFE_MAX_LIQUID_HEIGHT;
         dripRate = isPouring ? 1.55 : isAgitating ? 1.15 : 0.72;
 
-        steamOriginX = 0;
-        steamOriginY = isReady
-          ? rig.carafeGroup.position.y + 1.38
-          : rig.dripperGroup.position.y + 0.85;
-        steamOriginZ = -0.14;
+        steamOriginY = rig.dripperGroup.position.y + 0.85;
         steamIntensity =
-          isIdle || (isDosing && carafeLiquidLevel < 0.02)
+          isIdle || (carafeLiquidLevel < 0.02 && !isPouring)
             ? 0
             : isReady
               ? 1.15
@@ -875,32 +1004,46 @@ export function BrewRitual3DCanvas({
                 ? 0.9
                 : 0.45;
       } else if (equipment === 'clever') {
-        // CLEVER DRIPPER (supports both Water-First AND Coffee-First orders + stir/swirl agitation):
+        // CLEVER DRIPPER Scale Choreography:
+        // !cleverCarafeOnScale -> Clever on Main Scale (0, 0.295, -0.14), Carafe on Left Dish (-2.05, 0.055, -0.12)
+        // cleverCarafeOnScale  -> Carafe on Main Scale, Clever on Left Dish (or atop Carafe during release)
+        const carafeOnScale = vessels.cleverCarafeOnScale;
         const onCarafe = isDraining;
         const swirlCleverX =
           isAgitating && activeAgitation === 'swirl' ? Math.cos(elapsed * 5.0) * 0.07 : 0;
         const swirlCleverZ =
           isAgitating && activeAgitation === 'swirl' ? Math.sin(elapsed * 5.0) * 0.07 : 0;
-        const targetCleverX = (onCarafe ? 0 : -2.05) + swirlCleverX;
-        const targetCleverY = onCarafe ? 1.62 : 0.06;
-        const targetCleverZ = (onCarafe ? -0.14 : -0.12) + swirlCleverZ;
+        const baseCleverX = onCarafe || !carafeOnScale ? 0 : -2.05;
+        const baseCleverY = onCarafe ? 1.62 : !carafeOnScale ? 0.295 : 0.055;
+        const baseCleverZ = onCarafe || !carafeOnScale ? -0.14 : -0.12;
+
+        // Smooth Z/Y arc separation during horizontal swaps so Clever and Carafe never clip
+        const cleverSwapArc = Math.abs(cleverX - baseCleverX) > 0.06
+          ? Math.sin(THREE.MathUtils.clamp((cleverX + 2.05) / 2.05, 0, 1) * Math.PI)
+          : 0;
+        const targetCleverX = baseCleverX + swirlCleverX;
+        const targetCleverY = baseCleverY + 0.65 * cleverSwapArc;
+        const targetCleverZ = baseCleverZ + swirlCleverZ - 0.42 * cleverSwapArc;
 
         cleverX = THREE.MathUtils.damp(cleverX, targetCleverX, poseRate, dt);
         cleverY = THREE.MathUtils.damp(cleverY, targetCleverY, poseRate, dt);
         cleverZ = THREE.MathUtils.damp(cleverZ, targetCleverZ, poseRate, dt);
         rig.cleverGroup.position.set(cleverX, cleverY, cleverZ);
 
-        // Lid closes during waiting (Steep) & release; lifts open during pour/dose/agitation
-        const lidClosed = isWaiting || isDraining;
-        const targetLidX = lidClosed ? 0 : -0.95;
-        const targetLidY = lidClosed ? 1.24 : 0.08;
+        // Lid closes when parked on dish OR waiting (Steep) / draining (Release); parks behind scale when open on scale
+        const cleverParked = carafeOnScale && !isDraining;
+        const lidClosed = cleverParked || isWaiting || isDraining;
+        const targetLidX = lidClosed ? 0 : -0.85;
+        const targetLidY = lidClosed ? 1.24 : -0.22;
+        const targetLidZ = lidClosed ? 0 : -1.48;
         cleverLidX = THREE.MathUtils.damp(cleverLidX, targetLidX, poseRate, dt);
         cleverLidY = THREE.MathUtils.damp(cleverLidY, targetLidY, poseRate, dt);
-        rig.cleverLidGroup.position.set(cleverLidX, cleverLidY, lidClosed ? 0 : -0.82);
+        cleverLidZ = THREE.MathUtils.damp(cleverLidZ, targetLidZ, poseRate, dt);
+        rig.cleverLidGroup.position.set(cleverLidX, cleverLidY, cleverLidZ);
 
         // Slurry level inside Clever Dripper (handles Water-First AND Coffee-First dry dosing cleanly)
         const cleverMaxSlurry = Math.min(0.96, Math.max(0.32, maxFill * 1.15));
-        const targetSlurry = isIdle
+        const targetSlurry = isIdle || vessels.hasCompletedRelease || (fill === 0 && (isIce || isBypass))
           ? 0
           : isDosing
             ? fill > 0.02
@@ -908,7 +1051,7 @@ export function BrewRitual3DCanvas({
               : 0
             : isPouring
               ? Math.min(cleverMaxSlurry, Math.max(cleverMaxSlurry * 0.45, fill * 1.15))
-              : isWaiting || isAgitating
+              : isWaiting || isAgitating || ((isIce || isBypass) && fill > 0.02)
                 ? cleverMaxSlurry
                 : isDraining
                   ? cleverMaxSlurry * 0.32
@@ -948,7 +1091,7 @@ export function BrewRitual3DCanvas({
         const csMat = rig.cleverSlurrySurface.material as THREE.MeshPhysicalMaterial;
         cMat.color.copy(_waterColor).lerp(_coffeeColor, cleverCoffeeMix);
         cMat.emissive.copy(_waterEmissive).lerp(_coffeeEmissive, cleverCoffeeMix);
-        cMat.opacity = THREE.MathUtils.lerp(0.62, 0.98, cleverCoffeeMix);
+        cMat.opacity = THREE.MathUtils.lerp(0.62, 0.76, cleverCoffeeMix);
         csMat.color.copy(cMat.color);
         csMat.emissive.copy(cMat.emissive);
         csMat.opacity = cMat.opacity;
@@ -961,7 +1104,8 @@ export function BrewRitual3DCanvas({
             : isDosing);
 
         // Glass Carafe stays EMPTY until Valve Release (`draining`) or `ready`, scaled to 800 ml capacity!
-        const targetCarafeFill = isDraining ? maxFill * 0.72 : isReady ? maxFill : 0;
+        const releasedFill = isDraining ? fill * vessels.activeStepProgress : isReady || vessels.hasCompletedRelease ? fill : 0;
+        const targetCarafeFill = Math.min(1, (releasedFill + bypassFill) * retained);
         carafeLiquidLevel = THREE.MathUtils.damp(
           carafeLiquidLevel,
           targetCarafeFill,
@@ -977,15 +1121,14 @@ export function BrewRitual3DCanvas({
           carafeLiquidLevel * CARAFE_MAX_LIQUID_HEIGHT;
         dripRate = 1.9;
 
-        steamOriginX = isReady || isDraining ? 0 : -2.05;
-        steamOriginY = isReady
+        const hasCleverHotLiquid = showSlurry || carafeLiquidLevel >= 0.02 || isPouring;
+        steamOriginX = carafeOnScale && !isDraining ? rig.carafeGroup.position.x : cleverX;
+        steamOriginY = carafeOnScale && !isDraining
           ? rig.carafeGroup.position.y + 1.4
-          : isDraining
-            ? rig.cleverGroup.position.y + 1.25
-            : 1.38;
-        steamOriginZ = isReady || isDraining ? -0.14 : -0.12;
+          : cleverY + 1.25;
+        steamOriginZ = carafeOnScale && !isDraining ? rig.carafeGroup.position.z : cleverZ;
         steamIntensity =
-          isIdle || (!showSlurry && isDosing)
+          isIdle || !hasCleverHotLiquid
             ? 0
             : isReady
               ? 1.15
@@ -995,9 +1138,10 @@ export function BrewRitual3DCanvas({
       } else {
         // FRENCH PRESS (supports Water-First & Coffee-First + Crust Break / Stir agitation):
         // Lid stays parked on left dish during pour, dose, AND crust break / stir agitation so user sees the open slurry!
-        const lidOnPress = isWaiting || isDraining || isReady;
+        const needsOpenPress = (isIce || isBypass) && !targetCup;
+        const lidOnPress = !needsOpenPress && (isWaiting || isDraining || isReady || isServing || vessels.hasCompletedPlunge);
         const targetFpLidX = lidOnPress ? 0 : -2.05;
-        const targetFpLidY = lidOnPress ? 2.02 : 0.72;
+        const targetFpLidY = lidOnPress ? 2.02 : vessels.hasCompletedPlunge ? 1.52 : 0.72;
         const targetFpLidZ = lidOnPress ? 0 : 0.02;
 
         fpLidX = THREE.MathUtils.damp(fpLidX, targetFpLidX, poseRate, dt);
@@ -1006,20 +1150,12 @@ export function BrewRitual3DCanvas({
         rig.fpLidGroup.position.set(fpLidX, fpLidY, fpLidZ);
 
         // Plunger travel: 0 = UP (steeping/open), -0.58 = pressing halfway, -0.84 = fully plunged just above grounds!
-        const targetPlungerY = isReady ? -0.84 : isDraining ? -0.58 : 0.0;
+        const targetPlungerY = isReady || isServing || vessels.hasCompletedPlunge ? -0.84 : isDraining ? -0.84 * vessels.activeStepProgress : 0;
         fpPlungerY = THREE.MathUtils.damp(fpPlungerY, targetPlungerY, isSoftwareGl ? 12 : 3.2, dt);
         rig.fpPlungerGroup.position.y = fpPlungerY;
 
         // French Press liquid fill scaled against 800 ml capacity (handles Coffee-First dry dosing cleanly)
-        const targetFpFill = isIdle
-          ? 0
-          : isDosing
-            ? fill > 0.02
-              ? Math.min(maxFill, fill)
-              : 0
-            : isPouring
-              ? Math.min(maxFill, Math.max(Math.min(0.12, maxFill), fill))
-              : maxFill;
+        const targetFpFill = isIdle ? 0 : wetFill;
         fpLiquidLevel = THREE.MathUtils.damp(
           fpLiquidLevel,
           targetFpFill,
@@ -1041,14 +1177,14 @@ export function BrewRitual3DCanvas({
         const fmMat = rig.fpMeniscusMesh.material as THREE.MeshPhysicalMaterial;
         fMat.color.copy(_waterColor).lerp(_coffeeColor, fpCoffeeMix);
         fMat.emissive.copy(_waterEmissive).lerp(_coffeeEmissive, fpCoffeeMix);
-        fMat.opacity = THREE.MathUtils.lerp(0.62, 0.96, fpCoffeeMix);
+        fMat.opacity = THREE.MathUtils.lerp(0.62, 0.76, fpCoffeeMix);
         fmMat.color.copy(fMat.color);
         fmMat.emissive.copy(fMat.emissive);
         fmMat.opacity = fMat.opacity;
 
         // Floating grounds crust during dosing/steep/agitation; dry bottom grounds during Coffee-First dosing; pressed bottom bed once plunged
         rig.fpCrustMesh.visible =
-          showFpLiquid && hasCoffee && (isDosing || isWaiting || isAgitating || isPouring);
+          showFpLiquid && hasCoffee && !vessels.hasCompletedPlunge && (isDosing || isWaiting || isAgitating || isPouring);
         const crustSinkOffset =
           isAgitating && activeAgitation === 'break_crust'
             ? 0.065 + Math.sin(elapsed * 4.4) * 0.018
@@ -1062,13 +1198,13 @@ export function BrewRitual3DCanvas({
           rig.fpCrustMesh.rotation.y += dt * 3.0;
         }
         rig.fpBottomGrounds.visible =
-          isDraining || isReady || (!showFpLiquid && hasCoffee && !isIdle);
+          isDraining || isReady || vessels.hasCompletedPlunge || (!showFpLiquid && hasCoffee && !isIdle);
 
         steamOriginX = 0;
         steamOriginY = 2.42;
         steamOriginZ = -0.14;
         steamIntensity =
-          isIdle || (!showFpLiquid && isDosing)
+          isIdle || (!showFpLiquid && !isPouring)
             ? 0
             : isReady
               ? 1.15
@@ -1089,13 +1225,17 @@ export function BrewRitual3DCanvas({
             let vIdx = 0;
             for (let iy = 0; iy <= liquidHeightSegs; iy++) {
               const localY = (1 - iy / liquidHeightSegs) * topLocalY;
-              const rad = carafeInnerRadiusAtY(CARAFE_LIQUID_BASE_Y + localY);
+              const height = CARAFE_LIQUID_BASE_Y + localY;
+              const rad = carafeInnerRadiusAtY(height);
+              const slope = (carafeInnerRadiusAtY(height + 0.001) - rad) / 0.001;
+              const invLength = 1 / Math.hypot(1, slope);
               for (let ix = 0; ix <= liquidRadialSegs; ix++) {
-                liquidPosAttr.setXYZ(vIdx++, liquidSin[ix] * rad, localY, liquidCos[ix] * rad);
+                liquidPosAttr.setXYZ(vIdx, liquidSin[ix] * rad, localY, liquidCos[ix] * rad);
+                liquidGeo.attributes.normal.setXYZ(vIdx++, liquidSin[ix] * invLength, -slope * invLength, liquidCos[ix] * invLength);
               }
             }
             liquidPosAttr.needsUpdate = true;
-            liquidGeo.computeVertexNormals();
+            liquidGeo.attributes.normal.needsUpdate = true;
           }
           const meniscusY = CARAFE_LIQUID_BASE_Y + topLocalY;
           rig.coffeeMeniscusMesh.position.y = meniscusY;
@@ -1103,7 +1243,7 @@ export function BrewRitual3DCanvas({
           rig.coffeeMeniscusMesh.scale.set(meniscusRadius / 0.55, meniscusRadius / 0.55, 1);
           rig.carafeRippleRing.position.y = meniscusY + 0.008;
         }
-        rig.carafeRippleRing.visible = dripsActive && hasCarafeLiquid;
+        rig.carafeRippleRing.visible = (dripsActive || (isBypass && !targetCup)) && hasCarafeLiquid;
         if (rig.carafeRippleRing.visible) {
           const rp = (elapsed * (isPouring || isDraining ? 1.8 : 0.95)) % 1;
           const rScale = 0.7 + rp * 3.8;
@@ -1111,6 +1251,135 @@ export function BrewRitual3DCanvas({
           const rMat = rig.carafeRippleRing.material as THREE.MeshBasicMaterial;
           rMat.opacity = (1 - rp) * 0.5;
         }
+      }
+
+      const press = equipment === 'frenchpress';
+      const source = press ? rig.frenchPressGroup : rig.carafeGroup;
+      const carafeOnScale = press || equipment !== 'clever' || vessels.cleverCarafeOnScale;
+      const sourceRestX = carafeOnScale ? 0 : -2.05;
+      const sourceRestY = press ? 0.29 : carafeOnScale ? 0.305 : 0.055;
+      const sourceRestZ = carafeOnScale ? -0.14 : -0.12;
+      const carafeSwapArc = !isServing && equipment === 'clever' && Math.abs(source.position.x - sourceRestX) > 0.06
+        ? Math.sin(THREE.MathUtils.clamp((source.position.x + 2.05) / 2.05, 0, 1) * Math.PI)
+        : 0;
+      const serveX = activeCupWorldX - (press ? 1.99 : 1.57);
+      const serveY = press ? 0.88 : 0.98;
+      const serveZ = activeCupWorldZ;
+      source.position.x = THREE.MathUtils.damp(source.position.x, isServing ? serveX : sourceRestX, poseRate, dt);
+      source.position.y = THREE.MathUtils.damp(source.position.y, isServing ? serveY : sourceRestY + 0.32 * carafeSwapArc, poseRate, dt);
+      source.position.z = THREE.MathUtils.damp(source.position.z, isServing ? serveZ : sourceRestZ + 0.42 * carafeSwapArc, poseRate, dt);
+      source.rotation.z = THREE.MathUtils.damp(source.rotation.z, isServing ? -0.58 : 0, poseRate, dt);
+      source.updateMatrixWorld(true);
+      if (isServing || (equipment === 'v60' && (vessels.dripperShouldPark || isReady))) {
+        steamOriginX = source.position.x;
+        steamOriginY = source.position.y + (press ? 1.95 : 1.38);
+        steamOriginZ = source.position.z;
+      }
+
+      // Position & animate both 350 ml Serving Cups + Mini Digital Scales
+      for (let cIdx = 0; cIdx < 2; cIdx++) {
+        const cupState = vessels.cups[cIdx];
+        const cupRig = rig.servingCups[cIdx];
+        const targetPos = cIdx === 0 ? cup0Target : CUP_PAIR_POS[1];
+        cupRig.group.position.x = THREE.MathUtils.damp(cupRig.group.position.x, targetPos.x, poseRate, dt);
+        cupRig.group.position.z = THREE.MathUtils.damp(cupRig.group.position.z, targetPos.z, poseRate, dt);
+        cupRig.group.scale.setScalar(THREE.MathUtils.damp(cupRig.group.scale.x, cupState.visible ? 1 : 0.001, poseRate, dt));
+        cupRig.group.visible = cupRig.group.scale.x > 0.01;
+
+        cupFills[cIdx] = THREE.MathUtils.damp(cupFills[cIdx], cupState.fillProgress, 5, dt);
+        const cSurface = CUP_LIQUID_BASE + cupFills[cIdx] * CUP_LIQUID_HEIGHT;
+        cupRig.liquidMesh.visible = cupRig.meniscus.visible = cupFills[cIdx] > 0.002;
+        cupRig.liquidMesh.scale.y = Math.max(0.001, cupFills[cIdx]);
+        cupRig.meniscus.position.y = cSurface + 0.002;
+        const hasCoffeeInCup = cupState.servedMl > 0;
+        cupRig.liquidMesh.material.color.copy(_waterColor).lerp(_coffeeColor, hasCoffeeInCup ? 1 : 0);
+        cupRig.liquidMesh.material.emissive.copy(_waterEmissive).lerp(_coffeeEmissive, hasCoffeeInCup ? 1 : 0);
+        cupRig.liquidMesh.material.opacity = hasCoffeeInCup ? 0.76 : 0.65;
+        const isActiveCup = activeIdx === cIdx;
+        cupRig.ripple.visible = cupFills[cIdx] > 0.002 && isActiveCup && (isServing || ((isIce || isBypass) && targetCup));
+        cupRig.ripple.position.y = cSurface + 0.008;
+        if (cupRig.ripple.visible) {
+          const rp = (elapsed * 1.45) % 1;
+          cupRig.ripple.scale.setScalar(0.6 + rp * 3.4);
+          cupRig.ripple.material.opacity = (1 - rp) * 0.5;
+        }
+      }
+
+      rig.fpRipple.visible = press && isBypass && !targetCup && fpLiquidLevel > 0.002;
+      rig.fpRipple.position.y = rig.fpMeniscusMesh.position.y + 0.008;
+      if (rig.fpRipple.visible) {
+        const rp = (elapsed * 1.45) % 1;
+        rig.fpRipple.scale.setScalar(0.7 + rp * 4.3);
+        rig.fpRipple.material.opacity = (1 - rp) * 0.5;
+      }
+
+      const sourceBottom = press ? 0.19 : CARAFE_LIQUID_BASE_Y;
+      const sourceSurface = sourceBottom + (press ? fpLiquidLevel * 1.42 : carafeLiquidLevel * CARAFE_MAX_LIQUID_HEIGHT);
+      const sourceRadius = press ? 0.56 : Math.min(carafeInnerRadiusAtY(sourceSurface), carafeInnerRadiusAtY(sourceSurface + 0.11));
+      const minRadius = press ? 0.16 : 0;
+      if (!pausedIce) iceTime += dt;
+      let sourceCubes = iceCubeCount(vessels.carafeIceAddCount, false);
+      const cupCubesArr = [
+        iceCubeCount(vessels.cups[0].iceAddCount, true),
+        iceCubeCount(vessels.cups[1].iceAddCount, true),
+      ];
+
+      rig.fallingIceInstanced.visible = isIce;
+      if (isIce) {
+        const landingY = targetCup ? Math.max(CUP_LIQUID_BASE + 0.09, activeCupSurface)
+          : sourceRestY + Math.max(sourceBottom + 0.09, sourceSurface);
+        const rimY = targetCup ? 1.18 : sourceRestY + (press ? 1.99 : 1.4);
+        const height = rimY + 0.85 - landingY;
+        const additions = targetCup ? vessels.cups[activeIdx].iceAddCount : vessels.carafeIceAddCount;
+        const oldCount = iceCubeCount(additions - 1, targetCup);
+        const newCount = iceCubeCount(additions, targetCup);
+        const drops = Math.min(MAX_ICE_CUBES, newCount > oldCount ? newCount - oldCount : 4);
+        const rawProgress = vessels.activeStepProgress;
+        const progress =
+          targetCup && isSplitCupIce
+            ? rawProgress < 0.5
+              ? rawProgress * 2
+              : (rawProgress - 0.5) * 2
+            : rawProgress;
+        if (iceProgress === null || progress < iceProgress) iceProgress = progress;
+        else if (!pausedIce) iceProgress = THREE.MathUtils.damp(iceProgress, progress, 6.5, dt);
+        const burst = previewIce ? (elapsed % 2.1) / 2.1 : iceProgress;
+        let landed = oldCount;
+        rig.fallingIceInstanced.count = drops;
+        for (let i = 0; i < drops; i++) {
+          const fall = (burst - (i / drops) * 0.82) / 0.14;
+          if (fall >= 1) landed++;
+          const index = (oldCount + i) % MAX_ICE_CUBES;
+          const clampedFall = THREE.MathUtils.clamp(fall, 0, 1);
+          const y = landingY + height * (1 - clampedFall * clampedFall);
+          // Keep cubes inside the neck until their top has cleared the taper.
+          const radius = targetCup ? 0.36 : press ? sourceRadius : Math.min(sourceRadius,
+            carafeInnerRadiusAtY(Math.min(1.32, y - sourceRestY + 0.15)));
+          const distance = iceDistance(index, newCount, radius, targetCup ? 0 : minRadius);
+          _dummy.position.set((targetCup ? activeCupWorldX : sourceRestX) + distance * Math.cos(index * 2.4),
+            y, (targetCup ? activeCupWorldZ : sourceRestZ) + distance * Math.sin(index * 2.4));
+          _dummy.rotation.set(i + clampedFall * 1.9, clampedFall * 2.4, i - clampedFall);
+          _dummy.scale.setScalar(fall <= 0 || fall >= 1 ? 0 : Math.min(1, fall * 8));
+          _dummy.updateMatrix();
+          rig.fallingIceInstanced.setMatrixAt(i, _dummy.matrix);
+        }
+        rig.fallingIceInstanced.instanceMatrix.needsUpdate = true;
+        if (targetCup) cupCubesArr[activeIdx] = Math.min(newCount, landed);
+        else sourceCubes = Math.min(newCount, landed);
+      } else {
+        iceProgress = null;
+      }
+      updateRestingIce(press ? rig.fpIceGroup : rig.carafeIceGroup, sourceCubes,
+        sourceBottom, sourceSurface, sourceRadius, iceTime, minRadius);
+      for (let cIdx = 0; cIdx < 2; cIdx++) {
+        const cSurface = CUP_LIQUID_BASE + cupFills[cIdx] * CUP_LIQUID_HEIGHT;
+        updateRestingIce(rig.servingCups[cIdx].iceGroup, cupCubesArr[cIdx], CUP_LIQUID_BASE, cSurface, 0.36, iceTime);
+      }
+
+      rig.coffeeStreamMesh.visible = isServing && source.rotation.z < -0.42 && (press ? fpLiquidLevel : carafeLiquidLevel) > 0.01;
+      if (rig.coffeeStreamMesh.visible) {
+        updateParabolicStream(elapsed, 0.94, activeCupWorldX, activeCupSurface, activeCupWorldZ, 0.014,
+          press ? rig.fpSpoutMarker : rig.carafeSpoutMarker, rig.coffeeStreamMesh.geometry);
       }
 
       // Instanced Falling Coffee Droplets (V60 & Clever release only)
@@ -1161,7 +1430,17 @@ export function BrewRitual3DCanvas({
       // 4. Smart Equipment & Phase Camera Framing
       // ================================================================
       if (!sceneStateRef.current.userOrbiting) {
-        if (isReady) {
+        const twoCups = vessels.cupCount === 2;
+        if (isServing || (isReady && vessels.cupVisible)) {
+          _camGoalPos.set(twoCups ? 1.45 : 1.25, isServing ? (twoCups ? 3.55 : 3.25) : (twoCups ? 2.95 : 2.6), isServing ? (twoCups ? 8.3 : 7.5) : (twoCups ? 7.35 : 6.5));
+          _camGoalTarget.set(twoCups ? 0.95 : 0.84, isServing ? 1.7 : 1.0, twoCups ? 0.78 : 0.64);
+        } else if (isIce || isBypass) {
+          const x = targetCup ? activeCupWorldX : 0;
+          const z = targetCup ? activeCupWorldZ : -0.14;
+          const pullBack = targetCup && twoCups ? 0.6 : 0;
+          _camGoalPos.set(x + 0.85, isIce ? 3.15 : 3.4, z + (isBypass ? 6.8 : 5.3) + pullBack);
+          _camGoalTarget.set(x + (isBypass ? 0.6 : 0), targetCup ? 1.05 : 1.5, z);
+        } else if (isReady) {
           if (equipment === 'frenchpress') {
             _camGoalPos.set(0.45, 2.5, 5.2);
             _camGoalTarget.set(0.0, 1.12, -0.04);
@@ -1171,9 +1450,9 @@ export function BrewRitual3DCanvas({
           }
         } else if (isPouring) {
           if (equipment === 'clever') {
-            // Frame Clever Dripper on left dish + pouring gooseneck kettle clearly
-            _camGoalPos.set(-0.6, 3.05, 6.2);
-            _camGoalTarget.set(-1.15, 1.45, -0.1);
+            // Frame Clever Dripper on main scale + pouring gooseneck kettle clearly
+            _camGoalPos.set(1.05, 3.15, 6.25);
+            _camGoalTarget.set(0.45, 1.55, -0.05);
           } else if (equipment === 'frenchpress') {
             _camGoalPos.set(1.05, 3.35, 6.6);
             _camGoalTarget.set(0.45, 1.85, -0.1);
@@ -1183,8 +1462,8 @@ export function BrewRitual3DCanvas({
           }
         } else if (isDosing) {
           if (equipment === 'clever') {
-            _camGoalPos.set(-1.15, 2.75, 5.4);
-            _camGoalTarget.set(-1.95, 1.3, -0.12);
+            _camGoalPos.set(-0.35, 3.05, 5.65);
+            _camGoalTarget.set(-0.25, 1.65, -0.14);
           } else {
             _camGoalPos.set(-0.35, 3.25, 5.85);
             _camGoalTarget.set(-0.25, 1.95, -0.14);
@@ -1194,8 +1473,8 @@ export function BrewRitual3DCanvas({
           _camGoalTarget.set(0.0, 1.25, -0.08);
         } else if (isAgitating) {
           if (equipment === 'clever') {
-            _camGoalPos.set(-0.65, 2.85, 5.55);
-            _camGoalTarget.set(-1.15, 1.15, -0.12);
+            _camGoalPos.set(0.25, 2.95, 5.1);
+            _camGoalTarget.set(0.0, 1.5, -0.14);
           } else if (equipment === 'frenchpress') {
             _camGoalPos.set(0.35, 2.95, 5.1);
             _camGoalTarget.set(0.0, 1.45, -0.12);
@@ -1205,8 +1484,8 @@ export function BrewRitual3DCanvas({
           }
         } else if (isWaiting) {
           if (equipment === 'clever') {
-            _camGoalPos.set(-0.85, 2.45, 5.65);
-            _camGoalTarget.set(-0.95, 1.05, -0.12);
+            _camGoalPos.set(-0.45, 2.45, 5.25);
+            _camGoalTarget.set(0.05, 1.25, -0.08);
           } else {
             _camGoalPos.set(-0.45, 2.55, 5.25);
             _camGoalTarget.set(0.08, 1.28, -0.06);
@@ -1227,7 +1506,9 @@ export function BrewRitual3DCanvas({
       renderer.render(scene, camera);
 
       if (isSoftwareGl) {
-        afterDraw(tick);
+        pendingFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        frameId = window.setTimeout(pollFrame, 5);
       } else {
         frameId = window.requestAnimationFrame(tick);
       }
@@ -1238,6 +1519,7 @@ export function BrewRitual3DCanvas({
       if (document.hidden) {
         window.cancelAnimationFrame(frameId);
         window.clearTimeout(frameId);
+        clearFence();
       } else {
         lastTime = performance.now();
         tick();
@@ -1252,13 +1534,15 @@ export function BrewRitual3DCanvas({
     return () => {
       disposed = true;
       applyAmbianceRef.current = null;
+      scaleDisplayRef.current = null;
+      cupScaleDisplayRef.current = null;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
+      clearFence();
       resizeObserver.disconnect();
       controls.removeEventListener('start', onControlStart);
       controls.dispose();
-      streamGeo.dispose();
       liquidGeo.dispose();
       rig.dispose();
       textures.dispose();
@@ -1267,7 +1551,16 @@ export function BrewRitual3DCanvas({
     };
   }, [equipment]);
 
-  const statusTitle =
+  useEffect(() => {
+    scaleDisplayRef.current?.(formatTime(elapsedSec), effectiveScaleWeight, effectiveScaleLabel);
+  }, [equipment, elapsedSec, effectiveScaleWeight, effectiveScaleLabel]);
+
+  useEffect(() => {
+    cupScaleDisplayRef.current?.(0, shownVessels.cups[0].scaleWeightGrams, shownVessels.cups[0].scaleLabel);
+    cupScaleDisplayRef.current?.(1, shownVessels.cups[1].scaleWeightGrams, shownVessels.cups[1].scaleLabel);
+  }, [equipment, shownVessels]);
+
+  const statusTitle = activeVesselMode ? t.vesselStage[activeVesselMode.stage].scene :
     effectivePhase === 'idle'
       ? t.sceneIdleTitle
       : effectivePhase === 'dosing'
@@ -1290,7 +1583,7 @@ export function BrewRitual3DCanvas({
                   : t.sceneWaitingTitle
                 : t.sceneReadyTitle;
 
-  const statusIcon =
+  const statusIcon = activeVesselMode ? activeVesselMode.icon :
     effectivePhase === 'idle'
       ? 'coffee_maker'
       : effectivePhase === 'dosing'
@@ -1323,9 +1616,18 @@ export function BrewRitual3DCanvas({
           { id: 'ready', label: t.sceneModeReady },
         ];
 
+  for (const mode of vesselPreviewModes) {
+    if (milestones.some((m) => m.stageKind === mode.stage)) {
+      modeButtons.splice(modeButtons.length - 1, 0, { id: mode.phase, label: t.vesselStage[mode.stage].mode });
+    }
+  }
+
   return (
     <div
       data-testid="brew-3d-stage"
+      data-cup-visible={shownVessels.cupVisible}
+      data-carafe-ice={shownVessels.carafeHasIce}
+      data-cup-ice={shownVessels.cupHasIce}
       data-equipment={equipment}
       data-phase={effectivePhase}
       data-subphase={activeBloomWait ? 'bloom_wait' : activePourWait ? 'pour_wait' : effectivePhase}
@@ -1418,7 +1720,7 @@ export function BrewRitual3DCanvas({
         <div
           role="group"
           aria-label="3D brew state controls"
-          className="flex items-center gap-1 p-1 rounded-full bg-[#fcf9f4]/95 border border-outline-variant/50 shadow-md overflow-x-auto no-scrollbar"
+          className="flex max-w-full items-center gap-1 p-1 rounded-full bg-[#fcf9f4]/95 border border-outline-variant/50 shadow-md overflow-x-auto no-scrollbar"
         >
           {modeButtons.map((btn) => {
             const active = previewOverride === btn.id;

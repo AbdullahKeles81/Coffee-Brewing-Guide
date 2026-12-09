@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { celsiusToFahrenheit, formatBrewDateTime } from '../lib/brewMath.ts';
+import { celsiusToFahrenheit, formatBrewDateTime, formatWaterAmount, parseDurationToSeconds } from '../lib/brewMath.ts';
 import { getLocalizedLogFields } from '../lib/baristaGuides.ts';
 import { StickerStudioModal } from './StickerStudioModal.tsx';
 import { Icon } from './Icon.tsx';
@@ -61,7 +61,7 @@ export function BrewLogView({
       return;
     }
     const cGrams = Math.max(5, parseFloat(coffeeGrams) || 15);
-    const wGrams = Math.max(50, parseInt(waterGrams, 10) || 250);
+    const wGrams = Math.max(50, parseFloat(waterGrams) || 250);
     const tC = Math.min(100, Math.max(75, parseInt(tempC, 10) || 93));
     const sc = Math.min(10, Math.max(1, parseFloat(score) || 9.0));
     const labelMap: Record<string, string> = {
@@ -73,6 +73,7 @@ export function BrewLogView({
     const trimmedNotes = notes.trim();
     const now = new Date();
     const formattedDate = formatBrewDateTime(now);
+    const cleanDuration = durationLabel.trim() || '03:00';
     const entry: BrewLogEntry = {
       id: `log_${Date.now()}`,
       score: sc,
@@ -82,8 +83,8 @@ export function BrewLogView({
       brewedAt: now.toISOString(),
       dateLabel: formattedDate,
       dateLabelTr: formattedDate,
-      durationSec: 180,
-      durationLabel: durationLabel.trim() || '03:00',
+      durationSec: parseDurationToSeconds(cleanDuration),
+      durationLabel: cleanDuration,
       coffeeGrams: cGrams,
       waterGrams: wGrams,
       tempC: tC,
@@ -109,7 +110,7 @@ export function BrewLogView({
       title: `${entry.coffeeName} · ${entry.methodLabel}`,
       desc: loc.notes,
       ratio: entry.ratio,
-      dose: `${entry.coffeeGrams.toFixed(1)}g → ${entry.waterGrams}g`,
+      dose: `${entry.coffeeGrams.toFixed(1)}g → ${formatWaterAmount(entry.finalWaterGrams ?? entry.waterGrams)}g`,
       grind: entry.grind,
       grindNote: loc.grind,
       time: entry.durationLabel,
@@ -233,7 +234,7 @@ export function BrewLogView({
                 <div className="flex items-center justify-between gap-2 bg-surface-container-low rounded-lg px-3.5 py-2">
                   <div className="flex items-center gap-2 font-mono text-[11px] text-on-surface-variant tabular-nums flex-wrap">
                     <span>
-                      {entry.coffeeGrams.toFixed(1)}g → {entry.waterGrams}g
+                      {entry.coffeeGrams.toFixed(1)}g → {formatWaterAmount(entry.finalWaterGrams ?? entry.waterGrams)}g
                     </span>
                     <span>•</span>
                     <span>

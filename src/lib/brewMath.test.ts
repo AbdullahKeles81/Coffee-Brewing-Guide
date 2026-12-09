@@ -19,12 +19,14 @@ import {
   deriveBrewVisualPhase,
   normalizeEquipmentKind,
   CARAFE_CAPACITY_ML,
+  CUP_CAPACITY_ML,
   calculateVesselFillRatio,
   resolveActiveStepSubPhase,
   resolveSessionScaleState,
   computeBrewStateAtElapsedSec,
+  computeVesselVisualState,
 } from './brewMath.ts';
-import { POUR_SEQUENCE_PRESETS, createDefaultStepForKind } from './pourSequences.ts';
+import { POUR_SEQUENCE_PRESETS, createDefaultStepForKind, compileSequenceToMilestones } from './pourSequences.ts';
 
 test('calculateRatioBreakdown matches V60 standard 20g @ 1:15 = 300ml', () => {
   const b = calculateRatioBreakdown(20.0, 15.0);
@@ -543,3 +545,452 @@ test('linked recipe form math helpers compute clean rounded water, ratio, and in
 });
 
 
+
+test('ice counts, cup visibility and dripper parking replay independently at every boundary', () => {
+  for (const targets of [['carafe'], ['cup'], ['cup', 'cup'], ['carafe', 'carafe'], ['carafe', 'cup']] as const) {
+    const make = createDefaultStepForKind;
+    const steps = [make('add_ice', 'v60', targets[0]), make('dose_coffee', 'v60'), make('pour_water', 'v60')];
+    for (const target of targets.slice(1)) steps.push(make('add_ice', 'v60', target));
+    steps.push(make('serve_cup', 'v60'));
+    const milestones = compileSequenceToMilestones({ ...POUR_SEQUENCE_PRESETS[0], steps }, 20, 300);
+    const stateAt = (idx: number, started = true, complete = false) => computeVesselVisualState({
+      milestones, activeStepIdx: idx, elapsedSec: milestones[idx].startSec,
+      hasStarted: started, isComplete: complete, brewWaterGrams: 300,
+    });
+    assert.equal(stateAt(0, false).cupVisible, false);
+    assert.equal(stateAt(0, false).carafeHasIce, false);
+    let carafeCount = 0;
+    let cupCount = 0;
+    milestones.forEach((m, idx) => {
+      if (m.stageKind === 'add_ice') {
+        if (m.targetVessel === 'cup') cupCount++;
+        else carafeCount++;
+      }
+      const state = stateAt(idx);
+      assert.equal(state.carafeHasIce, carafeCount > 0);
+      assert.equal(state.cupHasIce, cupCount > 0);
+      assert.equal(state.carafeIceAddCount, carafeCount);
+      assert.equal(state.cupIceAddCount, cupCount);
+      assert.equal(state.cupVisible, cupCount > 0 || m.stageKind === 'serve_cup');
+      if (idx === 0) assert.equal(state.dripperShouldPark, targets[0] === 'carafe');
+      if (idx === 1 || idx === 2) assert.equal(state.dripperShouldPark, false);
+    });
+    const complete = stateAt(0, true, true);
+    assert.equal(complete.carafeIceAddCount, carafeCount);
+    assert.equal(complete.cupIceAddCount, cupCount);
+    assert.equal(complete.carafeHasIce, carafeCount > 0);
+    assert.equal(complete.cupHasIce, cupCount > 0);
+    assert.ok(complete.cupVisible && complete.hasServedCup && complete.dripperShouldPark);
+    assert.equal(complete.activeTargetVessel, null);
+  }
+});
+
+test('bypass, serving and ice retain released liquid, plunge state and on-scale weight', () => {
+  for (const equipment of ['clever', 'frenchpress'] as const) {
+    const finish = equipment === 'clever' ? 'release' : 'plunge';
+    const kinds = ['dose_coffee', 'pour_water', finish, 'bypass_water', 'add_ice', 'serve_cup', 'bypass_water'] as const;
+    const steps = kinds.map((kind, i) => createDefaultStepForKind(kind, equipment, i === 6 ? 'cup' : 'carafe'));
+    const milestones = compileSequenceToMilestones({ ...POUR_SEQUENCE_PRESETS[0], equipment, steps }, 20, 300);
+    const targetDurationSec = milestones[6].endSec;
+    const weights = [325, 400, 450, 450];
+    const phases = ['bypass_water', 'adding_ice', 'serving', 'bypass_water'];
+    for (let idx = 3; idx <= 6; idx++) {
+      const activeStep = milestones[idx];
+      const elapsedSec = (activeStep.startSec + activeStep.endSec) / 2;
+      const currentWeight = computeBrewStateAtElapsedSec({ elapsedSec, milestones, targetDurationSec, waterGrams: 300 }).currentWeightGrams;
+      assert.equal(currentWeight, weights[idx - 3]);
+      assert.equal(resolveSessionScaleState({ hasStarted: true, milestones, activeStepIdx: idx, coffeeGrams: 20, currentWeight }).displayWeightGrams, currentWeight);
+      assert.equal(deriveBrewVisualPhase({ hasStarted: true, isReady: false, isRunning: true, activeStep, currentWeight, elapsedSec }), phases[idx - 3]);
+      const state = computeVesselVisualState({ milestones, activeStepIdx: idx, elapsedSec, hasStarted: true, isComplete: false, brewWaterGrams: 300, equipment });
+      assert.equal(state.activeStepProgress, 0.5);
+      assert.equal(state.activeTargetVessel, idx >= 5 ? 'cup' : 'carafe');
+      assert.equal(state.hasCompletedRelease, finish === 'release');
+      assert.equal(state.hasCompletedPlunge, finish === 'plunge');
+      assert.equal(state.carafeBypassAddedMl, idx === 3 ? 25 : 50);
+      assert.equal(state.carafeIceGrams, idx === 3 ? 0 : idx === 4 ? 50 : 100);
+      assert.equal(state.cupBypassAddedMl, idx === 6 ? 25 : 0);
+      assert.equal(state.cupCount, idx >= 5 ? 2 : 0);
+      const served = idx === 5 ? 225 : idx === 6 ? 450 : 0;
+      const carafeVol = idx === 3 ? 325 : idx === 4 ? 400 : 450;
+      assert.equal(state.carafeServedFraction, Math.min(0.96, served / carafeVol));
+      const expectedFill = idx === 5 ? (225 / CUP_CAPACITY_ML) / 2 : idx === 6 ? ((225 + 25) / CUP_CAPACITY_ML + 225 / CUP_CAPACITY_ML) / 2 : 0;
+      assert.ok(Math.abs(state.cupFillProgress - expectedFill) < 1e-9);
+    }
+    assert.equal(computeBrewStateAtElapsedSec({ elapsedSec: targetDurationSec, milestones, targetDurationSec, waterGrams: 300 }).currentWeightGrams, 450);
+    const complete = computeVesselVisualState({ milestones, activeStepIdx: 0, elapsedSec: 0, hasStarted: true, isComplete: true, brewWaterGrams: 300, equipment });
+    assert.equal(complete.cups[0].servedMl, 225);
+    assert.equal(complete.cups[1].servedMl, 225);
+    assert.equal(complete.cups[0].bypassAddedMl, 25);
+    assert.equal(complete.cups[1].bypassAddedMl, 25);
+    assert.equal(complete.carafeServedFraction, 0.96);
+  }
+});
+
+test('successive serves share the available coffee and respect cup capacity after bypass', () => {
+  const steps = [createDefaultStepForKind('pour_water', 'v60'),
+    { ...createDefaultStepForKind('bypass_water', 'v60', 'cup'), amountGrams: 200 },
+    createDefaultStepForKind('serve_cup', 'v60'), createDefaultStepForKind('serve_cup', 'v60')];
+  const milestones = compileSequenceToMilestones({ ...POUR_SEQUENCE_PRESETS[0], steps }, 20, 400);
+  const firstServe = computeVesselVisualState({ milestones, activeStepIdx: 2, hasStarted: true,
+    isComplete: false, elapsedSec: milestones[2].endSec, brewWaterGrams: 400 });
+  assert.equal(firstServe.cupCount, 2);
+  assert.equal(firstServe.cups[0].servedMl, 200);
+  assert.equal(firstServe.cups[0].bypassAddedMl, 100);
+  assert.equal(firstServe.cups[1].servedMl, 0);
+  assert.equal(firstServe.cups[1].bypassAddedMl, 100);
+  assert.equal(firstServe.cupFillProgress, (300 / CUP_CAPACITY_ML + 100 / CUP_CAPACITY_ML) / 2);
+  assert.equal(firstServe.carafeServedFraction, 200 / 400);
+
+  const secondServe = computeVesselVisualState({ milestones, activeStepIdx: 3, hasStarted: true,
+    isComplete: false, elapsedSec: milestones[3].endSec, brewWaterGrams: 400 });
+  assert.equal(secondServe.cups[1].servedMl, 200);
+  assert.equal(secondServe.cupFillProgress, 300 / CUP_CAPACITY_ML);
+  assert.equal(secondServe.carafeServedFraction, 0.96);
+});
+
+test('water-first scale tares the poured water and shows only subsequent carafe bypass', () => {
+  const steps = (['pour_water', 'dose_coffee', 'steep', 'bypass_water', 'bypass_water'] as const)
+    .map((kind, i) => createDefaultStepForKind(kind, 'clever', i === 4 ? 'cup' : 'carafe'));
+  const milestones = compileSequenceToMilestones({ ...POUR_SEQUENCE_PRESETS[0], equipment: 'clever', steps }, 20, 300);
+  const scaleAt = (idx: number, elapsedSec: number) => {
+    const { currentWeightGrams } = computeBrewStateAtElapsedSec({
+      milestones, elapsedSec, targetDurationSec: milestones[4].endSec, waterGrams: 300,
+    });
+    return resolveSessionScaleState({ milestones, activeStepIdx: idx, coffeeGrams: 20, hasStarted: true, currentWeight: currentWeightGrams });
+  };
+  assert.equal(scaleAt(1, milestones[1].startSec).displayWeightGrams, 320);
+  assert.deepEqual(scaleAt(2, milestones[2].startSec), { displayWeightGrams: 0, isTaredAfterDose: true, isJustTared: true });
+  assert.deepEqual(scaleAt(3, (milestones[3].startSec + milestones[3].endSec) / 2),
+    { displayWeightGrams: 25, isTaredAfterDose: true, isJustTared: false });
+  assert.equal(scaleAt(4, milestones[4].endSec).displayWeightGrams, 50);
+});
+
+test('vessel replay clamps the active index and remembers each ice addition in one vessel', () => {
+  for (const target of ['cup', 'carafe'] as const) {
+    const steps = Array.from({ length: 3 }, () => createDefaultStepForKind('add_ice', 'v60', target));
+    const milestones = compileSequenceToMilestones({ ...POUR_SEQUENCE_PRESETS[0], steps }, 20, 300);
+    const stateAt = (activeStepIdx: number, hasStarted = true) => computeVesselVisualState({
+      milestones, activeStepIdx, hasStarted, elapsedSec: milestones[2].endSec, isComplete: false, brewWaterGrams: 300,
+    });
+    const idle = stateAt(-1, false);
+    assert.equal(idle.cupVisible || idle.cupHasIce || idle.carafeHasIce, false);
+    const first = stateAt(-1);
+    assert.deepEqual(first, stateAt(0));
+    assert.equal(first.activeTargetVessel, target);
+    const count = target === 'cup' ? 'cupIceAddCount' : 'carafeIceAddCount';
+    assert.deepEqual([-1, 1, 2, 3].map((idx) => stateAt(idx)[count]), [1, 2, 3, 3]);
+  }
+});
+
+test('serving without a brew pour transfers only the available carafe bypass', () => {
+  for (const bypassMl of [0, 100]) {
+    const serve = createDefaultStepForKind('serve_cup', 'v60');
+    const steps = bypassMl ? [{ ...createDefaultStepForKind('bypass_water', 'v60'), amountGrams: bypassMl }, serve] : [serve];
+    const milestones = compileSequenceToMilestones({ ...POUR_SEQUENCE_PRESETS[0], steps }, 20, 300);
+    const state = computeVesselVisualState({ milestones, activeStepIdx: steps.length - 1, hasStarted: true,
+      elapsedSec: milestones.at(-1)!.endSec, isComplete: false, brewWaterGrams: 0 });
+    assert.equal(state.cupVisible, true);
+    assert.equal(state.cupCount, 1);
+    assert.equal(state.carafeBypassAddedMl, bypassMl);
+    assert.equal(state.cupFillProgress, bypassMl / CUP_CAPACITY_ML);
+    assert.equal(state.carafeServedFraction, bypassMl ? 0.96 : 0);
+  }
+});
+
+test('CUP_CAPACITY_ML is 350 and 2-cup rule splits 600 ml into 300/350 per cup on single serve', () => {
+  assert.equal(CUP_CAPACITY_ML, 350);
+  const steps = [
+    createDefaultStepForKind('pour_water', 'v60'),
+    createDefaultStepForKind('serve_cup', 'v60'),
+  ];
+  const milestones = compileSequenceToMilestones({ ...POUR_SEQUENCE_PRESETS[0], steps }, 40, 600);
+  const serve = milestones[1];
+  const dur = serve.endSec - serve.startSec;
+
+  const q1 = computeVesselVisualState({
+    milestones, activeStepIdx: 1, elapsedSec: serve.startSec + dur * 0.25,
+    hasStarted: true, isComplete: false, brewWaterGrams: 600,
+  });
+  assert.equal(q1.cupCount, 2);
+  assert.equal(q1.activeCupIndex, 0);
+  assert.equal(q1.cups[0].servedMl, 150);
+  assert.equal(q1.cups[1].servedMl, 0);
+  assert.equal(q1.cups[0].scaleLabel, 'SERVE');
+
+  const q3 = computeVesselVisualState({
+    milestones, activeStepIdx: 1, elapsedSec: serve.startSec + dur * 0.75,
+    hasStarted: true, isComplete: false, brewWaterGrams: 600,
+  });
+  assert.equal(q3.activeCupIndex, 1);
+  assert.equal(q3.cups[0].servedMl, 300);
+  assert.equal(q3.cups[1].servedMl, 150);
+  assert.equal(q3.cups[0].scaleLabel, 'DONE');
+  assert.equal(q3.cups[1].scaleLabel, 'SERVE');
+
+  const done = computeVesselVisualState({
+    milestones, activeStepIdx: 1, elapsedSec: serve.endSec,
+    hasStarted: true, isComplete: true, brewWaterGrams: 600,
+  });
+  assert.equal(done.activeCupIndex, null);
+  assert.equal(done.cups[0].servedMl, 300);
+  assert.equal(done.cups[1].servedMl, 300);
+  assert.equal(done.cups[0].fillProgress, 300 / 350);
+  assert.equal(done.cups[1].fillProgress, 300 / 350);
+  assert.equal(done.cups[0].scaleWeightGrams, 300);
+  assert.equal(done.cups[1].scaleWeightGrams, 300);
+  assert.equal(done.cups[0].scaleLabel, 'DONE');
+  assert.equal(done.cups[1].scaleLabel, 'DONE');
+});
+
+test('2+ cup ice and serve steps alternate Cup 0 and Cup 1', () => {
+  const steps = [
+    createDefaultStepForKind('add_ice', 'v60', 'cup'),
+    createDefaultStepForKind('add_ice', 'v60', 'cup'),
+    createDefaultStepForKind('pour_water', 'v60'),
+    createDefaultStepForKind('serve_cup', 'v60'),
+    createDefaultStepForKind('serve_cup', 'v60'),
+  ];
+  const milestones = compileSequenceToMilestones({ ...POUR_SEQUENCE_PRESETS[0], steps }, 20, 300);
+
+  const ice1 = computeVesselVisualState({
+    milestones, activeStepIdx: 0, elapsedSec: milestones[0].endSec,
+    hasStarted: true, isComplete: false, brewWaterGrams: 300,
+  });
+  assert.equal(ice1.cupCount, 2);
+  assert.equal(ice1.activeCupIndex, 0);
+  assert.equal(ice1.cups[0].iceGrams, 60);
+  assert.equal(ice1.cups[1].iceGrams, 0);
+  assert.equal(ice1.cups[0].scaleLabel, 'ICE');
+
+  const ice2 = computeVesselVisualState({
+    milestones, activeStepIdx: 1, elapsedSec: milestones[1].endSec,
+    hasStarted: true, isComplete: false, brewWaterGrams: 300,
+  });
+  assert.equal(ice2.activeCupIndex, 1);
+  assert.equal(ice2.cups[0].iceGrams, 60);
+  assert.equal(ice2.cups[1].iceGrams, 60);
+
+  const done = computeVesselVisualState({
+    milestones, activeStepIdx: 4, elapsedSec: milestones[4].endSec,
+    hasStarted: true, isComplete: true, brewWaterGrams: 300,
+  });
+  assert.equal(done.cups[0].servedMl, 150);
+  assert.equal(done.cups[1].servedMl, 150);
+  assert.equal(done.cups[0].scaleWeightGrams, 210);
+  assert.equal(done.cups[1].scaleWeightGrams, 210);
+});
+
+test('Clever Dripper scale ownership and weight continuity across iced water-first brew', () => {
+  const steps = [
+    createDefaultStepForKind('add_ice', 'clever', 'carafe'),
+    createDefaultStepForKind('pour_water', 'clever'),
+    createDefaultStepForKind('dose_coffee', 'clever'),
+    createDefaultStepForKind('steep', 'clever'),
+    createDefaultStepForKind('release', 'clever'),
+    createDefaultStepForKind('serve_cup', 'clever'),
+  ];
+  const milestones = compileSequenceToMilestones({ ...POUR_SEQUENCE_PRESETS[4], equipment: 'clever', steps }, 20, 200);
+  const totalDur = milestones[5].endSec;
+
+  const vesselAt = (idx: number, elapsedSec: number, complete = false, started = true) =>
+    computeVesselVisualState({
+      milestones, activeStepIdx: idx, elapsedSec, hasStarted: started,
+      isComplete: complete, brewWaterGrams: 200, equipment: 'clever',
+    });
+
+  const scaleAt = (idx: number, elapsedSec: number) => {
+    const { currentWeightGrams } = computeBrewStateAtElapsedSec({
+      milestones, elapsedSec, targetDurationSec: totalDur, waterGrams: 200,
+    });
+    return resolveSessionScaleState({
+      hasStarted: true, milestones, activeStepIdx: idx,
+      currentWeight: currentWeightGrams, coffeeGrams: 20, equipment: 'clever',
+    });
+  };
+
+  assert.equal(vesselAt(0, 0, false, false).cleverCarafeOnScale, false);
+  assert.equal(vesselAt(0, (milestones[0].startSec + milestones[0].endSec) / 2).cleverCarafeOnScale, true);
+  assert.equal(scaleAt(0, (milestones[0].startSec + milestones[0].endSec) / 2).displayWeightGrams, 50);
+  assert.equal(vesselAt(1, milestones[1].pourEndSec!).cleverCarafeOnScale, false);
+  assert.equal(scaleAt(1, milestones[1].pourEndSec!).displayWeightGrams, 200);
+  assert.equal(vesselAt(2, milestones[2].startSec).cleverCarafeOnScale, false);
+  assert.equal(scaleAt(2, milestones[2].startSec).displayWeightGrams, 220);
+  assert.equal(vesselAt(3, milestones[3].startSec).cleverCarafeOnScale, false);
+  assert.deepEqual(scaleAt(3, milestones[3].startSec), {
+    displayWeightGrams: 0, isTaredAfterDose: true, isJustTared: true,
+  });
+  assert.equal(vesselAt(4, milestones[4].startSec).cleverCarafeOnScale, true);
+  assert.equal(scaleAt(4, milestones[4].startSec).displayWeightGrams, 300);
+  assert.equal(vesselAt(5, milestones[5].startSec).cleverCarafeOnScale, true);
+  assert.equal(scaleAt(5, milestones[5].startSec).displayWeightGrams, 300);
+  assert.equal(vesselAt(5, totalDur, true).cleverCarafeOnScale, true);
+});
+
+test('multi-cup iced Clever recipe scales carafe and cup ice cleanly without double-scaling on replay', () => {
+  const base = POUR_SEQUENCE_PRESETS.find((p) => p.id === 'clever_water_first')!;
+  const icedSeq = {
+    ...base,
+    steps: [
+      { ...createDefaultStepForKind('add_ice', 'clever', 'carafe'), amountGrams: 150 },
+      createDefaultStepForKind('pour_water', 'clever'),
+      createDefaultStepForKind('dose_coffee', 'clever'),
+      createDefaultStepForKind('steep', 'clever'),
+      createDefaultStepForKind('release', 'clever'),
+      { ...createDefaultStepForKind('add_ice', 'clever', 'cup'), amountGrams: 50 },
+      createDefaultStepForKind('serve_cup', 'clever'),
+    ],
+  };
+
+  // 1-cup session: 20g coffee, 200g water, 150g carafe ice, 50g cup ice -> 1 cup (50g ice + 350ml coffee)
+  const session1 = createSessionConfig({
+    title: 'Iced Clever',
+    subtitle: 'Single Cup',
+    methodId: 'clever',
+    methodLabel: 'Clever Dripper',
+    coffeeGrams: 20,
+    waterGrams: 200,
+    tempC: 95,
+    grindLabel: 'Medium',
+    grindDetail: '',
+    roastName: 'Ethiopia',
+    pourSequence: icedSeq,
+    cupCount: 1,
+  });
+  assert.equal(session1.cupCount, undefined);
+  assert.equal(session1.milestones[0].amountGrams, 150);
+  assert.equal(session1.milestones[4].targetWeightGrams, 350);
+  const v1 = computeVesselVisualState({
+    milestones: session1.milestones,
+    activeStepIdx: 6,
+    elapsedSec: session1.milestones[6].endSec,
+    hasStarted: true,
+    isComplete: true,
+    brewWaterGrams: session1.waterGrams,
+    equipment: 'clever',
+    requestedCups: session1.cupCount,
+  });
+  assert.equal(v1.cupCount, 1);
+  assert.equal(v1.carafeIceGrams, 150);
+  assert.equal(v1.cups[0].iceGrams, 50);
+  assert.equal(v1.cups[0].servedMl, 350);
+
+  // 2-cup session: 40g coffee, 400g water, 300g carafe ice, 100g cup ice -> 2 cups (50g ice + 350ml coffee each = 400g)
+  const session2 = createSessionConfig({
+    title: 'Iced Clever',
+    subtitle: '2 Cups',
+    methodId: 'clever',
+    methodLabel: 'Clever Dripper',
+    coffeeGrams: 40,
+    waterGrams: 400,
+    tempC: 95,
+    grindLabel: 'Medium',
+    grindDetail: '',
+    roastName: 'Ethiopia',
+    pourSequence: icedSeq,
+    cupCount: 2,
+  });
+  assert.equal(session2.cupCount, 2);
+  assert.equal(session2.milestones[0].amountGrams, 300);
+  assert.equal(session2.milestones[5].amountGrams, 100);
+  assert.equal(session2.milestones[4].targetWeightGrams, 700);
+
+  // During Clever water pour (step 1), scale reads 0 -> 400g (excluding 300g off-scale carafe ice)
+  const pourEndWeight = computeBrewStateAtElapsedSec({
+    elapsedSec: session2.milestones[1].pourEndSec!,
+    milestones: session2.milestones,
+    targetDurationSec: session2.targetDurationSec,
+    waterGrams: session2.waterGrams,
+  }).currentWeightGrams;
+  assert.equal(
+    resolveSessionScaleState({
+      hasStarted: true,
+      milestones: session2.milestones,
+      activeStepIdx: 1,
+      currentWeight: pourEndWeight,
+      coffeeGrams: session2.coffeeGrams,
+      equipment: 'clever',
+    }).displayWeightGrams,
+    400
+  );
+
+  const v2 = computeVesselVisualState({
+    milestones: session2.milestones,
+    activeStepIdx: 6,
+    elapsedSec: session2.milestones[6].endSec,
+    hasStarted: true,
+    isComplete: true,
+    brewWaterGrams: session2.waterGrams,
+    equipment: 'clever',
+    requestedCups: session2.cupCount,
+  });
+  assert.equal(v2.cupCount, 2);
+  assert.equal(v2.carafeIceGrams, 300);
+  assert.equal(v2.cups[0].iceGrams, 50);
+  assert.equal(v2.cups[1].iceGrams, 50);
+  assert.equal(v2.cups[0].servedMl, 350);
+  assert.equal(v2.cups[1].servedMl, 350);
+  assert.equal(v2.cups[0].scaleWeightGrams, 400);
+  assert.equal(v2.cups[1].scaleWeightGrams, 400);
+
+  // Replaying logged pourSequence without cupCount does not double-scale
+  const replay = createSessionConfig({
+    title: 'Replay',
+    subtitle: 'Ethiopia',
+    methodId: 'clever',
+    methodLabel: 'Clever Dripper',
+    coffeeGrams: session2.coffeeGrams,
+    waterGrams: session2.waterGrams,
+    tempC: 95,
+    grindLabel: 'Medium',
+    grindDetail: '',
+    roastName: 'Ethiopia',
+    pourSequence: session2.pourSequence,
+  });
+  assert.equal(replay.milestones[0].amountGrams, 300);
+  assert.equal(replay.milestones[5].amountGrams, 100);
+});
+
+test('requestedCups: 2 renders 2 cups with full per-cup ice even when total yield <= CUP_CAPACITY_ML', () => {
+  const base = POUR_SEQUENCE_PRESETS[0];
+  const smallIcedSeq = {
+    ...base,
+    steps: [
+      createDefaultStepForKind('dose_coffee', 'v60'),
+      { ...createDefaultStepForKind('pour_water', 'v60'), waterPct: 100 },
+      { ...createDefaultStepForKind('add_ice', 'v60', 'cup'), amountGrams: 50 },
+      createDefaultStepForKind('serve_cup', 'v60'),
+    ],
+  };
+
+  const session = createSessionConfig({
+    title: 'Small 2-Cup Iced',
+    subtitle: '2 Cups',
+    methodId: 'v60',
+    methodLabel: 'Hario V60',
+    coffeeGrams: 20,
+    waterGrams: 300,
+    tempC: 93,
+    grindLabel: 'Med-Fine',
+    grindDetail: '',
+    roastName: 'Ethiopia',
+    pourSequence: smallIcedSeq,
+    cupCount: 2,
+  });
+
+  const vessels = computeVesselVisualState({
+    milestones: session.milestones,
+    activeStepIdx: 3,
+    elapsedSec: session.milestones[3].endSec,
+    hasStarted: true,
+    isComplete: true,
+    brewWaterGrams: session.waterGrams,
+    equipment: 'v60',
+    requestedCups: session.cupCount,
+  });
+
+  assert.equal(vessels.cupCount, 2);
+  assert.equal(vessels.cups[0].iceGrams, 50);
+  assert.equal(vessels.cups[1].iceGrams, 50);
+  assert.equal(vessels.cups[0].servedMl, 150);
+  assert.equal(vessels.cups[1].servedMl, 150);
+});

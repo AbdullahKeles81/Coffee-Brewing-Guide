@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMilestonesForBrew } from './brewMath.ts';
+import { compileSequenceToMilestones, createDefaultStepForKind, getDefaultSequenceForEquipment } from './pourSequences.ts';
 import {
   formatVoiceCallout,
   resolveBrewTickCue,
@@ -135,3 +136,69 @@ test('resolveBrewTickCue emits wait/bloom cue at pourEndSec and formats EN/TR vo
   assert.match(enWaitPhrase || '', /wait/i);
 });
 
+
+test('ice, bypass and serving cues announce the vessel and amount in each language', () => {
+  const base = buildMilestonesForBrew(20, 300, 'v60', 180)[0];
+  for (const [stageKind, cue] of [['add_ice', 'ice'], ['bypass_water', 'bypass'], ['serve_cup', 'serve']] as const) {
+    assert.equal(stageKindToCueKind(stageKind), cue);
+    for (const targetVessel of ['cup', 'carafe'] as const) {
+      const opts = { coffeeGrams: 20, equipment: 'frenchpress' as const, milestone: { ...base, stageKind, targetVessel, amountGrams: 75 } };
+      const en = formatVoiceCallout(cue, 'en', opts) ?? '';
+      const tr = formatVoiceCallout(cue, 'tr', opts) ?? '';
+      if (cue === 'serve') {
+        assert.match(en, /French Press into the serving cup/);
+        assert.match(tr, /French Press’ten servis fincanına/);
+      } else {
+        assert.match(en, /75 grams/);
+        assert.match(tr, /75 gram/);
+        assert.match(en, targetVessel === 'carafe' ? /French Press/ : /serving cup/);
+        assert.match(tr, targetVessel === 'carafe' ? /French Press/ : /fincanına/);
+        assert.match(en, cue === 'ice' ? /ice/ : /hot water/);
+        assert.match(tr, cue === 'ice' ? /buz/ : /sıcak su/);
+      }
+    }
+  }
+});
+
+test('V60 and Clever voice cues name the carafe in English and Turkish', () => {
+  for (const equipment of ['v60', 'clever'] as const) {
+    const opts = { equipment, coffeeGrams: 20 };
+    assert.equal(formatVoiceCallout('ice', 'en', opts), 'Add 100 grams of ice to the carafe.');
+    assert.equal(formatVoiceCallout('ice', 'tr', opts), 'Sürahiye 100 gram buz ekleyin.');
+    assert.equal(formatVoiceCallout('bypass', 'en', opts), 'Dilute with 50 grams of hot water in the carafe.');
+    assert.equal(formatVoiceCallout('bypass', 'tr', opts), 'Seyreltmek için sürahiye 50 gram sıcak su ekleyin.');
+    assert.equal(formatVoiceCallout('serve', 'en', opts), 'Pour from the carafe into the serving cup.');
+    assert.equal(formatVoiceCallout('serve', 'tr', opts), 'Sürahiden servis fincanına dökün.');
+  }
+});
+
+test('tick cues enter ice, bypass and serving at their boundaries and never announce a bypass wait', () => {
+  const steps = (['pour_water', 'add_ice', 'bypass_water', 'serve_cup'] as const)
+    .map((kind) => createDefaultStepForKind(kind, 'v60'));
+  const milestones = compileSequenceToMilestones({ ...getDefaultSequenceForEquipment('v60'), steps }, 20, 300);
+  const duration = milestones[3].endSec;
+  for (const [idx, kind] of ['ice', 'bypass', 'serve'].entries()) {
+    assert.deepEqual(resolveBrewTickCue(milestones[idx].endSec, milestones, idx, duration),
+      { kind, stepIndex: idx + 1, milestone: milestones[idx + 1] });
+  }
+  const bypass = milestones[2];
+  for (let t = bypass.startSec; t <= bypass.endSec; t++) {
+    assert.notEqual(resolveBrewTickCue(t, milestones, 2, duration)?.kind, 'wait');
+  }
+});
+
+test('Clever carafe ice, release and serve cues emit cleanly without wait cues on add_ice', () => {
+  const steps = (['add_ice', 'pour_water', 'dose_coffee', 'steep', 'release', 'serve_cup'] as const)
+    .map((kind) => createDefaultStepForKind(kind, 'clever', 'carafe'));
+  const milestones = compileSequenceToMilestones({ ...getDefaultSequenceForEquipment('clever'), steps }, 20, 200);
+  const duration = milestones[5].endSec;
+  for (let t = milestones[0].startSec; t <= milestones[0].endSec; t++) {
+    assert.notEqual(resolveBrewTickCue(t, milestones, 0, duration)?.kind, 'wait');
+  }
+  assert.deepEqual(resolveBrewTickCue(milestones[3].endSec, milestones, 3, duration), {
+    kind: 'release', stepIndex: 4, milestone: milestones[4],
+  });
+  assert.deepEqual(resolveBrewTickCue(milestones[4].endSec, milestones, 4, duration), {
+    kind: 'serve', stepIndex: 5, milestone: milestones[5],
+  });
+});

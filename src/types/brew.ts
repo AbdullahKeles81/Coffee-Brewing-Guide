@@ -2,6 +2,8 @@ export type Language = 'en' | 'tr';
 
 export type TabId = 'brew' | 'calculator' | 'recipes' | 'log' | 'admin';
 
+export type BrewTargetVessel = 'carafe' | 'cup';
+
 export type BrewVisualPhase =
   | 'idle'
   | 'dosing'
@@ -9,6 +11,9 @@ export type BrewVisualPhase =
   | 'agitating'
   | 'waiting'
   | 'draining'
+  | 'adding_ice'
+  | 'bypass_water'
+  | 'serving'
   | 'ready';
 
 export type BrewEquipmentKind = 'v60' | 'clever' | 'frenchpress';
@@ -23,7 +28,10 @@ export type BrewStageKind =
   | 'break_crust'
   | 'steep'
   | 'release'
-  | 'plunge';
+  | 'plunge'
+  | 'add_ice'
+  | 'bypass_water'
+  | 'serve_cup';
 
 export type BrewStepSubPhase = 'idle' | 'pouring' | 'waiting' | 'active' | 'complete';
 
@@ -40,6 +48,8 @@ export interface PourSequenceStep {
   waitDurationSec?: number;
   /** Percentage of total water weight (0–100) for pour_water steps */
   waterPct?: number;
+  targetVessel?: BrewTargetVessel;
+  amountGrams?: number;
 }
 
 export interface PourSequence {
@@ -168,6 +178,8 @@ export interface BrewMilestone {
   /** Elapsed second when active pouring completes and wait/bloom phase begins */
   pourEndSec?: number;
   waterPct?: number;
+  targetVessel?: BrewTargetVessel;
+  amountGrams?: number;
 }
 
 export interface ActiveSessionConfig {
@@ -189,6 +201,7 @@ export interface ActiveSessionConfig {
   milestones: BrewMilestone[];
   pourSequenceName?: string;
   pourSequence?: PourSequence;
+  cupCount?: number;
 }
 
 export interface BrewLogEntry {
@@ -202,6 +215,8 @@ export interface BrewLogEntry {
   dateLabelTr?: string;
   durationSec: number;
   durationLabel: string;
+  /** Final on-scale water including carafe bypass. waterGrams remains the extraction recipe for replay. */
+  finalWaterGrams?: number;
   coffeeGrams: number;
   waterGrams: number;
   tempC: number;
@@ -213,6 +228,20 @@ export interface BrewLogEntry {
   pourSequenceName?: string;
   pourSequenceNameTr?: string;
   pourSequence?: PourSequence;
+}
+
+export const CUP_CAPACITY_ML = 350;
+
+export interface CupVisualState {
+  visible: boolean;
+  hasIce: boolean;
+  iceAddCount: number;
+  iceGrams: number;
+  servedMl: number;
+  bypassAddedMl: number;
+  fillProgress: number;
+  scaleWeightGrams: number;
+  scaleLabel: 'READY' | 'ICE' | 'BYPASS' | 'SERVE' | 'DONE';
 }
 
 export type StickerTemplate = 'roaster' | 'polaroid' | 'stamp';

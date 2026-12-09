@@ -4,6 +4,7 @@ import {
   calculateVesselFillRatio,
   celsiusToFahrenheit,
   computeBrewStateAtElapsedSec,
+  computeVesselVisualState,
   deriveBrewVisualPhase,
   formatBrewDateTime,
   formatTime,
@@ -27,7 +28,10 @@ import {
   type BrewCueKind,
 } from '../lib/brewAudioCues.ts';
 import {
+  defaultAdditionGrams,
   detectIngredientOrder,
+  formatVesselInstruction,
+  isVesselAddition,
   getAgitationKindFromStage,
   hasCoffeeBeenDosedAtStep,
 } from '../lib/pourSequences.ts';
@@ -171,7 +175,7 @@ export function ActiveBrewSessionView({
     if (voiceOn && kind !== 'countdown_tick' && kind !== 'start') {
       const phrase = formatVoiceCallout(kind, activeLang, {
         coffeeGrams: session.coffeeGrams,
-        milestone,
+        milestone, equipment,
       });
       speakBrewCue(phrase, activeLang);
     }
@@ -193,6 +197,11 @@ export function ActiveBrewSessionView({
   const isFinalStep = activeStepIdx >= milestones.length - 1;
   const isComplete = isBrewReady || (hasStarted && elapsedSec >= session.targetDurationSec && isFinalStep);
 
+  const finalWaterGrams = milestones[milestones.length - 1]?.targetWeightGrams ?? session.waterGrams;
+  const vesselState = computeVesselVisualState({
+    milestones, activeStepIdx, elapsedSec, hasStarted, isComplete, brewWaterGrams: session.waterGrams, equipment,
+    requestedCups: session.cupCount,
+  });
   const hasCoffeeDosed = hasCoffeeBeenDosedAtStep(milestones, activeStepIdx);
   const agitationKind = getAgitationKindFromStage(activeStep?.stageKind);
   const ingredientOrder = session.pourSequence
@@ -216,7 +225,9 @@ export function ActiveBrewSessionView({
     currentWeight,
     elapsedSec,
   });
-  const fillProgress = calculateVesselFillRatio(currentWeight);
+  const fillProgress = calculateVesselFillRatio(
+    Math.max(0, currentWeight - vesselState.carafeBypassAddedMl - vesselState.carafeIceGrams)
+  );
 
   // Display live weight on both the UI card AND the 3D digital scale OLED (tared to 0g after coffee dosing)
   const scaleState = resolveSessionScaleState({
@@ -225,6 +236,7 @@ export function ActiveBrewSessionView({
     activeStepIdx,
     currentWeight,
     coffeeGrams: session.coffeeGrams,
+    equipment,
   });
   const displayScaleWeight = scaleState.displayWeightGrams;
 
@@ -308,7 +320,7 @@ export function ActiveBrewSessionView({
           if (cueEvent.kind === 'complete') {
             startedAtMsRef.current = null;
             setIsRunning(false);
-            setCurrentWeight(session.waterGrams);
+            setCurrentWeight(finalWaterGrams);
             setIsBrewReady(true);
             triggerCue('complete');
             return;
@@ -369,7 +381,7 @@ export function ActiveBrewSessionView({
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', syncWallClock);
     };
-  }, [isRunning, milestones, session.waterGrams, session.targetDurationSec]);
+  }, [isRunning, milestones, session.waterGrams, session.targetDurationSec, finalWaterGrams]);
 
   const progressRatio = Math.min(elapsedSec / Math.max(1, session.targetDurationSec), 1);
   const dashOffset = RING_CIRCUMFERENCE * (1 - progressRatio);
@@ -385,8 +397,13 @@ export function ActiveBrewSessionView({
   const isInPourActiveSubPhase =
     hasStarted && !isComplete && activeStep.stageKind === 'pour_water' && stepSubPhase.subPhase === 'pouring';
 
-  const weightRemaining =
-    activeStep.pourAmountGrams > 0 && !isInPourWaitSubPhase
+  const isBypassOrCarafeIce =
+    activeStep.stageKind === 'bypass_water' ||
+    (activeStep.stageKind === 'add_ice' && (activeStep.targetVessel ?? 'carafe') === 'carafe');
+  const additionTargetGrams = activeStep.amountGrams ?? activeStep.pourAmountGrams ?? 0;
+  const weightRemaining = isBypassOrCarafeIce
+    ? Math.round(additionTargetGrams * (1 - vesselState.activeStepProgress))
+    : activeStep.pourAmountGrams > 0 && !isInPourWaitSubPhase
       ? Math.max(0, Math.round(activeStep.targetWeightGrams - currentWeight))
       : 0;
   const stepWeightSpan = Math.max(1, activeStep.targetWeightGrams - prevStepTarget);
@@ -394,7 +411,7 @@ export function ActiveBrewSessionView({
     ? 0
     : isInPourWaitSubPhase
       ? stepSubPhase.phaseProgressPct
-      : activeStep.pourAmountGrams === 0
+      : activeStep.pourAmountGrams === 0 || isBypassOrCarafeIce
         ? stepSubPhase.phaseProgressPct
         : Math.min(100, Math.max(0, ((currentWeight - prevStepTarget) / stepWeightSpan) * 100));
 
@@ -442,7 +459,7 @@ export function ActiveBrewSessionView({
         const firstCueKind = stageKindToCueKind(milestones[0].stageKind);
         const phrase = formatVoiceCallout(firstCueKind, lang, {
           coffeeGrams: session.coffeeGrams,
-          milestone: milestones[0],
+          milestone: milestones[0], equipment,
         });
         speakBrewCue(phrase, lang);
       }
@@ -499,7 +516,7 @@ export function ActiveBrewSessionView({
         speakBrewCue(
           formatVoiceCallout(firstCueKind, lang, {
             coffeeGrams: session.coffeeGrams,
-            milestone: milestones[0],
+            milestone: milestones[0], equipment,
           }),
           lang
         );
@@ -512,7 +529,7 @@ export function ActiveBrewSessionView({
       baseElapsedSecRef.current = doneSec;
       lastProcessedSecRef.current = doneSec;
       setIsRunning(false);
-      setCurrentWeight(session.waterGrams);
+      setCurrentWeight(finalWaterGrams);
       setElapsedSec(doneSec);
       setIsBrewReady(true);
       triggerCue('complete');
@@ -554,6 +571,7 @@ export function ActiveBrewSessionView({
       durationLabel: formatTime(durationSec),
       coffeeGrams: session.coffeeGrams,
       waterGrams: session.waterGrams,
+      ...(finalWaterGrams > session.waterGrams && { finalWaterGrams }),
       tempC: session.tempC,
       tds: `${(1.32 + (logScore - 8) * 0.04).toFixed(2)}%`,
       notes: logNotes.trim() || 'Clean extraction.',
@@ -579,8 +597,12 @@ export function ActiveBrewSessionView({
         ? 'Celsius'
         : 'Fahrenheit';
 
-  const activeHeadline =
-    activeStep.stageKind === 'dose_coffee'
+  const kind = activeStep.stageKind;
+  const vesselText = kind && (isVesselAddition(kind) || kind === 'serve_cup') ? t.vesselStage[kind] : null;
+  const activeHeadline = vesselText && kind
+    ? formatVesselInstruction(vesselText.heading, lang, equipment, activeStep.targetVessel ?? 'carafe',
+      activeStep.amountGrams ?? defaultAdditionGrams(kind, activeStep.targetVessel))
+    : activeStep.stageKind === 'dose_coffee'
       ? t.addCoffeeStepHeading(session.coffeeGrams)
       : activeStep.stageKind === 'release'
         ? t.releaseValveHeading
@@ -610,7 +632,7 @@ export function ActiveBrewSessionView({
           : t.subPhaseWaitBadge
         : isInPourActiveSubPhase
           ? t.subPhasePouringBadge
-          : t.liveBadge;
+          : vesselText?.scene ?? t.liveBadge;
 
   return (
     <div className="flex flex-col w-full pb-24 sm:pb-12">
@@ -719,6 +741,9 @@ export function ActiveBrewSessionView({
             <BrewRitual3DCanvas
               equipment={equipment}
               visualPhase={visualPhase}
+              activeStageKind={activeStep?.stageKind}
+              vesselState={vesselState}
+              milestones={milestones}
               fillProgress={fillProgress}
               elapsedSec={elapsedSec}
               liveWeightGrams={displayScaleWeight}
@@ -731,6 +756,7 @@ export function ActiveBrewSessionView({
               ingredientOrder={ingredientOrder}
               isBloomWait={isInPourWaitSubPhase && stepSubPhase.isBloomWait}
               isPourWait={isInPourWaitSubPhase}
+              requestedCups={session.cupCount}
               lang={lang}
               t={t}
               onSaveToLog={() => setLogModalOpen(true)}
@@ -949,12 +975,20 @@ export function ActiveBrewSessionView({
                   step.stageKind === 'pour_water' && (step.waitDurationSec ?? 0) > 0
                     ? ` · ${step.pourDurationSec}s+${step.waitDurationSec}s`
                     : '';
+                const isVesselAdd = step.stageKind === 'bypass_water' || step.stageKind === 'add_ice';
+                const addedGrams = step.amountGrams ?? step.pourAmountGrams ?? 0;
+                const vesselAddLabel =
+                  (step.targetVessel ?? 'carafe') === 'carafe'
+                    ? `+${formatWaterAmount(addedGrams)}g → ${formatWaterAmount(step.targetWeightGrams)}g`
+                    : `+${formatWaterAmount(addedGrams)}g`;
                 const subText =
                   step.stageKind === 'dose_coffee'
                     ? `${session.coffeeGrams}g • ${formatTime(step.startSec)}–${formatTime(step.endSec)}`
-                    : step.pourAmountGrams > 0
-                      ? `${formatWaterAmount(step.targetWeightGrams)}g • ${formatTime(step.startSec)}–${formatTime(step.endSec)}${waitSplitSuffix}`
-                      : `${lang === 'tr' ? step.phaseSubtitleTr : step.phaseSubtitle} • ${formatTime(step.endSec)}`;
+                    : isVesselAdd
+                      ? `${vesselAddLabel} • ${formatTime(step.startSec)}–${formatTime(step.endSec)}`
+                      : step.pourAmountGrams > 0
+                        ? `${formatWaterAmount(step.amountGrams ?? step.targetWeightGrams)}g • ${formatTime(step.startSec)}–${formatTime(step.endSec)}${waitSplitSuffix}`
+                        : `${lang === 'tr' ? step.phaseSubtitleTr : step.phaseSubtitle} • ${formatTime(step.endSec)}`;
 
                 return (
                   <button
@@ -965,6 +999,10 @@ export function ActiveBrewSessionView({
                       setHasStarted(true);
                       setIsRunning(true);
                       setIsBrewReady(false);
+                      baseElapsedSecRef.current = step.startSec;
+                      lastProcessedSecRef.current = step.startSec;
+                      startedAtMsRef.current = Date.now();
+                      activeStepIdxRef.current = idx;
                       setActiveStepIdx(idx);
                       setElapsedSec(step.startSec);
                       setCurrentWeight(idx === 0 ? 0 : milestones[idx - 1].targetWeightGrams);
@@ -989,6 +1027,8 @@ export function ActiveBrewSessionView({
                             name={
                               step.stageKind === 'dose_coffee'
                                 ? 'grain'
+                                : step.stageKind === 'add_ice' ? 'cube_3d'
+                                : step.stageKind === 'serve_cup' ? 'local_cafe'
                                 : step.stageKind === 'swirl' ||
                                     step.stageKind === 'stir' ||
                                     step.stageKind === 'break_crust'
@@ -1030,7 +1070,9 @@ export function ActiveBrewSessionView({
                             ? `${
                                 step.stageKind === 'dose_coffee'
                                   ? `${session.coffeeGrams}g`
-                                  : `${formatWaterAmount(step.targetWeightGrams)}g`
+                                  : isVesselAdd
+                                    ? vesselAddLabel
+                                    : `${formatWaterAmount(step.amountGrams ?? step.targetWeightGrams)}g`
                               } • ${
                                 isInPourWaitSubPhase
                                   ? stepSubPhase.isBloomWait
@@ -1182,7 +1224,7 @@ export function ActiveBrewSessionView({
             <form className="flex flex-col gap-4" onSubmit={handleSaveLog}>
               <div className="flex items-center justify-between bg-surface-container-low rounded-xl p-3.5 font-mono text-[13px] tabular-nums">
                 <span>
-                  {session.coffeeGrams}g → {formatWaterAmount(session.waterGrams)}g
+                  {session.coffeeGrams}g → {formatWaterAmount(finalWaterGrams)}g
                 </span>
                 <span className="text-secondary font-semibold">
                   {displayTempNum}°{tempUnit}

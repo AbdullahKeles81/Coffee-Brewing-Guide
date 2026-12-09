@@ -3,15 +3,21 @@ import {
   getAgitationKindFromStage,
   getSequenceTotalDurationSec,
   resolvePourSequence,
+  scalePourSequenceForCups,
 } from './pourSequences.ts';
-import type {
-  BrewMilestone,
-  ActiveSessionConfig,
-  BrewEquipmentKind,
-  BrewStepSubPhase,
-  BrewVisualPhase,
-  PourSequence,
+import {
+  CUP_CAPACITY_ML,
+  type BrewMilestone,
+  type ActiveSessionConfig,
+  type BrewEquipmentKind,
+  type BrewStepSubPhase,
+  type BrewTargetVessel,
+  type BrewVisualPhase,
+  type CupVisualState,
+  type PourSequence,
 } from '../types/brew.ts';
+
+export { CUP_CAPACITY_ML, type CupVisualState };
 
 export interface RatioBreakdown {
   totalWater: number;
@@ -504,15 +510,21 @@ export function createSessionConfig(params: {
   pourSequence?: PourSequence;
   pourSequenceId?: string;
   lang?: 'en' | 'tr';
+  cupCount?: number;
 }): ActiveSessionConfig {
   const ratioNum = params.waterGrams / Math.max(1, params.coffeeGrams);
   const waterClean = round2(params.waterGrams);
   const equipmentKind = normalizeEquipmentKind(params.methodId, params.dripperType);
-  const resolvedSequence = resolvePourSequence(
+  const safeCupCount =
+    params.cupCount !== undefined && Number.isFinite(params.cupCount) && params.cupCount > 1
+      ? Math.round(params.cupCount)
+      : 1;
+  const baseSequence = resolvePourSequence(
     equipmentKind,
     params.pourSequence,
     params.pourSequenceId
   );
+  const resolvedSequence = scalePourSequenceForCups(baseSequence, safeCupCount);
   const sequenceTotalSec = getSequenceTotalDurationSec(resolvedSequence);
   const finalDurationSec =
     params.targetDurationSec !== undefined && params.targetDurationSec > 0
@@ -549,6 +561,7 @@ export function createSessionConfig(params: {
     pourSequenceName:
       params.lang === 'tr' ? resolvedSequence.nameTr : resolvedSequence.nameEn,
     pourSequence: resolvedSequence,
+    ...(safeCupCount > 1 && { cupCount: safeCupCount }),
   };
 }
 
@@ -683,6 +696,9 @@ export function deriveBrewVisualPhase(params: {
   if (!params.isRunning || !params.activeStep) return 'waiting';
 
   const kind = params.activeStep.stageKind;
+  if (kind === 'add_ice') return 'adding_ice';
+  if (kind === 'bypass_water') return 'bypass_water';
+  if (kind === 'serve_cup') return 'serving';
   if (kind === 'dose_coffee') return 'dosing';
   if (getAgitationKindFromStage(kind)) return 'agitating';
   if (kind === 'release' || kind === 'plunge') return 'draining';
@@ -711,21 +727,45 @@ export interface SessionScaleState {
   isJustTared: boolean;
 }
 
+type ScaleMilestone = Pick<BrewMilestone, 'stageKind' | 'targetWeightGrams'> &
+  Partial<Pick<BrewMilestone, 'targetVessel' | 'pourAmountGrams' | 'amountGrams'>>;
+
+function isCarafeScaleAddition(step: ScaleMilestone): boolean {
+  return (
+    (step.stageKind === 'add_ice' || step.stageKind === 'bypass_water') &&
+    step.targetVessel !== 'cup'
+  );
+}
+
+function sumOffScaleCarafeBefore(milestones: ScaleMilestone[], endIdx: number): number {
+  let sum = 0;
+  for (let i = 0; i < endIdx; i++) {
+    if (isCarafeScaleAddition(milestones[i])) {
+      const prev = i > 0 ? milestones[i - 1].targetWeightGrams : 0;
+      sum += Math.max(0, milestones[i].targetWeightGrams - prev);
+    }
+  }
+  return sum;
+}
+
 /**
  * Resolves the live digital scale reading with automatic post-dosing taring across all brew methods:
  * - Before starting: 0g.
  * - During a `dose_coffee` step: displays the coffee dose (plus any water already in the vessel for Water-First).
  * - Immediately after any `dose_coffee` step: tares the scale to 0g relative to the pre-dose weight,
  *   so Coffee-First pours count from 0g → target and Water-First immersion steps reset cleanly to 0g.
+ * - For Clever Dripper (`equipment === 'clever'`): excludes off-scale carafe ice/bypass while Clever is on
+ *   the scale, and shows continuous carafe contents when Carafe is on the scale (carafe ice/bypass, release, serve).
  */
 export function resolveSessionScaleState(params: {
   hasStarted: boolean;
-  milestones: Pick<BrewMilestone, 'stageKind' | 'targetWeightGrams'>[];
+  milestones: ScaleMilestone[];
   activeStepIdx: number;
   currentWeight: number;
   coffeeGrams: number;
+  equipment?: BrewEquipmentKind;
 }): SessionScaleState {
-  const { hasStarted, milestones, activeStepIdx, currentWeight, coffeeGrams } = params;
+  const { hasStarted, milestones, activeStepIdx, currentWeight, coffeeGrams, equipment } = params;
   if (!hasStarted || milestones.length === 0) {
     return {
       displayWeightGrams: 0,
@@ -737,9 +777,39 @@ export function resolveSessionScaleState(params: {
   const clampedIdx = Math.min(Math.max(0, activeStepIdx), milestones.length - 1);
   const activeStep = milestones[clampedIdx];
 
+  let offScaleCarafeWeight = 0;
+  if (equipment === 'clever') {
+    const kind = activeStep.stageKind;
+    const isCleverStep =
+      kind === 'pour_water' ||
+      kind === 'dose_coffee' ||
+      kind === 'stir' ||
+      kind === 'swirl' ||
+      kind === 'steep';
+    const hasCompletedReleaseBefore = milestones
+      .slice(0, clampedIdx)
+      .some((m) => m.stageKind === 'release');
+    const carafeOnScale =
+      !isCleverStep &&
+      (kind === 'release' ||
+        kind === 'serve_cup' ||
+        isCarafeScaleAddition(activeStep) ||
+        hasCompletedReleaseBefore);
+    if (carafeOnScale) {
+      return {
+        displayWeightGrams: Math.max(0, round2(currentWeight)),
+        isTaredAfterDose: false,
+        isJustTared: false,
+      };
+    }
+    offScaleCarafeWeight = sumOffScaleCarafeBefore(milestones, clampedIdx);
+  }
+
+  const vesselWeight = Math.max(0, round2(currentWeight - offScaleCarafeWeight));
+
   if (activeStep.stageKind === 'dose_coffee') {
     const rawWeight =
-      currentWeight <= 0 ? coffeeGrams : round1(currentWeight + coffeeGrams);
+      vesselWeight <= 0 ? coffeeGrams : round1(vesselWeight + coffeeGrams);
     return {
       displayWeightGrams: Math.max(0, rawWeight),
       isTaredAfterDose: false,
@@ -756,8 +826,10 @@ export function resolveSessionScaleState(params: {
   }
 
   if (lastDoseIdx >= 0) {
-    const waterAtTare = milestones[lastDoseIdx].targetWeightGrams || 0;
-    const taredWeight = Math.max(0, round2(currentWeight - waterAtTare));
+    const offScaleBeforeDose =
+      equipment === 'clever' ? sumOffScaleCarafeBefore(milestones, lastDoseIdx) : 0;
+    const waterAtTare = Math.max(0, (milestones[lastDoseIdx].targetWeightGrams || 0) - offScaleBeforeDose);
+    const taredWeight = Math.max(0, round2(vesselWeight - waterAtTare));
     return {
       displayWeightGrams: taredWeight,
       isTaredAfterDose: true,
@@ -766,7 +838,7 @@ export function resolveSessionScaleState(params: {
   }
 
   return {
-    displayWeightGrams: Math.max(0, round2(currentWeight)),
+    displayWeightGrams: Math.max(0, round2(vesselWeight)),
     isTaredAfterDose: false,
     isJustTared: false,
   };
@@ -801,7 +873,7 @@ export function computeBrewStateAtElapsedSec(params: {
   if (elapsedSec >= targetDurationSec) {
     return {
       stepIndex: milestones.length - 1,
-      currentWeightGrams: waterGrams,
+      currentWeightGrams: milestones[milestones.length - 1]?.targetWeightGrams ?? waterGrams,
       isComplete: true,
     };
   }
@@ -818,9 +890,14 @@ export function computeBrewStateAtElapsedSec(params: {
   const step = milestones[stepIndex];
   const prevTarget = stepIndex > 0 ? milestones[stepIndex - 1].targetWeightGrams : 0;
 
-  if (step.stageKind === 'pour_water' && step.pourAmountGrams > 0) {
-    const pourDur = Math.max(1, step.pourDurationSec ?? Math.max(1, step.endSec - step.startSec));
-    const pourEnd = step.pourEndSec ?? step.startSec + pourDur;
+  const isCarafeIce = step.stageKind === 'add_ice' && step.targetVessel !== 'cup';
+  const addsScaleWater = step.stageKind === 'pour_water' ||
+    (step.stageKind === 'bypass_water' && step.targetVessel !== 'cup');
+  if ((addsScaleWater && step.pourAmountGrams > 0) || (isCarafeIce && step.targetWeightGrams > prevTarget)) {
+    const pourDur = isCarafeIce
+      ? Math.max(1, step.endSec - step.startSec)
+      : Math.max(1, step.pourDurationSec ?? Math.max(1, step.endSec - step.startSec));
+    const pourEnd = isCarafeIce ? step.endSec : (step.pourEndSec ?? step.startSec + pourDur);
     if (elapsedSec >= pourEnd) {
       return {
         stepIndex,
@@ -842,6 +919,274 @@ export function computeBrewStateAtElapsedSec(params: {
     currentWeightGrams: prevTarget,
     isComplete: false,
   };
+}
+
+export interface VesselVisualState {
+  carafeHasIce: boolean;
+  carafeIceAddCount: number;
+  cupHasIce: boolean;
+  cupIceAddCount: number;
+  cupVisible: boolean;
+  hasServedCup: boolean;
+  cupFillProgress: number;
+  carafeBypassAddedMl: number;
+  cupBypassAddedMl: number;
+  carafeServedFraction: number;
+  hasCompletedRelease: boolean;
+  hasCompletedPlunge: boolean;
+  dripperShouldPark: boolean;
+  activeTargetVessel: BrewTargetVessel | null;
+  activeStepProgress: number;
+  cupCount: 0 | 1 | 2;
+  cups: [CupVisualState, CupVisualState];
+  activeCupIndex: 0 | 1 | null;
+  carafeIceGrams: number;
+  cleverCarafeOnScale: boolean;
+}
+
+function createEmptyCupState(): CupVisualState {
+  return {
+    visible: false,
+    hasIce: false,
+    iceAddCount: 0,
+    iceGrams: 0,
+    servedMl: 0,
+    bypassAddedMl: 0,
+    fillProgress: 0,
+    scaleWeightGrams: 0,
+    scaleLabel: 'READY',
+  };
+}
+
+/** Replay the sequence so skipping, rewinding and resuming all yield the same vessel contents. */
+export function computeVesselVisualState(params: {
+  milestones: BrewMilestone[];
+  activeStepIdx: number;
+  elapsedSec: number;
+  hasStarted: boolean;
+  isComplete: boolean;
+  brewWaterGrams: number;
+  equipment?: BrewEquipmentKind;
+  requestedCups?: number;
+}): VesselVisualState {
+  const { milestones, activeStepIdx, elapsedSec, hasStarted, isComplete, brewWaterGrams, equipment, requestedCups } = params;
+  const cups: [CupVisualState, CupVisualState] = [createEmptyCupState(), createEmptyCupState()];
+  const state: VesselVisualState = {
+    carafeHasIce: false, carafeIceAddCount: 0, cupHasIce: false, cupIceAddCount: 0,
+    cupVisible: false, hasServedCup: false, cupFillProgress: 0,
+    carafeBypassAddedMl: 0, cupBypassAddedMl: 0, carafeServedFraction: 0,
+    hasCompletedRelease: false, hasCompletedPlunge: false, dripperShouldPark: false,
+    activeTargetVessel: null, activeStepProgress: 0,
+    cupCount: 0, cups, activeCupIndex: null, carafeIceGrams: 0,
+    cleverCarafeOnScale: equipment !== 'clever',
+  };
+  if (!hasStarted || milestones.length === 0) return state;
+  state.dripperShouldPark = isComplete;
+  state.activeStepProgress = isComplete ? 1 : 0;
+
+  let serveCount = 0;
+  let cupIceCount = 0;
+  let cupBypassCount = 0;
+  let hasAnyCupStep = false;
+  let plannedPourWater = 0;
+  let plannedCarafeBypass = 0;
+  let plannedCarafeIce = 0;
+  for (const step of milestones) {
+    const kind = step.stageKind;
+    const target = kind === 'serve_cup' ? 'cup'
+      : kind === 'add_ice' || kind === 'bypass_water' ? step.targetVessel ?? 'carafe' : null;
+    if (target === 'cup') hasAnyCupStep = true;
+    if (kind === 'serve_cup') serveCount++;
+    else if (kind === 'add_ice') {
+      if (target === 'cup') cupIceCount++;
+      else plannedCarafeIce += step.amountGrams ?? 0;
+    } else if (kind === 'bypass_water') {
+      const amt = step.amountGrams ?? step.pourAmountGrams;
+      if (target === 'cup') cupBypassCount++;
+      else plannedCarafeBypass += amt;
+    } else if (kind === 'pour_water' || (!kind && step.pourAmountGrams > 0)) {
+      plannedPourWater += step.pourAmountGrams;
+    }
+  }
+  const plannedBrewedMl = Math.min(brewWaterGrams, plannedPourWater);
+  const totalPlannedCarafeYieldMl = plannedBrewedMl + plannedCarafeBypass + (plannedBrewedMl > 0 ? plannedCarafeIce : 0);
+  const plannedCupCount: 1 | 2 = hasAnyCupStep && (serveCount >= 2 || totalPlannedCarafeYieldMl > CUP_CAPACITY_ML || (requestedCups ?? 1) >= 2) ? 2 : 1;
+
+  let servingsLeft = serveCount;
+  let serveIdx = 0;
+  let cupIceIdx = 0;
+  let cupBypassIdx = 0;
+  let totalServedMl = 0;
+  let brewedMl = 0;
+  let postBrewPark = false;
+  let activeCupIndex: 0 | 1 | null = null;
+  let activeKind: BrewMilestone['stageKind'] | undefined;
+  const last = isComplete ? milestones.length - 1 : Math.max(0, Math.min(activeStepIdx, milestones.length - 1));
+
+  for (let i = 0; i <= last; i++) {
+    const step = milestones[i];
+    const kind = step.stageKind;
+    const active = !isComplete && i === last;
+    const progress = active
+      ? Math.max(0, Math.min(1, (elapsedSec - step.startSec) / Math.max(1, step.endSec - step.startSec)))
+      : 1;
+    const target = kind === 'serve_cup' ? 'cup'
+      : kind === 'add_ice' || kind === 'bypass_water' ? step.targetVessel ?? 'carafe' : null;
+    if (active) {
+      state.activeStepProgress = progress;
+      state.activeTargetVessel = target;
+      activeKind = kind;
+    }
+    if (target === 'cup') state.cupVisible = true;
+    if (kind === 'release' && progress === 1) state.hasCompletedRelease = true;
+    if (kind === 'plunge' && progress === 1) state.hasCompletedPlunge = true;
+    if (kind === 'pour_water' || (!kind && step.pourAmountGrams > 0)) {
+      brewedMl = Math.min(brewWaterGrams, brewedMl + step.pourAmountGrams * progress);
+      postBrewPark = false;
+    }
+    if (kind === 'add_ice') {
+      const iceAmt = step.amountGrams ?? 0;
+      if (target === 'cup') {
+        state.cupIceAddCount++;
+        if (plannedCupCount === 2 && cupIceCount === 1) {
+          const p0 = Math.min(1, progress * 2);
+          const p1 = Math.max(0, (progress - 0.5) * 2);
+          cups[0].iceAddCount++;
+          cups[0].iceGrams += (iceAmt / 2) * p0;
+          if (progress >= 0.5) {
+            cups[1].iceAddCount++;
+            cups[1].iceGrams += (iceAmt / 2) * p1;
+          }
+          if (active) activeCupIndex = progress < 0.5 ? 0 : 1;
+        } else {
+          const cIdx = (plannedCupCount === 2 ? cupIceIdx % 2 : 0) as 0 | 1;
+          cups[cIdx].iceAddCount++;
+          cups[cIdx].iceGrams += iceAmt * progress;
+          if (active) activeCupIndex = cIdx;
+          cupIceIdx++;
+        }
+      } else {
+        state.carafeIceAddCount++;
+        state.carafeIceGrams += iceAmt * progress;
+      }
+    }
+    if (kind === 'bypass_water') {
+      const added = step.amountGrams ?? step.pourAmountGrams;
+      if (target === 'cup') {
+        if (plannedCupCount === 2 && cupBypassCount === 1) {
+          const p0 = Math.min(1, progress * 2);
+          const p1 = Math.max(0, (progress - 0.5) * 2);
+          cups[0].bypassAddedMl += (added / 2) * p0;
+          cups[1].bypassAddedMl += (added / 2) * p1;
+          if (active) activeCupIndex = progress < 0.5 ? 0 : 1;
+        } else {
+          const cIdx = (plannedCupCount === 2 ? cupBypassIdx % 2 : 0) as 0 | 1;
+          cups[cIdx].bypassAddedMl += added * progress;
+          if (active) activeCupIndex = cIdx;
+          cupBypassIdx++;
+        }
+      } else {
+        state.carafeBypassAddedMl += added * progress;
+      }
+    }
+    if (kind === 'serve_cup') {
+      const transferableCarafe = brewedMl + state.carafeBypassAddedMl + (brewedMl > 0 ? state.carafeIceGrams : 0);
+      const available = Math.max(0, transferableCarafe - totalServedMl);
+      if (plannedCupCount === 2 && serveCount === 1) {
+        const half = available / 2;
+        const p0 = Math.min(1, progress * 2);
+        const p1 = Math.max(0, (progress - 0.5) * 2);
+        const space0 = Math.max(0, CUP_CAPACITY_ML - cups[0].servedMl - cups[0].bypassAddedMl);
+        const space1 = Math.max(0, CUP_CAPACITY_ML - cups[1].servedMl - cups[1].bypassAddedMl);
+        const add0 = Math.min(half, space0) * p0;
+        const add1 = Math.min(half, space1) * p1;
+        cups[0].servedMl += add0;
+        cups[1].servedMl += add1;
+        totalServedMl += add0 + add1;
+        if (active) activeCupIndex = progress < 0.5 ? 0 : 1;
+      } else {
+        const cIdx = (plannedCupCount === 2 ? serveIdx % 2 : 0) as 0 | 1;
+        const space = Math.max(0, CUP_CAPACITY_ML - cups[cIdx].servedMl - cups[cIdx].bypassAddedMl);
+        const targetPerServe = servingsLeft > 0 ? available / servingsLeft : available;
+        const add = Math.min(targetPerServe, space) * progress;
+        cups[cIdx].servedMl += add;
+        totalServedMl += add;
+        if (active) activeCupIndex = cIdx;
+        serveIdx++;
+      }
+      servingsLeft--;
+      state.hasServedCup = true;
+    }
+    if (kind === 'serve_cup' || (target === 'carafe' && brewedMl > 0)) postBrewPark = true;
+    if (active && target === 'carafe') state.dripperShouldPark = true;
+  }
+
+  state.dripperShouldPark ||= postBrewPark;
+  state.carafeHasIce = state.carafeIceAddCount > 0;
+  state.carafeIceGrams = round2(state.carafeIceGrams);
+  state.cupHasIce = state.cupIceAddCount > 0;
+  state.cupCount = state.cupVisible ? plannedCupCount : 0;
+  state.activeCupIndex = isComplete ? null : activeCupIndex;
+
+  for (let idx = 0; idx < 2; idx++) {
+    const cup = cups[idx];
+    cup.visible = state.cupVisible && idx < state.cupCount;
+    cup.hasIce = cup.iceAddCount > 0;
+    cup.iceGrams = round2(cup.iceGrams);
+    cup.servedMl = round2(cup.servedMl);
+    cup.bypassAddedMl = round2(cup.bypassAddedMl);
+    cup.fillProgress = calculateVesselFillRatio(cup.servedMl + cup.bypassAddedMl, CUP_CAPACITY_ML);
+    cup.scaleWeightGrams = round2(cup.iceGrams + cup.servedMl + cup.bypassAddedMl);
+    if (isComplete) {
+      cup.scaleLabel = 'DONE';
+    } else if (activeCupIndex === idx) {
+      cup.scaleLabel =
+        activeKind === 'add_ice' ? 'ICE'
+        : activeKind === 'bypass_water' ? 'BYPASS'
+        : activeKind === 'serve_cup' ? 'SERVE'
+        : 'READY';
+    } else {
+      cup.scaleLabel = cup.servedMl > 0 ? 'DONE' : 'READY';
+    }
+  }
+
+  state.cupBypassAddedMl = round2(cups[0].bypassAddedMl + cups[1].bypassAddedMl);
+  state.cupFillProgress = state.cupCount === 2
+    ? (cups[0].fillProgress + cups[1].fillProgress) / 2
+    : cups[0].fillProgress;
+
+  const totalCarafeVolume = brewedMl + state.carafeBypassAddedMl + (brewedMl > 0 ? state.carafeIceGrams : 0);
+  state.carafeServedFraction = totalCarafeVolume > 0 ? Math.min(0.96, totalServedMl / totalCarafeVolume) : 0;
+
+  if (equipment === 'clever') {
+    if (isComplete) {
+      state.cleverCarafeOnScale = true;
+    } else {
+      const activeStep = milestones[last];
+      const kind = activeStep.stageKind;
+      const isCleverStep =
+        kind === 'pour_water' ||
+        kind === 'dose_coffee' ||
+        kind === 'stir' ||
+        kind === 'swirl' ||
+        kind === 'steep';
+      if (isCleverStep) {
+        state.cleverCarafeOnScale = false;
+      } else if (
+        kind === 'release' ||
+        kind === 'serve_cup' ||
+        ((kind === 'add_ice' || kind === 'bypass_water') && state.activeTargetVessel === 'carafe')
+      ) {
+        state.cleverCarafeOnScale = true;
+      } else {
+        state.cleverCarafeOnScale = state.hasCompletedRelease;
+      }
+    }
+  } else {
+    state.cleverCarafeOnScale = true;
+  }
+
+  return state;
 }
 
 const MS_PER_DAY = 86_400_000;

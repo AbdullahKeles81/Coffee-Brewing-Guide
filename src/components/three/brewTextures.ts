@@ -9,7 +9,10 @@ export interface BrewProceduralTextures {
   contactShadow: THREE.CanvasTexture;
   steamPuff: THREE.CanvasTexture;
   scaleDisplay: THREE.CanvasTexture;
+  cupScaleDisplay1: THREE.CanvasTexture;
+  cupScaleDisplay2: THREE.CanvasTexture;
   updateScaleDisplay: (timeStr: string, weightGrams: number, activeLabel: string) => void;
+  updateCupScaleDisplay: (index: 0 | 1, weightGrams: number, label: string) => void;
   dispose: () => void;
 }
 
@@ -228,6 +231,55 @@ export function createBrewProceduralTextures(maxAnisotropy: number): BrewProcedu
   // Initial 00:00 | 0.0 g reading
   updateScaleDisplay('00:00', 0, 'READY');
 
+  // 7. Compact Mini-Scale OLED Textures (256x96) for Serving Cups 1 & 2
+  const createMiniScaleDisplay = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d')!;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = maxAnisotropy;
+    return { ctx, texture };
+  };
+
+  const cupScale1 = createMiniScaleDisplay();
+  const cupScale2 = createMiniScaleDisplay();
+  const cupScaleDisplays = [cupScale1, cupScale2] as const;
+  const lastCupDrawKeys = ['', ''];
+
+  const updateCupScaleDisplay = (index: 0 | 1, weightGrams: number, label: string) => {
+    const roundedWeight = Math.max(0, Math.round(weightGrams * 10) / 10);
+    const weightStr = `${roundedWeight.toFixed(1)} g`;
+    const upperLabel = label.toUpperCase();
+    const key = `${weightStr}|${upperLabel}`;
+    if (key === lastCupDrawKeys[index]) return;
+    lastCupDrawKeys[index] = key;
+
+    const { ctx, texture } = cupScaleDisplays[index];
+    ctx.fillStyle = '#0f0e0d';
+    ctx.fillRect(0, 0, 256, 96);
+
+    ctx.strokeStyle = 'rgba(255, 210, 165, 0.18)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(3, 3, 250, 90);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#a89f93';
+    ctx.font = '600 15px "Space Grotesk", monospace';
+    ctx.fillText(upperLabel, 18, 30);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 36px "Space Grotesk", monospace';
+    ctx.fillText(weightStr, 238, 76);
+
+    texture.needsUpdate = true;
+  };
+
+  updateCupScaleDisplay(0, 0, 'READY');
+  updateCupScaleDisplay(1, 0, 'READY');
+
   return {
     woodAlbedo,
     woodBump,
@@ -237,7 +289,10 @@ export function createBrewProceduralTextures(maxAnisotropy: number): BrewProcedu
     contactShadow,
     steamPuff,
     scaleDisplay,
+    cupScaleDisplay1: cupScale1.texture,
+    cupScaleDisplay2: cupScale2.texture,
     updateScaleDisplay,
+    updateCupScaleDisplay,
     dispose: () => {
       woodAlbedo.dispose();
       woodBump.dispose();
@@ -247,6 +302,8 @@ export function createBrewProceduralTextures(maxAnisotropy: number): BrewProcedu
       contactShadow.dispose();
       steamPuff.dispose();
       scaleDisplay.dispose();
+      cupScale1.texture.dispose();
+      cupScale2.texture.dispose();
     },
   };
 }

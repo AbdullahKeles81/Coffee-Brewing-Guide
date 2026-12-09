@@ -312,6 +312,16 @@ export interface Translations {
   sceneBloomTitle: string;
   customSequenceBadge: string;
   brewerSwitcherLabel: string;
+  vesselLabel: string;
+  amountLabel: string;
+  carafeLabel: string;
+  cupLabel: string;
+  vesselStage: Record<'add_ice' | 'bypass_water' | 'serve_cup', {
+    heading: string;
+    cue: string;
+    scene: string;
+    mode: string;
+  }>;
   stageLabels: Record<string, string>;
   sceneSwirlTitle: string;
   sceneStirTitle: string;
@@ -655,7 +665,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     sceneBloomTitle: 'Blooming · Waiting',
     customSequenceBadge: 'Custom',
     brewerSwitcherLabel: 'Select Brewer',
+    vesselLabel: 'Vessel',
+    amountLabel: 'Amount (g)',
+    carafeLabel: 'Carafe',
+    cupLabel: 'Serving cup',
+    vesselStage: {
+      add_ice: { heading: 'Add {amount} g ice to the {vessel}', cue: 'Add {amount} grams of ice to the {vessel}.', scene: 'Adding Ice', mode: 'Ice' },
+      bypass_water: { heading: 'Add {amount} g hot water to the {vessel}', cue: 'Dilute with {amount} grams of hot water in the {vessel}.', scene: 'Adding Bypass Water', mode: 'Bypass' },
+      serve_cup: { heading: 'Serve from the {source}', cue: 'Pour from the {source} into the serving cup.', scene: 'Pouring into the Serving Cup', mode: 'Serve' },
+    },
     stageLabels: {
+      add_ice: 'Add Ice',
+      bypass_water: 'Bypass Water',
+      serve_cup: 'Serve to Cup',
       dose_coffee: 'Add Coffee',
       pour_water: 'Pour Water',
       swirl: 'Gentle Swirl',
@@ -1005,7 +1027,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     sceneBloomTitle: 'Bloom · Beklemede',
     customSequenceBadge: 'Özel',
     brewerSwitcherLabel: 'Ekipman Seç',
+    vesselLabel: 'Kap',
+    amountLabel: 'Miktar (g)',
+    carafeLabel: 'Sürahi',
+    cupLabel: 'Servis fincanı',
+    vesselStage: {
+      add_ice: { heading: '{vessel} {amount} g buz ekle', cue: '{vessel} {amount} gram buz ekleyin.', scene: 'Buz Ekleniyor', mode: 'Buz' },
+      bypass_water: { heading: '{vessel} {amount} g sıcak su ekle', cue: 'Seyreltmek için {vessel} {amount} gram sıcak su ekleyin.', scene: 'Seyreltme Suyu Ekleniyor', mode: 'Seyrelt' },
+      serve_cup: { heading: '{source} fincana dök', cue: '{source} servis fincanına dökün.', scene: 'Servis Fincanına Dökülüyor', mode: 'Servis' },
+    },
     stageLabels: {
+      add_ice: 'Buz Ekle',
+      bypass_water: 'Seyreltme Suyu',
+      serve_cup: 'Fincana Dök',
       dose_coffee: 'Kahve Ekle',
       pour_water: 'Su Dök',
       swirl: 'Nazik Çalkalama',

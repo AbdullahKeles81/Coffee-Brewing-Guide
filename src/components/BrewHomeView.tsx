@@ -25,6 +25,7 @@ import {
   getDefaultSequenceForEquipment,
   getSequenceTotalDurationSec,
   resolvePourSequence,
+  scalePourSequenceForCups,
   summarizePourSequence,
 } from '../lib/pourSequences.ts';
 import {
@@ -159,7 +160,8 @@ export function BrewHomeView({
     : getDefaultSequenceForEquipment(activeEquipment);
   const activeSequenceDuration = getSequenceTotalDurationSec(activeRecipeSequence);
   const activeSequenceMeta = deriveRecipeStepMeta(activeRecipeSequence);
-  const activeSequenceSummary = summarizePourSequence(activeRecipeSequence, totalWater, lang);
+  const scaledHomeSequence = scalePourSequenceForCups(activeRecipeSequence, cups);
+  const activeSequenceSummary = summarizePourSequence(scaledHomeSequence, totalWater, lang);
 
   const tempDisplay =
     tempUnit === 'C'
@@ -881,7 +883,7 @@ export function BrewHomeView({
 
                 <div className="mt-3.5 flex items-center justify-between bg-surface-container-low rounded-lg px-4 py-2 text-on-surface-variant font-mono text-[11px] tracking-[0.06em] tabular-nums">
                   <span>
-                    {latestLog.coffeeGrams.toFixed(1)}g → {latestLog.waterGrams}g
+                  {latestLog.coffeeGrams.toFixed(1)}g → {formatWaterAmount(latestLog.finalWaterGrams ?? latestLog.waterGrams)}g
                   </span>
                   <span aria-hidden="true">•</span>
                   <span>

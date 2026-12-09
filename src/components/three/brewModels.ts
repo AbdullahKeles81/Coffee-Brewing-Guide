@@ -1,6 +1,15 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { BrewProceduralTextures } from './brewTextures.ts';
 import type { BrewEquipmentKind } from '../../types/brew.ts';
+
+export interface ServingCupRig {
+  group: THREE.Group;
+  liquidMesh: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshPhysicalMaterial>;
+  meniscus: THREE.Mesh;
+  ripple: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  iceGroup: THREE.Group;
+}
 
 export interface BrewSceneRig {
   root: THREE.Group;
@@ -37,12 +46,30 @@ export interface BrewSceneRig {
   dosingLipMarker: THREE.Object3D;
   // Dynamic Effects
   waterStreamMesh: THREE.Mesh;
+  coffeeStreamMesh: THREE.Mesh;
+  servingCups: [ServingCupRig, ServingCupRig];
+  fpRipple: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  carafeSpoutMarker: THREE.Object3D;
+  fpSpoutMarker: THREE.Object3D;
+  carafeIceGroup: THREE.Group;
+  fpIceGroup: THREE.Group;
+  fallingIceInstanced: THREE.InstancedMesh;
   dripInstanced: THREE.InstancedMesh;
   groundsInstanced: THREE.InstancedMesh;
   steamInstanced: THREE.InstancedMesh;
   dispose: () => void;
 }
 
+export const STREAM_RADIAL_SEGMENTS = 8;
+export const STREAM_HEIGHT_SEGMENTS = 16;
+export const MAX_ICE_CUBES = 16;
+export const CUP_SINGLE_POS = { x: 1.65, z: 1.62 } as const;
+export const CUP_PAIR_POS = [
+  { x: 0.95, z: 1.88 },
+  { x: 2.35, z: 1.72 },
+] as const;
+export const CUP_LIQUID_BASE = 0.28;
+export const CUP_LIQUID_HEIGHT = 0.84;
 export const DROPLET_COUNT = 22;
 export const GROUNDS_PARTICLE_COUNT = 44;
 export const STEAM_COUNT = 26;
@@ -206,11 +233,14 @@ export function buildBrewSceneRig(
   );
   const brewedCoffeeMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x321406,
-      emissive: 0x260b02,
-      emissiveIntensity: 0.34,
+      color: 0x421c0a,
+      emissive: 0x381506,
+      emissiveIntensity: 0.38,
       roughness: 0.09,
       metalness: 0.05,
+      transparent: true,
+      opacity: 0.76,
+      depthWrite: false,
       clearcoat: 0.95,
       clearcoatRoughness: 0.06,
     })
@@ -224,16 +254,20 @@ export function buildBrewSceneRig(
       metalness: 0.05,
       transparent: true,
       opacity: 0.65,
+      depthWrite: false,
       clearcoat: 1.0,
     })
   );
   const coffeeMeniscusMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x56240c,
-      emissive: 0x240b02,
-      emissiveIntensity: 0.24,
+      color: 0x421c0a,
+      emissive: 0x381506,
+      emissiveIntensity: 0.38,
       roughness: 0.07,
       metalness: 0.08,
+      transparent: true,
+      opacity: 0.76,
+      depthWrite: false,
       clearcoat: 1.0,
       clearcoatRoughness: 0.04,
     })
@@ -877,7 +911,7 @@ export function buildBrewSceneRig(
 
   // Tall Cylindrical Borosilicate Glass Beaker
   const fpGlass = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.64, 0.64, 1.82, 40, 1, true)),
+    track(new THREE.CylinderGeometry(0.64, 0.64, 1.82, 40, 12, true)),
     borosilicateGlassMat
   );
   fpGlass.position.y = 1.08;
@@ -1186,17 +1220,192 @@ export function buildBrewSceneRig(
   // ------------------------------------------------------------------
   // 6. Parabolic Pouring Water Stream
   // ------------------------------------------------------------------
-  const initialStreamCurve = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(0.25, 3.2, 0),
-    new THREE.Vector3(0.08, 2.85, 0),
-    new THREE.Vector3(0, 2.24, -0.14)
+  function makeStream(material: THREE.MeshPhysicalMaterial) {
+    const geometry = track(new THREE.CylinderGeometry(1, 1, 1, STREAM_RADIAL_SEGMENTS, STREAM_HEIGHT_SEGMENTS, true));
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    root.add(mesh);
+    return mesh;
+  }
+  const waterStreamMesh = makeStream(waterStreamMat);
+  const coffeeStreamMesh = makeStream(brewedCoffeeMat);
+
+  // Extend the upper edge of each beaker and its rim into a small +X pouring lip.
+  function addSpout(group: THREE.Group, glass: THREE.Mesh, rim: THREE.Mesh, radius: number, height: number, lipDepth: number) {
+    for (const mesh of [glass, rim]) {
+      const pos = mesh.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        // The torus lies in local XY before it is rotated onto the glass.
+        const z = mesh === rim ? pos.getY(i) : pos.getZ(i);
+        const radial = Math.hypot(x, z);
+        const cosAngle = radial > 1e-4 ? Math.max(0, x / radial) : 0;
+        const rimWeight = mesh === rim ? 1 :
+          THREE.MathUtils.smoothstep(pos.getY(i) + mesh.position.y, height - lipDepth, height);
+        pos.setX(i, x + 0.12 * Math.pow(cosAngle, 18) * rimWeight);
+      }
+      pos.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+    }
+    const marker = new THREE.Object3D();
+    marker.position.set(radius + 0.12, height, 0);
+    group.add(marker);
+    return marker;
+  }
+  const carafeSpoutMarker = addSpout(carafeGroup, carafeGlass, carafeTopRim, 0.53, 1.4, 0.03);
+  const fpSpoutMarker = addSpout(frenchPressGroup, fpGlass, fpTopGlassRim, 0.645, 1.99, 0.16);
+
+  const iceGeo = track(new RoundedBoxGeometry(0.185, 0.17, 0.185, 1, 0.03));
+  const cupIceGeo = track(new RoundedBoxGeometry(0.165, 0.165, 0.165, 1, 0.026));
+  const iceMat = track(new THREE.MeshPhysicalMaterial({
+    color: 0xdff2fc,
+    emissive: 0x5ba8d4,
+    emissiveIntensity: 0.16,
+    roughness: 0.14,
+    metalness: 0.06,
+    ior: 1.31,
+    reflectivity: 0.9,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    flatShading: true,
+  }));
+  function addIceGroup(parent: THREE.Group, geo: THREE.BufferGeometry = iceGeo) {
+    const group = new THREE.Group();
+    for (let i = 0; i < MAX_ICE_CUBES; i++) {
+      const cube = new THREE.Mesh(geo, iceMat);
+      cube.rotation.set(0.14 * Math.sin(i), i * 2.4, 0.18 * Math.cos(i));
+      group.add(cube);
+    }
+    group.visible = false;
+    parent.add(group);
+    return group;
+  }
+
+  // Compact beveled mini digital scale + 350 ml glass tumbler rig
+  const miniScaleW = 1.12;
+  const miniScaleD = 1.22;
+  const miniScaleR = 0.13;
+  const miniScaleShape = new THREE.Shape();
+  miniScaleShape.moveTo(-miniScaleW / 2 + miniScaleR, -miniScaleD / 2);
+  miniScaleShape.lineTo(miniScaleW / 2 - miniScaleR, -miniScaleD / 2);
+  miniScaleShape.quadraticCurveTo(miniScaleW / 2, -miniScaleD / 2, miniScaleW / 2, -miniScaleD / 2 + miniScaleR);
+  miniScaleShape.lineTo(miniScaleW / 2, miniScaleD / 2 - miniScaleR);
+  miniScaleShape.quadraticCurveTo(miniScaleW / 2, miniScaleD / 2, miniScaleW / 2 - miniScaleR, miniScaleD / 2);
+  miniScaleShape.lineTo(-miniScaleW / 2 + miniScaleR, miniScaleD / 2);
+  miniScaleShape.quadraticCurveTo(-miniScaleW / 2, miniScaleD / 2, -miniScaleW / 2, miniScaleD / 2 - miniScaleR);
+  miniScaleShape.lineTo(-miniScaleW / 2, -miniScaleD / 2 + miniScaleR);
+  miniScaleShape.quadraticCurveTo(-miniScaleW / 2, -miniScaleD / 2, -miniScaleW / 2 + miniScaleR, -miniScaleD / 2);
+  const miniScaleBodyGeo = track(
+    new THREE.ExtrudeGeometry(miniScaleShape, {
+      depth: 0.11,
+      bevelEnabled: true,
+      bevelThickness: 0.022,
+      bevelSize: 0.022,
+      bevelSegments: 2,
+    })
   );
-  const waterStreamMesh = new THREE.Mesh(
-    track(new THREE.TubeGeometry(initialStreamCurve, 20, 0.03, 10, false)),
-    waterStreamMat
+  miniScaleBodyGeo.rotateX(Math.PI / 2);
+
+  const miniFootGeo = track(new THREE.CylinderGeometry(0.05, 0.055, 0.02, 10));
+  const miniWeighPlateGeo = track(new THREE.CylinderGeometry(0.44, 0.45, 0.02, 32));
+  const miniWeighPadGeo = track(new THREE.CylinderGeometry(0.41, 0.41, 0.015, 32));
+  const miniDisplayGeo = track(new THREE.PlaneGeometry(0.78, 0.24));
+  const cupShadowGeo = track(new THREE.CircleGeometry(0.78, 32));
+  const cupGlassGeo = track(new THREE.LatheGeometry([
+    new THREE.Vector2(0.01, 0.215),
+    new THREE.Vector2(0.36, 0.215),
+    new THREE.Vector2(0.4, 0.275),
+    new THREE.Vector2(0.43, 1.18),
+    new THREE.Vector2(0.405, 1.18),
+    new THREE.Vector2(0.38, 0.28),
+  ], 40));
+  const cupRimGeo = track(new THREE.TorusGeometry(0.418, 0.014, 8, 40));
+  const cupLiquidGeo = track(
+    new THREE.CylinderGeometry(0.39, 0.36, CUP_LIQUID_HEIGHT, 40).translate(0, CUP_LIQUID_HEIGHT / 2, 0)
   );
-  waterStreamMesh.visible = false;
-  root.add(waterStreamMesh);
+  const cupMeniscusGeo = track(new THREE.CircleGeometry(0.385, 40));
+
+  function buildServingCupRig(scaleTexture: THREE.CanvasTexture): ServingCupRig {
+    const group = new THREE.Group();
+    group.scale.setScalar(0.001);
+    group.visible = false;
+    root.add(group);
+
+    const cupShadow = new THREE.Mesh(cupShadowGeo, shadowMat);
+    cupShadow.rotation.x = -Math.PI / 2;
+    cupShadow.position.y = 0.012;
+
+    const scaleBody = new THREE.Mesh(miniScaleBodyGeo, matteBlackMat);
+    scaleBody.position.y = 0.145;
+    scaleBody.castShadow = true;
+    scaleBody.receiveShadow = true;
+    group.add(cupShadow, scaleBody);
+
+    [
+      [-0.4, -0.44],
+      [0.4, -0.44],
+      [-0.4, 0.44],
+      [0.4, 0.44],
+    ].forEach(([fx, fz]) => {
+      const foot = new THREE.Mesh(miniFootGeo, rubberMat);
+      foot.position.set(fx, 0.01, fz);
+      group.add(foot);
+    });
+
+    const weighPlate = new THREE.Mesh(miniWeighPlateGeo, brushedSteelMat);
+    weighPlate.position.set(0, 0.175, -0.07);
+    weighPlate.receiveShadow = true;
+    const weighPad = new THREE.Mesh(miniWeighPadGeo, rubberMat);
+    weighPad.position.set(0, 0.195, -0.07);
+    weighPad.receiveShadow = true;
+
+    const miniDisplayMat = track(new THREE.MeshBasicMaterial({ map: scaleTexture }));
+    const miniDisplay = new THREE.Mesh(miniDisplayGeo, miniDisplayMat);
+    miniDisplay.rotation.x = -Math.PI / 2 + 0.16;
+    miniDisplay.position.set(0, 0.178, 0.47);
+    group.add(weighPlate, weighPad, miniDisplay);
+
+    const tumblerPivot = new THREE.Group();
+    tumblerPivot.position.set(0, 0, -0.07);
+    group.add(tumblerPivot);
+
+    const cupGlass = new THREE.Mesh(cupGlassGeo, borosilicateGlassMat);
+    cupGlass.renderOrder = 6;
+    const cupRim = new THREE.Mesh(cupRimGeo, glassRimMat);
+    cupRim.rotation.x = Math.PI / 2;
+    cupRim.position.y = 1.18;
+    const liquidMat = track(clearHotWaterMat.clone());
+    const liquidMesh = new THREE.Mesh(cupLiquidGeo, liquidMat);
+    liquidMesh.position.y = CUP_LIQUID_BASE;
+    liquidMesh.renderOrder = 2;
+    const meniscus = new THREE.Mesh(cupMeniscusGeo, liquidMat);
+    meniscus.renderOrder = 3;
+    meniscus.rotation.x = -Math.PI / 2;
+    const ripple = carafeRippleRing.clone();
+    ripple.material = track(rippleMat.clone());
+    tumblerPivot.add(cupGlass, cupRim, liquidMesh, meniscus, ripple);
+    const iceGroup = addIceGroup(tumblerPivot, cupIceGeo);
+
+    return { group, liquidMesh, meniscus, ripple, iceGroup };
+  }
+
+  const cup0 = buildServingCupRig(textures.cupScaleDisplay1);
+  cup0.group.position.set(CUP_SINGLE_POS.x, 0, CUP_SINGLE_POS.z);
+  const cup1 = buildServingCupRig(textures.cupScaleDisplay2);
+  cup1.group.position.set(CUP_PAIR_POS[1].x, 0, CUP_PAIR_POS[1].z);
+  const servingCups: [ServingCupRig, ServingCupRig] = [cup0, cup1];
+
+  const fpRipple = carafeRippleRing.clone();
+  fpRipple.material = track(rippleMat.clone());
+  frenchPressGroup.add(fpRipple);
+
+  const carafeIceGroup = addIceGroup(carafeGroup, iceGeo);
+  const fpIceGroup = addIceGroup(frenchPressGroup, iceGeo);
+  const fallingIceInstanced = track(new THREE.InstancedMesh(iceGeo, iceMat, MAX_ICE_CUBES));
+  fallingIceInstanced.visible = false;
+  fallingIceInstanced.frustumCulled = false;
+  root.add(fallingIceInstanced);
 
   // ------------------------------------------------------------------
   // 7. Instanced Falling Coffee Droplets (V60 & Clever valve release)
@@ -1282,7 +1491,9 @@ export function buildBrewSceneRig(
     spoutTipMarker,
     dosingCupGroup,
     dosingLipMarker,
-    waterStreamMesh,
+    waterStreamMesh, coffeeStreamMesh,
+    servingCups, fpRipple,
+    carafeSpoutMarker, fpSpoutMarker, carafeIceGroup, fpIceGroup, fallingIceInstanced,
     dripInstanced,
     groundsInstanced,
     steamInstanced,

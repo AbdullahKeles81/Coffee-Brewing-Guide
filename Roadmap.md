@@ -2,17 +2,7 @@
 
 ## Planlanan Özellikler
 
-- [ ] **Sürahiden Bardağa Dökme Adımı ve 3D Gösterimi**
-  - Tarif/demleme adımlarına sürahiden servis bardağına dökme adımı eklenmesi.
-  - Three.js 3D sahnesinde bu adıma gelindiğinde bardağın sahnede ortaya çıkması ve sürahiden bardağa döküş animasyonunun gösterilmesi.
-- [ ] **Buzlu Kahve İçin Buz Ekleme Adımı ve 3D Animasyonu**
-  - Sürahiye veya bardağa demleme öncesinde ya da sonrasında buz ekleme adımı ve 3D animasyonu.
-  - Birden fazla buz ekleme adımı olduğunda (ör. sürahiye ve bardağa ayrı ayrı) her kapta buz bulunup bulunmadığının takip edilerek görsel bütünlüğün korunması.
-- [ ] **Demleme Sonrası Sıcak Su Ekleme (Seyreltme / Bypass) Adımı**
-  - Demleme sonrasında seyreltme amacıyla sürahiye veya bardağa sıcak su ekleme adımının desteklenmesi.
-
-  
-- [ ] **README (TR ve EN) Düzenlemesi**
+  - [ ] **README (TR ve EN) Düzenlemesi**
   - `README.md` ve `README.tr.md` dosyalarının güncellenmesi (ana PC'ye geçince yapılacak).
 
 ## Alt Öncelikli Özellikler
@@ -50,3 +40,46 @@
 - [ ] **Kıyaslama Manyağı:** Aynı gün içinde arka arkaya 3 farklı yöntem veya reçete ile kronometre çalıştırma.
 - [ ] **Çok Yönlü:** Uygulamadaki 3 yöntemin (V60, Clever Dripper, French Press) üçüyle de en az 1 gerçek demleme kaydı oluşturma.
 - [ ] **Sabırsız (Gizli Başarım):** Çiçeklenme (Bloom) adımı henüz bitmeden ekranı atlayıp bir sonraki döküşe geçme (kilitliyken `???` görünür).
+
+---
+
+## Audit Raporu
+
+Uygulamanın geri kalanında tespit edilen mantıksal, algoritmik ve veri tutarlılığı bulguları:
+
+- [x] **Manuel Demleme Kaydında Ondalıklı Su ve Süre Kaybı (Çözüldü)**
+  - **Basit Açıklama:**
+    - **Sorun ne?** Günlük (Log) sekmesinden elle yeni bir demleme kaydı eklerken su miktarına `266.6` yazıldığında uygulama küsuratı atıp `266` olarak kaydediyordu; ayrıca süreye `02:30` yazılsa bile arka planda hep `03:00` (180 sn) olarak saklanıyordu. Bu yüzden o kaydı açıp "Tekrar Demle" dediğinde kronometre `02:30` yerine `03:00` çalışıyordu.
+    - **Neyi çözüyor?** Elle girilen kayıtların gerçek ondalıklı su miktarı ve gerçek süresiyle birebir saklanmasını sağlar.
+  - **Teknik Açıklama:** `src/components/BrewLogView.tsx` içindeki `handleSubmit` fonksiyonunda (L64 ve L85) `parseInt(waterGrams, 10)` yerine `parseFloat`, sabit `durationSec: 180` yerine `parseDurationToSeconds(cleanDuration)` kullanılacak şekilde düzeltildi.
+
+- [ ] **Özelleştirilmiş Tariflerde "Önce Su ↔ Önce Kahve" Değişiminde Adım Metinlerinin Çelişmesi (Orta)**
+  - **Basit Açıklama:**
+    - **Sorun ne?** Örneğin Clever veya French Press hazır tarifine buz ya da servis adımı ekleyip özelleştirdikten sonra sıralamayı "Önce Su"dan "Önce Kahve"ye çevirirsen, adımların sırası değişiyor ama adım başlıkları ve sesli komutları güncellenmiyor. Ekranda 1. adım kahve ekleme olmasına rağmen metinde hâlâ *"Suyun üzerine kahveyi dökün"* gibi çelişkili bir ifade kalabiliyor.
+    - **Neyi çözüyor?** Sıra değiştirildiğinde hem adım sırasının hem de ekranda/sesli asistanda okunan cümlelerin birbiriyle tutarlı olmasını sağlar.
+  - **Teknik Açıklama:** `src/lib/pourSequences.ts` içindeki `flipImmersionIngredientOrder` (L881–914), `sequence.isCustom === true` olduğunda `dose_coffee` ve `pour_water` adımlarının yerini değiştiriyor ancak `labelEn`, `labelTr`, `cueEn` ve `cueTr` alanlarını yeni sıraya göre yenilemiyor. Çözüm: Özel dizilerde yer değişimi sonrası `dose_coffee` ve `pour_water` metinlerinin yeni sıraya göre güncellenmesi.
+
+- [ ] **Hedef Süre Çok Kısa Verildiğinde Son Adımın 1 Saniyeye Sıkışması (Düşük)**
+  - **Basit Açıklama:**
+    - **Sorun ne?** Çok adımlı bir tarifte toplam hedef süre adımların normal toplamından çok daha kısa seçilirse, her adıma en az 1 saniye verme kuralı yüzünden ilk adımlar süreyi tüketiyor ve son adım 1 saniyeye sıkışıp toplam süreyi biraz aşabiliyor. Sayaç yine tamamlanıyor ama son adım aşırı hızlı geçiyor.
+    - **Neyi çözüyor?** Çok kısa hedef sürelerde adımlar arası süre dağılımının orantılı kalmasını ve son adımın ezilmemesini sağlar.
+  - **Teknik Açıklama:** `src/lib/pourSequences.ts` içindeki `compileSequenceToMilestones` (L1014–1038) fonksiyonunda `shouldScale` aktifken önceki adımlardaki `Math.max(1, Math.round(...))` yuvarlamaları `targetTotal - cursorSec <= 0` durumuna yol açabiliyor ve son adım `Math.max(1, ...)` ile `targetTotal` değerini aşabiliyor (`createSessionConfig` L548 bunu `targetDurationSec`'i `endSec`'e çekerek telafi ediyor). Çözüm: Kalan süre bütçesini koruyan orantılı dağıtım (largest-remainder vb.).
+
+- [ ] **Kronometreyi Duraklatıp Devam Ettirince Saniye Küsuratının Kaybolması & Eksik Ses Parametresi (Düşük)**
+  - **Basit Açıklama:**
+    - **Sorun ne?** Demleme sırasında kronometreyi duraklatıp tekrar başlattığında o saniyenin içindeki milisaniye küsuratı sıfırlanıyor; birkaç kez durdur-başlat yaparsan kronometre gerçek zamana göre birkaç saniye geride kalabiliyor. Ayrıca adım atlama/arka plandan dönüş anlarında sesli uyarı türü seçilirken döküş miktarı bilgisi gönderilmiyor.
+    - **Neyi çözüyor?** Duraklat-devam et sırasında sürenin daha hassas korunmasını ve özel/eksik tipli adımlarda bile sesli uyarının doğru seçilmesini sağlar.
+  - **Teknik Açıklama:** `src/components/ActiveBrewSessionView.tsx` içinde `handleTogglePlay` (L462–466) duraklatırken `Math.floor(...)` kullanıyor ve alt-saniye birikimini atıyor. Ek olarak L368 ve L544'teki `stageKindToCueKind(step.stageKind)` çağrıları `step.pourAmountGrams` ikinci argümanını geçirmiyor (`stageKind` tanımsız olduğunda fallback yanlış dönebilir).
+
+- [ ] **Bulut Senkronizasyonunda Geçmiş Demleme Kayıtlarının Tarih Sırasının Bozulması (Düşük)**
+  - **Basit Açıklama:**
+    - **Sorun ne?** Eski demleme kayıtlarını yeni bir cihaza veya buluta (Vault) senkronize ettiğinde, sunucu bu kayıtları kahvenin demlendiği tarihe göre değil, buluta yüklendikleri ana göre sıralıyor. Bu yüzden başka cihazdan çekilen eski bir kayıt sanki az önce demlenmiş gibi listenin en üstünde çıkabiliyor.
+    - **Neyi çözüyor?** Cihazlar arası eşitleme sonrası günlük kayıtlarının her zaman gerçek demlenme tarihine göre doğru sıralanmasını sağlar.
+  - **Teknik Açıklama:** `worker/index.ts` içindeki `buildUpsertStatements` (L194) fonksiyonunda `brew_logs` tablosunun `created_at` sütununa `entry.brewedAt ?? now` yerine `now` bağlanıyor; `GET /api/sync` (L335) ise `ORDER BY created_at DESC` ile sorguluyor. Çözüm: `created_at` için `entry.brewedAt || now` kullanmak (veya `brewed_at` üzerinden sıralamak).
+
+- [ ] **Worker Dosyasında Önceden Kalan TypeScript Tip Uyarısı (Düşük)**
+  - **Basit Açıklama:**
+    - **Sorun ne?** Uygulamanın ana ekranını etkilemeyen ancak arka uç (`worker`) kodunda geliştirici derleme kontrolü (`tsc`) çalıştırıldığında kırmızı hata veren küçük bir tip uyumsuzluğu bulunuyor.
+    - **Neyi çözüyor?** Tüm projede `tsc --noEmit` kontrolünün sıfır hatayla geçmesini sağlar.
+  - **Teknik Açıklama:** `worker/index.ts` L340'ta `results[0].results[0] as VaultRow | undefined` dönüşümü `Record<string, unknown>` ile `VaultRow` arasında doğrudan örtüşme olmadığı için `TS2352` hatası veriyor. Çözüm: `as unknown as VaultRow | undefined` şeklinde ara tip dönüşümü veya D1 sorgu generic tipi (`first<VaultRow>()`) kullanmak.
+

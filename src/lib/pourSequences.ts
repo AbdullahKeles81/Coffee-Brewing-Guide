@@ -1,8 +1,10 @@
+import { TRANSLATIONS } from '../i18n/translations.ts';
 import type {
   BrewAgitationKind,
   BrewEquipmentKind,
   BrewMilestone,
   BrewStageKind,
+  BrewTargetVessel,
   Language,
   PourSequence,
   PourSequenceStep,
@@ -894,16 +896,16 @@ export function flipImmersionIngredientOrder(
   }
 
   // If flipping matches a built-in preset closely, keep custom flag accurate
-  if (next.id === 'clever_water_first' && targetOrder === 'coffee_first') {
+  if (!sequence.isCustom && next.id === 'clever_water_first' && targetOrder === 'coffee_first') {
     return getPresetById('clever_coffee_first') || next;
   }
-  if (next.id === 'clever_coffee_first' && targetOrder === 'water_first') {
+  if (!sequence.isCustom && next.id === 'clever_coffee_first' && targetOrder === 'water_first') {
     return getPresetById('clever_water_first') || next;
   }
-  if (next.id === 'fp_water_first' && targetOrder === 'coffee_first') {
+  if (!sequence.isCustom && next.id === 'fp_water_first' && targetOrder === 'coffee_first') {
     return getPresetById('fp_coffee_first') || next;
   }
-  if (next.id === 'fp_coffee_first' && targetOrder === 'water_first') {
+  if (!sequence.isCustom && next.id === 'fp_coffee_first' && targetOrder === 'water_first') {
     return getPresetById('fp_water_first') || next;
   }
 
@@ -932,8 +934,55 @@ export function hasCoffeeBeenDosedAtStep(
   return false;
 }
 
+export function isVesselAddition(kind?: BrewStageKind): kind is 'add_ice' | 'bypass_water' {
+  return kind === 'add_ice' || kind === 'bypass_water';
+}
+
+export function defaultAdditionGrams(kind: BrewStageKind, target: BrewTargetVessel = 'carafe'): number {
+  return kind === 'add_ice' ? (target === 'cup' ? 60 : 100) : 50;
+}
+
+export function scalePourSequenceForCups(sequence: PourSequence, cupCount: number): PourSequence {
+  if (!Number.isFinite(cupCount) || cupCount <= 1) {
+    return cloneSequence(sequence);
+  }
+  return {
+    ...sequence,
+    steps: sequence.steps.map((step) => {
+      if (!isVesselAddition(step.stageKind)) {
+        return { ...step };
+      }
+      const target = step.targetVessel ?? 'carafe';
+      const raw = Number(step.amountGrams);
+      const baseAmount =
+        Number.isFinite(raw) && raw >= 0
+          ? raw
+          : defaultAdditionGrams(step.stageKind, target);
+      return {
+        ...step,
+        amountGrams: round1Local(baseAmount * cupCount),
+      };
+    }),
+  };
+}
+
+export function formatVesselInstruction(template: string, lang: Language, equipment: BrewEquipmentKind,
+  target: BrewTargetVessel, amount: number): string {
+  const press = equipment === 'frenchpress';
+  const vessel = lang === 'en'
+    ? (target === 'cup' ? 'serving cup' : press ? 'French Press' : 'carafe')
+    : (target === 'cup' ? 'servis fincanına' : press ? "French Press’e" : 'sürahiye');
+  const source = lang === 'en' ? (press ? 'French Press' : 'carafe') : (press ? 'French Press’ten' : 'Sürahiden');
+  const text = template.replaceAll('{vessel}', vessel).replaceAll('{source}', source).replaceAll('{amount}', String(amount));
+  return lang === 'tr' && template.startsWith('{vessel}') ? text[0].toLocaleUpperCase('tr') + text.slice(1) : text;
+}
+
 function phaseSubtitleForKind(kind: BrewStageKind): { en: string; tr: string } {
   switch (kind) {
+    case 'add_ice':
+    case 'serve_cup':
+    case 'bypass_water':
+      return { en: TRANSLATIONS.en.vesselStage[kind].scene, tr: TRANSLATIONS.tr.vesselStage[kind].scene };
     case 'dose_coffee':
       return { en: 'Coffee Dosing', tr: 'Kahve Ekleme' };
     case 'pour_water':
@@ -963,7 +1012,7 @@ function interpolateCue(template: string, coffeeGrams: number, waterGrams: numbe
  * Compiles any PourSequence into timed, gram-accurate BrewMilestones.
  * Guarantees:
  * - Percentages auto-normalize so final pour lands cleanly on exact `waterGrams` (zero drift).
- * - Non-pour steps inherit the cumulative water weight up to that point (`pourAmountGrams = 0`).
+ * - Carafe bypass increases scale weight independently of brewing percentages; cup bypass is off scale.
  * - Monotonically increasing `[startSec, endSec]` intervals.
  */
 export function compileSequenceToMilestones(
@@ -996,6 +1045,8 @@ export function compileSequenceToMilestones(
 
   let cursorSec = 0;
   let cumulativeWater = 0;
+  let carafeBypass = 0;
+  let carafeIce = 0;
 
   return normalizedSteps.map((step, idx) => {
     const isLast = idx === normalizedSteps.length - 1;
@@ -1016,14 +1067,20 @@ export function compileSequenceToMilestones(
     let waitDurationSec: number | undefined = undefined;
     let pourEndSec: number | undefined = undefined;
 
+    const addition = isVesselAddition(step.stageKind);
+    const targetVessel = step.targetVessel ?? 'carafe';
+    const rawAmount = Number(step.amountGrams);
+    const amountGrams = Number.isFinite(rawAmount) && rawAmount >= 0
+      ? round1Local(rawAmount) : defaultAdditionGrams(step.stageKind, targetVessel);
+
     if (step.stageKind === 'pour_water') {
       const pct = Math.max(0, Number(step.waterPct) || 0);
       if (idx === lastPourIdx) {
-        pourAmountGrams = Math.max(0, round2Local(safeWater - cumulativeWater));
-        cumulativeWater = safeWater;
+        pourAmountGrams = Math.max(0, round2Local(safeWater + carafeBypass + carafeIce - cumulativeWater));
+        cumulativeWater = round2Local(safeWater + carafeBypass + carafeIce);
       } else {
         pourAmountGrams = round1Local((safeWater * pct) / 100);
-        cumulativeWater = Math.min(safeWater, round2Local(cumulativeWater + pourAmountGrams));
+        cumulativeWater = Math.min(round2Local(safeWater + carafeBypass + carafeIce), round2Local(cumulativeWater + pourAmountGrams));
       }
       targetWeightGrams = cumulativeWater;
 
@@ -1042,14 +1099,40 @@ export function compileSequenceToMilestones(
         waitDurationSec = Math.max(0, scaledDur - pourDurationSec);
       }
       pourEndSec = startSec + pourDurationSec;
+    } else if (step.stageKind === 'bypass_water') {
+      pourAmountGrams = amountGrams;
+      pourDurationSec = scaledDur;
+      waitDurationSec = 0;
+      pourEndSec = endSec;
+      if (targetVessel === 'carafe') {
+        carafeBypass += amountGrams;
+        cumulativeWater = round2Local(cumulativeWater + amountGrams);
+        targetWeightGrams = cumulativeWater;
+      }
+    } else if (step.stageKind === 'add_ice') {
+      pourDurationSec = scaledDur;
+      waitDurationSec = 0;
+      pourEndSec = endSec;
+      if (targetVessel === 'carafe') {
+        carafeIce += amountGrams;
+        cumulativeWater = round2Local(cumulativeWater + amountGrams);
+        targetWeightGrams = cumulativeWater;
+      }
     }
+
+    const render = (template: string, lang: Language) => {
+      const text = interpolateCue(template, safeCoffee, safeWater);
+      return addition || step.stageKind === 'serve_cup'
+        ? formatVesselInstruction(text, lang, sequence.equipment, targetVessel, amountGrams)
+        : text;
+    };
 
     const sub = phaseSubtitleForKind(step.stageKind);
     return {
       id: `m${idx + 1}_${step.id}`,
       stepNumber: idx + 1,
-      title: `Step ${idx + 1}: ${step.labelEn}`,
-      titleTr: `Adım ${idx + 1}: ${step.labelTr}`,
+      title: `Step ${idx + 1}: ${render(step.labelEn, 'en')}`,
+      titleTr: `Adım ${idx + 1}: ${render(step.labelTr, 'tr')}`,
       phaseSubtitle: sub.en,
       phaseSubtitleTr: sub.tr,
       targetWeightGrams,
@@ -1060,8 +1143,9 @@ export function compileSequenceToMilestones(
       waitDurationSec,
       pourEndSec,
       waterPct: step.stageKind === 'pour_water' ? step.waterPct : undefined,
-      cue: interpolateCue(step.cueEn, safeCoffee, safeWater),
-      cueTr: interpolateCue(step.cueTr, safeCoffee, safeWater),
+      ...(addition && { targetVessel, amountGrams }),
+      cue: render(step.cueEn, 'en'),
+      cueTr: render(step.cueTr, 'tr'),
       stageKind: step.stageKind,
     };
   });
@@ -1085,7 +1169,10 @@ export function summarizePourSequence(
       lang === 'tr'
         ? `${pourMilestones.length} Döküş`
         : `${pourMilestones.length} Pours`;
-    return `${name} · ${poursLabel} · ${weights}g`;
+    const actions = sequence.steps.flatMap(({ stageKind }) =>
+      isVesselAddition(stageKind) || stageKind === 'serve_cup' ? [TRANSLATIONS[lang].vesselStage[stageKind].mode] : []);
+    const suffix = [...new Set(actions)].join(' · ');
+    return `${name} · ${poursLabel} · ${weights}g${suffix ? ' · ' + suffix : ''}`;
   }
 
   const order = detectIngredientOrder(sequence);
@@ -1099,7 +1186,7 @@ export function summarizePourSequence(
       : 'Coffee-First';
 
   const actions = milestones
-    .filter((m) => m.stageKind === 'swirl' || m.stageKind === 'stir' || m.stageKind === 'break_crust' || m.stageKind === 'release' || m.stageKind === 'plunge')
+    .filter((m) => isVesselAddition(m.stageKind) || m.stageKind === 'serve_cup' || m.stageKind === 'swirl' || m.stageKind === 'stir' || m.stageKind === 'break_crust' || m.stageKind === 'release' || m.stageKind === 'plunge')
     .slice(0, 2)
     .map((m) => (lang === 'tr' ? m.phaseSubtitleTr : m.phaseSubtitle));
 
@@ -1121,9 +1208,12 @@ export function summarizePourSequenceCompact(
   const milestones = compileSequenceToMilestones(sequence, 20, waterGrams);
   const pourMilestones = milestones.filter((m) => m.stageKind === 'pour_water' && m.pourAmountGrams > 0);
 
+  const lastVesselAction = milestones.slice().reverse().find((m) => isVesselAddition(m.stageKind) || m.stageKind === 'serve_cup');
   if (pourMilestones.length >= 2) {
     const weights = pourMilestones.map((m) => formatWaterCompact(m.targetWeightGrams)).join('→');
-    return `${shortTag} · ${weights}g`;
+    const kind = lastVesselAction?.stageKind;
+    const suffix = kind && (kind === 'serve_cup' || isVesselAddition(kind)) ? ` · ${TRANSLATIONS[lang].vesselStage[kind].mode}` : '';
+    return `${shortTag} · ${weights}g${suffix}`;
   }
 
   const order = detectIngredientOrder(sequence);
@@ -1135,7 +1225,7 @@ export function summarizePourSequenceCompact(
       : order === 'water_first'
       ? 'Water-1st'
       : 'Coffee-1st';
-  const finishStep = milestones.find((m) => m.stageKind === 'release' || m.stageKind === 'plunge' || m.stageKind === 'break_crust');
+  const finishStep = lastVesselAction ?? milestones.find((m) => m.stageKind === 'release' || m.stageKind === 'plunge' || m.stageKind === 'break_crust');
   const finishText = finishStep
     ? lang === 'tr'
       ? finishStep.phaseSubtitleTr
@@ -1147,10 +1237,22 @@ export function summarizePourSequenceCompact(
 
 export function createDefaultStepForKind(
   stageKind: BrewStageKind,
-  equipment: BrewEquipmentKind
+  equipment: BrewEquipmentKind,
+  targetVessel: BrewTargetVessel = 'carafe'
 ): PourSequenceStep {
   const id = `step_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   switch (stageKind) {
+    case 'add_ice':
+    case 'bypass_water':
+    case 'serve_cup': {
+      const en = TRANSLATIONS.en.vesselStage[stageKind];
+      const tr = TRANSLATIONS.tr.vesselStage[stageKind];
+      return {
+        id, stageKind, labelEn: en.heading, labelTr: tr.heading, cueEn: en.cue, cueTr: tr.cue,
+        durationSec: stageKind === 'add_ice' ? 12 : stageKind === 'bypass_water' ? 18 : 15,
+        ...(isVesselAddition(stageKind) && { targetVessel, amountGrams: defaultAdditionGrams(stageKind, targetVessel) }),
+      };
+    }
     case 'dose_coffee':
       return {
         id,
@@ -1278,7 +1380,7 @@ export function deriveRecipeStepMeta(sequence: PourSequence): RecipeStepMeta {
     shortTagEn = ingredientOrder === 'water_first' ? 'Water-First' : 'Coffee-First';
     shortTagTr = ingredientOrder === 'water_first' ? 'Önce Su' : 'Önce Kahve';
   } else {
-    shortTagEn = `${pourCount} Pour`;
+    shortTagEn = `${pourCount} ${pourCount === 1 ? 'Pour' : 'Pours'}`;
     shortTagTr = `${pourCount} Döküş`;
   }
 
@@ -1307,6 +1409,11 @@ export function areSequenceStepsEqual(
     const sa = a[i];
     const sb = b[i];
     if (sa.stageKind !== sb.stageKind) return false;
+    if (isVesselAddition(sa.stageKind)) {
+      if ((sa.targetVessel ?? 'carafe') !== (sb.targetVessel ?? 'carafe')) return false;
+      if ((sa.amountGrams ?? defaultAdditionGrams(sa.stageKind, sa.targetVessel)) !==
+          (sb.amountGrams ?? defaultAdditionGrams(sb.stageKind, sb.targetVessel))) return false;
+    }
     const ta = resolveStepPourAndWaitDurations(sa);
     const tb = resolveStepPourAndWaitDurations(sb);
     if (
