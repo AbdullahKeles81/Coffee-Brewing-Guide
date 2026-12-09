@@ -1,10 +1,18 @@
 import React, { useState } from 'react';
 import { StickerStudioModal } from './StickerStudioModal.tsx';
 import { PourSequenceEditor } from './PourSequenceEditor.tsx';
+import { NumericInput } from './NumericInput.tsx';
 import { Icon } from './Icon.tsx';
 import {
+  computeRecipeRatioFromDose,
+  computeRecipeWaterFromRatio,
+  formatRecipeDoseString,
+  formatRecipeRatioString,
   normalizeEquipmentKind,
   parseDosePair,
+  resolveInitialRecipeFormNumbers,
+  round1,
+  round2,
 } from '../lib/brewMath.ts';
 import {
   deriveRecipeStepMeta,
@@ -71,9 +79,9 @@ export function FilterRecipesView({
   const [formTitle, setFormTitle] = useState('');
   const [formTag, setFormTag] = useState('');
   const [formDesc, setFormDesc] = useState('');
-  const [formRatio, setFormRatio] = useState('1:16.0');
-  const [formDose, setFormDose] = useState('20g / 320g');
-  const [formTime, setFormTime] = useState('3:00');
+  const [formRatioVal, setFormRatioVal] = useState<number>(15.0);
+  const [formCoffeeGrams, setFormCoffeeGrams] = useState<number>(20);
+  const [formWaterGrams, setFormWaterGrams] = useState<number>(300);
   const [formGrind, setFormGrind] = useState('Medium');
   const [formTemp, setFormTemp] = useState('95°C');
   const [formPoints, setFormPoints] = useState('9.0');
@@ -81,6 +89,7 @@ export function FilterRecipesView({
     getDefaultSequenceForEquipment('v60')
   );
   const [formError, setFormError] = useState('');
+  const formDerivedTime = deriveRecipeStepMeta(formSequence).timeLabel;
 
   const methodLabels: Record<string, string> = {
     v60: 'V60',
@@ -121,15 +130,15 @@ export function FilterRecipesView({
     setFormTitle('');
     setFormTag('');
     setFormDesc('');
-    setFormRatio(
-      defaultMethod === 'clever' || defaultMethod === 'frenchpress' ? '1:13.3' : '1:15.0'
-    );
-    setFormDose(
-      defaultMethod === 'clever' || defaultMethod === 'frenchpress'
-        ? '20g / 266.66g'
-        : '20g / 300g'
-    );
-    setFormTime(deriveRecipeStepMeta(defaultSeq).timeLabel);
+    if (defaultMethod === 'clever' || defaultMethod === 'frenchpress') {
+      setFormRatioVal(13.33);
+      setFormCoffeeGrams(20);
+      setFormWaterGrams(computeRecipeWaterFromRatio(20, 13.33));
+    } else {
+      setFormRatioVal(15);
+      setFormCoffeeGrams(20);
+      setFormWaterGrams(300);
+    }
     setFormGrind(defaultMethod === 'frenchpress' ? 'Coarse' : 'Medium');
     setFormTemp(defaultMethod === 'v60' ? '93°C' : '95°C');
     setFormPoints('9.0');
@@ -152,9 +161,10 @@ export function FilterRecipesView({
     setFormTitle(loc.title);
     setFormTag(loc.tag);
     setFormDesc(loc.desc);
-    setFormRatio(recipe.ratio);
-    setFormDose(recipe.dose);
-    setFormTime(recipe.time);
+    const initialNums = resolveInitialRecipeFormNumbers(recipe.ratio, recipe.dose);
+    setFormRatioVal(initialNums.ratio);
+    setFormCoffeeGrams(initialNums.coffeeGrams);
+    setFormWaterGrams(initialNums.waterGrams);
     setFormGrind(recipe.grind);
     setFormTemp(loc.temp);
     setFormPoints(String(recipe.points));
@@ -169,8 +179,25 @@ export function FilterRecipesView({
     if (formSequence.equipment !== equip) {
       const nextSeq = getDefaultSequenceForEquipment(equip);
       setFormSequence(nextSeq);
-      setFormTime(deriveRecipeStepMeta(nextSeq).timeLabel);
     }
+  };
+
+  const handleRatioChange = (nextRatio: number) => {
+    const r = round2(Math.min(30, Math.max(5, nextRatio)));
+    setFormRatioVal(r);
+    setFormWaterGrams(computeRecipeWaterFromRatio(formCoffeeGrams, r));
+  };
+
+  const handleCoffeeChange = (nextCoffee: number) => {
+    const c = round1(Math.min(200, Math.max(1, nextCoffee)));
+    setFormCoffeeGrams(c);
+    setFormWaterGrams(computeRecipeWaterFromRatio(c, formRatioVal));
+  };
+
+  const handleWaterChange = (nextWater: number) => {
+    const w = round1(Math.min(3000, Math.max(10, nextWater)));
+    setFormWaterGrams(w);
+    setFormRatioVal(computeRecipeRatioFromDose(formCoffeeGrams, w));
   };
 
   const handleSubmitRecipe = (e: React.FormEvent) => {
@@ -204,8 +231,8 @@ export function FilterRecipesView({
       titleTr: lang === 'tr' ? trimmedTitle : existing?.titleTr,
       desc: lang === 'tr' && existing ? existing.desc : trimmedDesc,
       descTr: lang === 'tr' ? trimmedDesc : existing?.descTr,
-      ratio: formRatio.trim() || '1:15.0',
-      dose: formDose.trim() || '20g / 300g',
+      ratio: formatRecipeRatioString(formRatioVal),
+      dose: formatRecipeDoseString(formCoffeeGrams, formWaterGrams),
       grind: formGrind.trim() || 'Medium',
       grindNote: '',
       time: seqMeta.timeLabel,
@@ -825,8 +852,8 @@ export function FilterRecipesView({
                 />
               </div>
 
-              {/* Ratio, Dose, Time */}
-              <div className="grid grid-cols-3 gap-2.5">
+              {/* Ratio, Coffee, Water, Time */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="flex flex-col gap-1">
                   <label
                     htmlFor="recipeRatioInput"
@@ -834,43 +861,71 @@ export function FilterRecipesView({
                   >
                     {t.ratioLabel}
                   </label>
-                  <input
-                    id="recipeRatioInput"
-                    type="text"
-                    value={formRatio}
-                    onChange={(e) => setFormRatio(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
-                  />
+                  <div className="flex items-center h-10 px-2.5 rounded-lg bg-surface-container-low border border-outline-variant/60 focus-within:border-primary">
+                    <span className="font-mono text-[13px] text-on-surface-variant select-none">
+                      1:
+                    </span>
+                    <NumericInput
+                      id="recipeRatioInput"
+                      value={formRatioVal}
+                      min={5}
+                      max={30}
+                      step={0.1}
+                      fallbackValue={15}
+                      onCommit={handleRatioChange}
+                      className="w-full min-w-0 bg-transparent text-on-surface font-mono text-[13px] tabular-nums focus:outline-none pl-0.5"
+                    />
+                  </div>
                 </div>
                 <div className="flex flex-col gap-1">
                   <label
-                    htmlFor="recipeDoseInput"
+                    htmlFor="recipeCoffeeInput"
                     className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold"
                   >
-                    {t.doseWaterLabel}
+                    {t.doseGramsLabel}
                   </label>
-                  <input
-                    id="recipeDoseInput"
-                    type="text"
-                    value={formDose}
-                    onChange={(e) => setFormDose(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface text-[13px] focus:outline-none focus:border-primary"
+                  <NumericInput
+                    id="recipeCoffeeInput"
+                    value={formCoffeeGrams}
+                    min={1}
+                    max={200}
+                    step={0.5}
+                    fallbackValue={20}
+                    onCommit={handleCoffeeChange}
+                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[13px] tabular-nums focus:outline-none focus:border-primary"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
                   <label
-                    htmlFor="recipeTimeInput"
+                    htmlFor="recipeWaterInput"
                     className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold"
                   >
+                    {t.waterGramsLabel}
+                  </label>
+                  <NumericInput
+                    id="recipeWaterInput"
+                    value={formWaterGrams}
+                    min={10}
+                    max={3000}
+                    step={5}
+                    fallbackValue={300}
+                    onCommit={handleWaterChange}
+                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[13px] tabular-nums focus:outline-none focus:border-primary"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold">
                     {t.timeLabel}
-                  </label>
-                  <input
-                    id="recipeTimeInput"
-                    type="text"
-                    value={formTime}
-                    onChange={(e) => setFormTime(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
-                  />
+                  </span>
+                  <div
+                    id="recipeTimeDisplay"
+                    title={t.timeAutoFromSteps}
+                    aria-label={`${t.timeLabel}: ${formDerivedTime} (${t.timeAutoFromSteps})`}
+                    className="w-full h-10 px-2.5 rounded-lg bg-surface-container/70 border border-outline-variant/40 text-on-surface-variant font-mono text-[13px] tabular-nums flex items-center gap-1.5 select-none"
+                  >
+                    <Icon name="timer" size={14} className="text-on-surface-variant/80 shrink-0" />
+                    <span>{formDerivedTime}</span>
+                  </div>
                 </div>
               </div>
 
@@ -935,23 +990,15 @@ export function FilterRecipesView({
 
               {/* Pour Sequence Preset & Custom Step Editor inside Recipe Studio */}
               <div className="pt-2 border-t border-outline-variant/30">
-                {(() => {
-                  const pair = parseDosePair(formDose);
-                  return (
-                    <PourSequenceEditor
-                      equipment={getEquipmentForMethod(formMethod)}
-                      sequence={formSequence}
-                      totalWaterMl={pair ? pair.water : 300}
-                      coffeeGrams={pair ? pair.coffee : 20}
-                      lang={lang}
-                      t={t}
-                      onChange={(nextSeq) => {
-                        setFormSequence(nextSeq);
-                        setFormTime(deriveRecipeStepMeta(nextSeq).timeLabel);
-                      }}
-                    />
-                  );
-                })()}
+                <PourSequenceEditor
+                  equipment={getEquipmentForMethod(formMethod)}
+                  sequence={formSequence}
+                  totalWaterMl={formWaterGrams}
+                  coffeeGrams={formCoffeeGrams}
+                  lang={lang}
+                  t={t}
+                  onChange={(nextSeq) => setFormSequence(nextSeq)}
+                />
               </div>
 
               <div className="flex items-center gap-2 pt-2">

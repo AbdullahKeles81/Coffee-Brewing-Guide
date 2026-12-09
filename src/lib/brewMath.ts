@@ -71,6 +71,66 @@ export function formatWaterAmount(ml: number): string {
   return r.toFixed(2);
 }
 
+export function formatCompactDecimal1(val: number): string {
+  const r = round1(val);
+  if (Math.abs(r - Math.round(r)) < 0.01) {
+    return String(Math.round(r));
+  }
+  return r.toFixed(1);
+}
+
+export function computeRecipeWaterFromRatio(coffeeGrams: number, ratio: number): number {
+  const safeCoffee = Math.max(1, coffeeGrams);
+  const safeRatio = Math.max(5, ratio);
+  const raw = safeCoffee * safeRatio;
+  const nearestInt = Math.round(raw);
+  if (
+    nearestInt > 0 &&
+    Math.abs(raw - nearestInt) <= 0.15 &&
+    round2(nearestInt / safeCoffee) === round2(safeRatio)
+  ) {
+    return nearestInt;
+  }
+  return round1(raw);
+}
+
+export function computeRecipeRatioFromDose(coffeeGrams: number, waterGrams: number): number {
+  const safeCoffee = Math.max(1, coffeeGrams);
+  const safeWater = Math.max(10, waterGrams);
+  return Math.min(30, Math.max(5, round2(safeWater / safeCoffee)));
+}
+
+export function formatRecipeRatioString(ratio: number): string {
+  const r = round2(ratio);
+  return Number.isInteger(Math.round(r * 100) / 10)
+    ? `1:${r.toFixed(1)}`
+    : `1:${r.toFixed(2)}`;
+}
+
+export function formatRecipeDoseString(coffeeGrams: number, waterGrams: number): string {
+  return `${formatCompactDecimal1(coffeeGrams)}g / ${formatCompactDecimal1(waterGrams)}g`;
+}
+
+export function resolveInitialRecipeFormNumbers(
+  ratioStr: string,
+  doseStr: string
+): { ratio: number; coffeeGrams: number; waterGrams: number } {
+  const pair = parseDosePair(doseStr);
+  const parsedRatio = round2(parseRatioString(ratioStr));
+  if (pair) {
+    const coffeeGrams = round1(pair.coffee);
+    const derivedRatio = computeRecipeRatioFromDose(pair.coffee, pair.water);
+    const hasExtraDecimals = Math.abs(pair.water * 10 - Math.round(pair.water * 10)) > 1e-6;
+    const waterGrams = hasExtraDecimals
+      ? computeRecipeWaterFromRatio(coffeeGrams, derivedRatio)
+      : round1(pair.water);
+    return { ratio: derivedRatio, coffeeGrams, waterGrams };
+  }
+  const coffeeGrams = 20;
+  const waterGrams = computeRecipeWaterFromRatio(coffeeGrams, parsedRatio);
+  return { ratio: parsedRatio, coffeeGrams, waterGrams };
+}
+
 export function normalizeEquipmentKind(
   methodId: string,
   dripperType?: string

@@ -118,6 +118,7 @@ export interface Translations {
   methodNotesPlaceholder: string;
   doseWaterLabel: string;
   timeLabel: string;
+  timeAutoFromSteps: string;
   tempLabel: string;
   pointsLabel: string;
   saveRecipe: string;
@@ -459,6 +460,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     methodNotesPlaceholder: 'Pour structure, steep time, and tasting goal',
     doseWaterLabel: 'Dose / Water',
     timeLabel: 'Time',
+    timeAutoFromSteps: 'Auto from steps',
     tempLabel: 'Temp',
     pointsLabel: 'Points (1–10)',
     saveRecipe: 'Save Recipe',
@@ -807,6 +809,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     methodNotesPlaceholder: 'Döküş planı, bekleme süresi ve tadım hedefi',
     doseWaterLabel: 'Doz / Su',
     timeLabel: 'Süre',
+    timeAutoFromSteps: 'Adımlardan otomatik',
     tempLabel: 'Sıcaklık',
     pointsLabel: 'Puan (1–10)',
     saveRecipe: 'Tarifi Kaydet',

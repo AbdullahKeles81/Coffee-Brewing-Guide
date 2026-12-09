@@ -9,6 +9,11 @@ import {
   parseDurationToSeconds,
   parseRatioString,
   parseDosePair,
+  computeRecipeWaterFromRatio,
+  computeRecipeRatioFromDose,
+  formatRecipeRatioString,
+  formatRecipeDoseString,
+  resolveInitialRecipeFormNumbers,
   buildMilestonesForBrew,
   createSessionConfig,
   deriveBrewVisualPhase,
@@ -493,6 +498,48 @@ test('formatBrewDate, formatBrewDateTime, and resolveBrewLogDates format real ca
   );
   assert.equal(fromFormatted.dateTimeLabel, '01.12.2026 · 11:20');
   assert.equal(fromFormatted.stickerDateLabel, '01.12.2026');
+});
+
+test('linked recipe form math helpers compute clean rounded water, ratio, and initial values', () => {
+  assert.equal(computeRecipeWaterFromRatio(22.5, 13.33), 300);
+  assert.equal(computeRecipeWaterFromRatio(20, 13.33), 266.6);
+  assert.equal(computeRecipeWaterFromRatio(15, 13.33), 200);
+  assert.equal(computeRecipeWaterFromRatio(18, 16.67), 300);
+  assert.equal(computeRecipeWaterFromRatio(20, 15), 300);
+  assert.equal(computeRecipeWaterFromRatio(18.5, 15), 277.5);
+  assert.equal(computeRecipeWaterFromRatio(10, 15.01), 150.1);
+
+  assert.equal(computeRecipeRatioFromDose(22.5, 300), 13.33);
+  assert.equal(computeRecipeRatioFromDose(20, 266.6), 13.33);
+  assert.equal(computeRecipeRatioFromDose(20, 300), 15);
+  assert.equal(computeRecipeRatioFromDose(20, 320), 16);
+
+  assert.equal(formatRecipeRatioString(15), '1:15.0');
+  assert.equal(formatRecipeRatioString(13.33), '1:13.33');
+  assert.equal(formatRecipeRatioString(16.6), '1:16.6');
+  assert.equal(formatRecipeDoseString(22.5, 300), '22.5g / 300g');
+  assert.equal(formatRecipeDoseString(20, 266.6), '20g / 266.6g');
+
+  assert.deepEqual(resolveInitialRecipeFormNumbers('1:13.3', '20g / 266.66g'), {
+    ratio: 13.33,
+    coffeeGrams: 20,
+    waterGrams: 266.6,
+  });
+  assert.deepEqual(resolveInitialRecipeFormNumbers('1:13.33', '22.5g / 300g'), {
+    ratio: 13.33,
+    coffeeGrams: 22.5,
+    waterGrams: 300,
+  });
+  assert.deepEqual(resolveInitialRecipeFormNumbers('1:15.0', '20g / 300g'), {
+    ratio: 15,
+    coffeeGrams: 20,
+    waterGrams: 300,
+  });
+  assert.deepEqual(resolveInitialRecipeFormNumbers('1:16.0', 'invalid'), {
+    ratio: 16,
+    coffeeGrams: 20,
+    waterGrams: 320,
+  });
 });
 
 
