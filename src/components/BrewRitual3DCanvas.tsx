@@ -60,6 +60,11 @@ interface BrewRitual3DCanvasProps {
   lang: Language;
   t: Translations;
   onSaveToLog?: () => void;
+  isMusicPlaying?: boolean;
+  isMusicBuffering?: boolean;
+  musicTrackTitle?: string;
+  onToggleMusic?: () => void;
+  onNextMusicTrack?: () => void;
 }
 
 // Pre-allocated scratch helpers outside the render loop (zero GC churn)
@@ -167,6 +172,11 @@ export function BrewRitual3DCanvas({
   requestedCups,
   t,
   onSaveToLog,
+  isMusicPlaying = false,
+  isMusicBuffering = false,
+  musicTrackTitle,
+  onToggleMusic,
+  onNextMusicTrack,
 }: BrewRitual3DCanvasProps) {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const [previewOverride, setPreviewOverride] = useState<'auto' | BrewVisualPhase>('auto');
@@ -325,6 +335,8 @@ export function BrewRitual3DCanvas({
     ingredientOrder: resolvedOrder,
     isBloomWait: activeBloomWait,
     userOrbiting: false,
+    isMusicPlaying,
+    onToggleMusic,
   });
 
   useEffect(() => {
@@ -341,6 +353,8 @@ export function BrewRitual3DCanvas({
     sceneStateRef.current.agitationKind = agitationKind;
     sceneStateRef.current.ingredientOrder = resolvedOrder;
     sceneStateRef.current.isBloomWait = activeBloomWait;
+    sceneStateRef.current.isMusicPlaying = isMusicPlaying;
+    sceneStateRef.current.onToggleMusic = onToggleMusic;
     if (prevPhase !== effectivePhase) {
       sceneStateRef.current.userOrbiting = false;
     }
@@ -357,6 +371,8 @@ export function BrewRitual3DCanvas({
     agitationKind,
     resolvedOrder,
     activeBloomWait,
+    isMusicPlaying,
+    onToggleMusic,
   ]);
 
   // Refresh morning vs evening cafe-bar ambiance if clock crosses 06:00 or 19:00
@@ -509,6 +525,35 @@ export function BrewRitual3DCanvas({
     };
     controls.addEventListener('start', onControlStart);
 
+    // Click-to-toggle raycasting for the 3D vinyl turntable
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let pointerDownPos: { x: number; y: number } | null = null;
+    const onPointerDown = (e: PointerEvent) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (!pointerDownPos || !sceneStateRef.current.onToggleMusic) {
+        pointerDownPos = null;
+        return;
+      }
+      const dx = e.clientX - pointerDownPos.x;
+      const dy = e.clientY - pointerDownPos.y;
+      pointerDownPos = null;
+      if (dx * dx + dy * dy > 36) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObject(rig.vinyl.hitBox, false);
+      if (hits.length > 0) {
+        sceneStateRef.current.onToggleMusic();
+      }
+    };
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const textures = createBrewProceduralTextures(maxAniso);
     scaleDisplayRef.current = textures.updateScaleDisplay;
@@ -630,6 +675,7 @@ export function BrewRitual3DCanvas({
     const cupFills = [0, 0];
     let iceProgress: number | null = null;
     let iceTime = 0;
+    let vinylSpinSpeed = 0;
 
     let frameId = 0;
     let disposed = false;
@@ -1427,6 +1473,31 @@ export function BrewRitual3DCanvas({
       rig.steamInstanced.instanceMatrix.needsUpdate = true;
 
       // ================================================================
+      // 3b. Mini Vinyl Turntable Animation (Spin, Tonearm & Amber LED)
+      // ================================================================
+      const vinylPlaying = sceneStateRef.current.isMusicPlaying;
+      const vinylRate = isSoftwareGl ? 10 : 5.5;
+      const vinylLerp = 1 - Math.exp(-vinylRate * dt);
+      vinylSpinSpeed = THREE.MathUtils.lerp(vinylSpinSpeed, vinylPlaying ? 2.2 : 0, vinylLerp);
+      rig.vinyl.platterGroup.rotation.y -= vinylSpinSpeed * dt;
+      rig.vinyl.tonearmPivot.rotation.y = THREE.MathUtils.lerp(
+        rig.vinyl.tonearmPivot.rotation.y,
+        vinylPlaying ? -0.42 : 0.02,
+        vinylLerp
+      );
+      rig.vinyl.tonearmPivot.rotation.x = THREE.MathUtils.lerp(
+        rig.vinyl.tonearmPivot.rotation.x,
+        vinylPlaying ? 0.0 : -0.07,
+        vinylLerp
+      );
+      const targetLed = vinylPlaying ? 2.1 + 0.35 * Math.sin(elapsed * 3.0) : 0.08;
+      rig.vinyl.ledMat.emissiveIntensity = THREE.MathUtils.lerp(
+        rig.vinyl.ledMat.emissiveIntensity,
+        targetLed,
+        vinylLerp
+      );
+
+      // ================================================================
       // 4. Smart Equipment & Phase Camera Framing
       // ================================================================
       if (!sceneStateRef.current.userOrbiting) {
@@ -1541,6 +1612,8 @@ export function BrewRitual3DCanvas({
       window.clearTimeout(frameId);
       clearFence();
       resizeObserver.disconnect();
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.removeEventListener('start', onControlStart);
       controls.dispose();
       liquidGeo.dispose();
@@ -1683,21 +1756,70 @@ export function BrewRitual3DCanvas({
         </div>
       )}
 
-      {/* Top-Right Cinema Toggle */}
-      <button
-        type="button"
-        aria-label={isCinemaMode ? t.sceneExitCinemaBtn : t.sceneCinemaBtn}
-        onClick={() => {
-          setIsCinemaMode((prev) => !prev);
-          setDockCollapsed(false);
-        }}
-        className="absolute top-2 right-2 sm:top-3 sm:right-3 z-10 h-8 px-2.5 sm:h-9 sm:px-3 rounded-full bg-[#fcf9f4]/95 hover:bg-surface-container-lowest border border-outline-variant/50 text-on-surface flex items-center gap-1.5 shadow-sm transition-colors"
-      >
-        <Icon name={isCinemaMode ? 'fullscreen_exit' : 'fullscreen'} size={15} />
-        <span className="font-mono text-[10px] uppercase tracking-[0.08em] font-semibold hidden sm:inline">
-          {isCinemaMode ? t.sceneExitCinemaBtn : t.sceneCinemaBtn}
-        </span>
-      </button>
+      {/* Top-Right Music Pill + Cinema Toggle */}
+      <div className="absolute top-2 right-2 sm:top-3 sm:right-3 z-10 flex items-center gap-1.5 sm:gap-2">
+        {onToggleMusic && (
+          <div className="h-8 sm:h-9 px-1.5 sm:px-2 rounded-full bg-[#fcf9f4]/95 border border-outline-variant/50 text-on-surface flex items-center gap-1 shadow-sm">
+            <button
+              type="button"
+              data-testid="brew-music-toggle"
+              aria-pressed={isMusicPlaying}
+              aria-label={isMusicPlaying ? t.musicPauseAria : t.musicPlayAria}
+              onClick={onToggleMusic}
+              className="h-6 px-1 sm:px-1.5 rounded-full flex items-center gap-1.5 hover:bg-surface-container-highest/70 transition-colors"
+            >
+              <Icon
+                name="vinyl"
+                size={15}
+                className={
+                  isMusicPlaying
+                    ? 'text-secondary animate-spin [animation-duration:4s]'
+                    : 'text-on-surface-variant'
+                }
+              />
+              <Icon
+                name={isMusicPlaying ? 'pause' : 'play_arrow'}
+                size={13}
+                className={isMusicPlaying ? 'text-secondary' : 'text-on-surface'}
+              />
+              <span className="font-mono text-[10px] uppercase tracking-[0.06em] font-semibold hidden md:inline max-w-[130px] truncate">
+                {isMusicBuffering
+                  ? '...'
+                  : musicTrackTitle || (isMusicPlaying ? t.musicLabel : t.musicPausedLabel)}
+              </span>
+            </button>
+            {onNextMusicTrack && (
+              <>
+                <span className="w-px h-3.5 bg-outline-variant/40" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-testid="brew-music-next"
+                  aria-label={t.musicNextTrackAria}
+                  onClick={onNextMusicTrack}
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest/70 transition-colors"
+                >
+                  <Icon name="skip_next" size={13} />
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          aria-label={isCinemaMode ? t.sceneExitCinemaBtn : t.sceneCinemaBtn}
+          onClick={() => {
+            setIsCinemaMode((prev) => !prev);
+            setDockCollapsed(false);
+          }}
+          className="h-8 px-2.5 sm:h-9 sm:px-3 rounded-full bg-[#fcf9f4]/95 hover:bg-surface-container-lowest border border-outline-variant/50 text-on-surface flex items-center gap-1.5 shadow-sm transition-colors"
+        >
+          <Icon name={isCinemaMode ? 'fullscreen_exit' : 'fullscreen'} size={15} />
+          <span className="font-mono text-[10px] uppercase tracking-[0.08em] font-semibold hidden sm:inline">
+            {isCinemaMode ? t.sceneExitCinemaBtn : t.sceneCinemaBtn}
+          </span>
+        </button>
+      </div>
 
       {/* Unified Collapsible Bottom Control Dock (zero backdrop-filter over WebGL) */}
       <div

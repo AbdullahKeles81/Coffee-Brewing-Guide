@@ -264,6 +264,11 @@ export interface Translations {
   audioCuesAria: string;
   voiceCuesAria: string;
   voiceReadyTest: string;
+  musicPlayAria: string;
+  musicPauseAria: string;
+  musicNextTrackAria: string;
+  musicLabel: string;
+  musicPausedLabel: string;
   scene3dToggleLabel: string;
   scene2dModeLabel: string;
   scene3dLoading: string;
@@ -612,6 +617,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     audioCuesAria: 'Toggle step audio chimes',
     voiceCuesAria: 'Toggle hands-free voice callouts',
     voiceReadyTest: 'Hands-free voice guide enabled.',
+    musicPlayAria: 'Play brew music',
+    musicPauseAria: 'Pause brew music',
+    musicNextTrackAria: 'Next music track',
+    musicLabel: 'Music',
+    musicPausedLabel: 'Paused',
     scene3dToggleLabel: '3D View',
     scene2dModeLabel: '2D Light',
     scene3dLoading: 'Loading 3D brew station...',
@@ -974,6 +984,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     audioCuesAria: 'Adım ses uyarılarını aç veya kapat',
     voiceCuesAria: 'Eller serbest sesli yönlendirmeyi aç veya kapat',
     voiceReadyTest: 'Sesli demleme rehberi açıldı.',
+    musicPlayAria: 'Demleme müziğini çal',
+    musicPauseAria: 'Demleme müziğini durdur',
+    musicNextTrackAria: 'Sonraki parça',
+    musicLabel: 'Müzik',
+    musicPausedLabel: 'Durduruldu',
     scene3dToggleLabel: '3D Sahne',
     scene2dModeLabel: '2D Hafif',
     scene3dLoading: '3D demleme sahnesi yükleniyor...',

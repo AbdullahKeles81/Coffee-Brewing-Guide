@@ -16,6 +16,7 @@ import {
   CloudOff,
   Coffee,
   Copy,
+  Disc3,
   Download,
   Droplet,
   Edit3,
@@ -171,6 +172,8 @@ export function Icon({ name, size = 18, className = '', filled = false }: IconPr
       return <Settings2 {...props} />;
     case 'cube_3d':
       return <Box {...props} />;
+    case 'vinyl':
+      return <Disc3 {...props} />;
     case 'volume_up':
       return <Volume2 {...props} />;
     case 'volume_off':

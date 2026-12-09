@@ -11,6 +11,14 @@ export interface ServingCupRig {
   iceGroup: THREE.Group;
 }
 
+export interface VinylTurntableRig {
+  group: THREE.Group;
+  platterGroup: THREE.Group;
+  tonearmPivot: THREE.Group;
+  ledMat: THREE.MeshStandardMaterial;
+  hitBox: THREE.Mesh;
+}
+
 export interface BrewSceneRig {
   root: THREE.Group;
   equipment: BrewEquipmentKind;
@@ -57,6 +65,7 @@ export interface BrewSceneRig {
   dripInstanced: THREE.InstancedMesh;
   groundsInstanced: THREE.InstancedMesh;
   steamInstanced: THREE.InstancedMesh;
+  vinyl: VinylTurntableRig;
   dispose: () => void;
 }
 
@@ -1463,6 +1472,200 @@ export function buildBrewSceneRig(
   steamInstanced.renderOrder = 9;
   root.add(steamInstanced);
 
+  // ------------------------------------------------------------------
+  // 10. Artisan Tabletop Mini Vinyl Turntable (Back-left corner)
+  // ------------------------------------------------------------------
+  const vinylGroup = new THREE.Group();
+  vinylGroup.position.set(-2.85, 0, -1.65);
+  vinylGroup.rotation.y = 0.42;
+
+  const vinylShadow = new THREE.Mesh(track(new THREE.CircleGeometry(0.95, 24)), shadowMat);
+  vinylShadow.rotation.x = -Math.PI / 2;
+  vinylShadow.position.set(0, 0.015, 0);
+  vinylGroup.add(vinylShadow);
+
+  const vinylDeckMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e1b18,
+      roughness: 0.48,
+      metalness: 0.14,
+    })
+  );
+  const vinylRecordMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x111010,
+      roughness: 0.16,
+      metalness: 0.18,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+    })
+  );
+  const vinylLabelMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xb85d3b,
+      roughness: 0.65,
+      metalness: 0.04,
+    })
+  );
+  const vinylStripeMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xf4ece0,
+      roughness: 0.6,
+      metalness: 0.02,
+    })
+  );
+  const vinylLedMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c3416,
+      emissive: 0xff9a3c,
+      emissiveIntensity: 0.08,
+      roughness: 0.25,
+      metalness: 0.1,
+    })
+  );
+
+  // 4 isolation feet
+  const vinylFootGeo = track(new THREE.CylinderGeometry(0.045, 0.05, 0.024, 12));
+  const footCoords: ReadonlyArray<readonly [number, number]> = [
+    [-0.48, -0.36],
+    [0.48, -0.36],
+    [-0.48, 0.36],
+    [0.48, 0.36],
+  ];
+  for (const [fx, fz] of footCoords) {
+    const foot = new THREE.Mesh(vinylFootGeo, vinylDeckMat);
+    foot.position.set(fx, 0.012, fz);
+    vinylGroup.add(foot);
+  }
+
+  // Walnut plinth & dark top deck
+  const plinthMesh = new THREE.Mesh(
+    track(new RoundedBoxGeometry(1.18, 0.16, 0.94, 3, 0.025)),
+    walnutWoodMat
+  );
+  plinthMesh.position.set(0, 0.102, 0);
+  plinthMesh.castShadow = true;
+  plinthMesh.receiveShadow = true;
+  vinylGroup.add(plinthMesh);
+
+  const deckMesh = new THREE.Mesh(
+    track(new RoundedBoxGeometry(1.08, 0.016, 0.84, 2, 0.01)),
+    vinylDeckMat
+  );
+  deckMesh.position.set(0, 0.184, 0);
+  deckMesh.receiveShadow = true;
+  vinylGroup.add(deckMesh);
+
+  // Spinning platter + vinyl record + label + visible rotation stripe
+  const platterGroup = new THREE.Group();
+  platterGroup.position.set(-0.09, 0.195, 0.01);
+
+  const platterBase = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.39, 0.39, 0.016, 32)),
+    brushedBrassMat
+  );
+  platterBase.position.y = 0.008;
+  platterBase.castShadow = true;
+  platterGroup.add(platterBase);
+
+  const recordDisc = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.375, 0.375, 0.012, 32)),
+    vinylRecordMat
+  );
+  recordDisc.position.y = 0.022;
+  platterGroup.add(recordDisc);
+
+  const recordLabel = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.13, 0.13, 0.015, 24)),
+    vinylLabelMat
+  );
+  recordLabel.position.y = 0.023;
+  platterGroup.add(recordLabel);
+
+  const labelStripe = new THREE.Mesh(
+    track(new THREE.BoxGeometry(0.095, 0.004, 0.024)),
+    vinylStripeMat
+  );
+  labelStripe.position.set(0.045, 0.031, 0);
+  platterGroup.add(labelStripe);
+
+  const spindle = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.013, 0.013, 0.042, 12)),
+    brushedBrassMat
+  );
+  spindle.position.y = 0.036;
+  platterGroup.add(spindle);
+  vinylGroup.add(platterGroup);
+
+  // Tonearm assembly
+  const tonearmGimbal = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.055, 0.062, 0.04, 16)),
+    brushedBrassMat
+  );
+  tonearmGimbal.position.set(0.41, 0.21, -0.25);
+  vinylGroup.add(tonearmGimbal);
+
+  const tonearmPivot = new THREE.Group();
+  tonearmPivot.position.set(0.41, 0.24, -0.25);
+  tonearmPivot.rotation.set(-0.07, 0.02, 0);
+
+  const counterweight = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.032, 0.032, 0.055, 14)),
+    vinylDeckMat
+  );
+  counterweight.rotation.x = Math.PI / 2;
+  counterweight.position.set(0, 0, -0.075);
+  tonearmPivot.add(counterweight);
+
+  const armTube = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.009, 0.009, 0.56, 10)),
+    brushedBrassMat
+  );
+  armTube.rotation.x = Math.PI / 2;
+  armTube.position.set(0, 0, 0.2);
+  tonearmPivot.add(armTube);
+
+  const headshell = new THREE.Mesh(
+    track(new THREE.BoxGeometry(0.038, 0.022, 0.075)),
+    vinylDeckMat
+  );
+  headshell.position.set(-0.015, -0.006, 0.49);
+  headshell.rotation.y = 0.22;
+  tonearmPivot.add(headshell);
+  vinylGroup.add(tonearmPivot);
+
+  // Rotary knob & status LED
+  const volumeKnob = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.036, 0.038, 0.028, 18)),
+    brushedBrassMat
+  );
+  volumeKnob.position.set(0.44, 0.202, 0.33);
+  vinylGroup.add(volumeKnob);
+
+  const statusLed = new THREE.Mesh(
+    track(new THREE.SphereGeometry(0.018, 10, 10)),
+    vinylLedMat
+  );
+  statusLed.position.set(-0.46, 0.195, 0.35);
+  vinylGroup.add(statusLed);
+
+  // Invisible raycast hit-box so users can tap/click the turntable to pause/play
+  const hitBoxMat = track(
+    new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    })
+  );
+  const vinylHitBox = new THREE.Mesh(
+    track(new THREE.BoxGeometry(1.26, 0.36, 1.02)),
+    hitBoxMat
+  );
+  vinylHitBox.position.set(0, 0.18, 0);
+  vinylGroup.add(vinylHitBox);
+
+  root.add(vinylGroup);
+
   return {
     root,
     equipment,
@@ -1497,6 +1700,13 @@ export function buildBrewSceneRig(
     dripInstanced,
     groundsInstanced,
     steamInstanced,
+    vinyl: {
+      group: vinylGroup,
+      platterGroup,
+      tonearmPivot,
+      ledMat: vinylLedMat,
+      hitBox: vinylHitBox,
+    },
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },

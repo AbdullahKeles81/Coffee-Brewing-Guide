@@ -28,6 +28,12 @@ import {
   type BrewCueKind,
 } from '../lib/brewAudioCues.ts';
 import {
+  BREW_MUSIC_TRACKS,
+  BrewMusicController,
+  resolveAutoMusicAction,
+  type BrewMusicState,
+} from '../lib/brewMusicPlayer.ts';
+import {
   defaultAdditionGrams,
   detectIngredientOrder,
   formatVesselInstruction,
@@ -51,6 +57,8 @@ const RING_CIRCUMFERENCE = 640.88; // 2 * PI * 102
 const AUDIO_PREF_KEY = 'drip_ratio_audio_cues_v1';
 const VOICE_PREF_KEY = 'drip_ratio_voice_cues_v1';
 const SHOW_3D_PREF_KEY = 'drip_ratio_show_3d_v1';
+const MUSIC_PREF_KEY = 'drip_ratio_brew_music_v1';
+const MUSIC_TRACK_PREF_KEY = 'drip_ratio_brew_music_track_v1';
 
 function readBoolPref(key: string, fallback: boolean): boolean {
   try {
@@ -61,6 +69,18 @@ function readBoolPref(key: string, fallback: boolean): boolean {
     // ignore storage errors
   }
   return fallback;
+}
+
+function readTrackIndexPref(): number {
+  try {
+    const raw = Number(localStorage.getItem(MUSIC_TRACK_PREF_KEY));
+    if (Number.isInteger(raw) && raw >= 0 && raw < BREW_MUSIC_TRACKS.length) {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 0;
 }
 
 export function ActiveBrewSessionView({
@@ -82,6 +102,14 @@ export function ActiveBrewSessionView({
   const [audioEnabled, setAudioEnabled] = useState<boolean>(() => readBoolPref(AUDIO_PREF_KEY, true));
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => readBoolPref(VOICE_PREF_KEY, false));
   const [show3D, setShow3D] = useState<boolean>(() => readBoolPref(SHOW_3D_PREF_KEY, true));
+  const [musicEnabled, setMusicEnabled] = useState<boolean>(() => readBoolPref(MUSIC_PREF_KEY, true));
+  const musicControllerRef = useRef<BrewMusicController | null>(null);
+  if (!musicControllerRef.current) {
+    musicControllerRef.current = new BrewMusicController(readTrackIndexPref());
+  }
+  const [musicState, setMusicState] = useState<BrewMusicState>(() =>
+    musicControllerRef.current!.getState()
+  );
   const audioPrefRef = useRef({ audioEnabled, voiceEnabled, lang });
 
   // Wall-clock timer refs so backgrounding/screen-off never causes timer drift
@@ -96,10 +124,23 @@ export function ActiveBrewSessionView({
       localStorage.setItem(AUDIO_PREF_KEY, String(audioEnabled));
       localStorage.setItem(VOICE_PREF_KEY, String(voiceEnabled));
       localStorage.setItem(SHOW_3D_PREF_KEY, String(show3D));
+      localStorage.setItem(MUSIC_PREF_KEY, String(musicEnabled));
+      localStorage.setItem(MUSIC_TRACK_PREF_KEY, String(musicState.trackIndex));
     } catch {
       // ignore storage errors
     }
-  }, [audioEnabled, voiceEnabled, show3D, lang]);
+  }, [audioEnabled, voiceEnabled, show3D, musicEnabled, musicState.trackIndex, lang]);
+
+  useEffect(() => {
+    const controller = musicControllerRef.current;
+    if (!controller) return;
+    const unsubscribe = controller.subscribe(setMusicState);
+    return () => {
+      unsubscribe();
+      controller.dispose();
+      musicControllerRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -170,6 +211,7 @@ export function ActiveBrewSessionView({
   const triggerCue = (kind: BrewCueKind, milestone?: BrewMilestone) => {
     const { audioEnabled: chimesOn, voiceEnabled: voiceOn, lang: activeLang } = audioPrefRef.current;
     if (chimesOn) {
+      musicControllerRef.current?.duck(1100);
       playBrewChime(kind);
     }
     if (voiceOn && kind !== 'countdown_tick' && kind !== 'start') {
@@ -177,7 +219,13 @@ export function ActiveBrewSessionView({
         coffeeGrams: session.coffeeGrams,
         milestone, equipment,
       });
-      speakBrewCue(phrase, activeLang);
+      if (phrase) {
+        musicControllerRef.current?.duck(3000);
+        speakBrewCue(phrase, activeLang, {
+          onStart: () => musicControllerRef.current?.duck(6000),
+          onEnd: () => musicControllerRef.current?.releaseDuck(),
+        });
+      }
     }
   };
 
@@ -426,14 +474,35 @@ export function ActiveBrewSessionView({
     });
   };
 
+  const handleToggleMusic = () => {
+    const controller = musicControllerRef.current;
+    if (!controller) return;
+    if (musicState.isPlaying || musicState.isBuffering) {
+      setMusicEnabled(false);
+      controller.pause();
+    } else {
+      setMusicEnabled(true);
+      controller.play();
+    }
+  };
+
+  const handleNextMusicTrack = () => {
+    musicControllerRef.current?.nextTrack();
+  };
+
   const handleToggleVoice = () => {
     unlockBrewAudio();
     setVoiceEnabled((prev) => {
       const next = !prev;
       if (next) {
-        speakBrewCue(t.voiceReadyTest, lang);
+        musicControllerRef.current?.duck(3000);
+        speakBrewCue(t.voiceReadyTest, lang, {
+          onStart: () => musicControllerRef.current?.duck(5000),
+          onEnd: () => musicControllerRef.current?.releaseDuck(),
+        });
       } else {
         cancelBrewSpeech();
+        musicControllerRef.current?.releaseDuck();
       }
       return next;
     });
@@ -452,7 +521,11 @@ export function ActiveBrewSessionView({
       startedAtMsRef.current = Date.now();
       setHasStarted(true);
       setIsRunning(true);
+      if (resolveAutoMusicAction('brew_start', musicEnabled, musicState.isPlaying) === 'play') {
+        musicControllerRef.current?.play();
+      }
       if (audioEnabled) {
+        musicControllerRef.current?.duck(1100);
         playBrewChime('start');
       }
       if (voiceEnabled && milestones[0]) {
@@ -461,7 +534,13 @@ export function ActiveBrewSessionView({
           coffeeGrams: session.coffeeGrams,
           milestone: milestones[0], equipment,
         });
-        speakBrewCue(phrase, lang);
+        if (phrase) {
+          musicControllerRef.current?.duck(3000);
+          speakBrewCue(phrase, lang, {
+            onStart: () => musicControllerRef.current?.duck(6000),
+            onEnd: () => musicControllerRef.current?.releaseDuck(),
+          });
+        }
       }
       return;
     }
@@ -475,16 +554,26 @@ export function ActiveBrewSessionView({
       startedAtMsRef.current = null;
       setElapsedSec(currentWallSec);
       setIsRunning(false);
+      if (resolveAutoMusicAction('brew_pause', musicEnabled, musicState.isPlaying) === 'pause') {
+        musicControllerRef.current?.pause();
+      }
     } else {
       baseElapsedSecRef.current = elapsedSec;
       lastProcessedSecRef.current = elapsedSec;
       startedAtMsRef.current = Date.now();
       setIsRunning(true);
+      if (resolveAutoMusicAction('brew_resume', musicEnabled, musicState.isPlaying) === 'play') {
+        musicControllerRef.current?.play();
+      }
     }
   };
 
   const handleReset = () => {
     cancelBrewSpeech();
+    musicControllerRef.current?.releaseDuck();
+    if (resolveAutoMusicAction('brew_reset', musicEnabled, musicState.isPlaying) === 'pause') {
+      musicControllerRef.current?.pause();
+    }
     startedAtMsRef.current = null;
     baseElapsedSecRef.current = 0;
     lastProcessedSecRef.current = 0;
@@ -510,16 +599,23 @@ export function ActiveBrewSessionView({
       startedAtMsRef.current = Date.now();
       setHasStarted(true);
       setIsRunning(true);
+      if (resolveAutoMusicAction('brew_start', musicEnabled, musicState.isPlaying) === 'play') {
+        musicControllerRef.current?.play();
+      }
       triggerCue('start');
       if (voiceEnabled && milestones[0]) {
         const firstCueKind = stageKindToCueKind(milestones[0].stageKind);
-        speakBrewCue(
-          formatVoiceCallout(firstCueKind, lang, {
-            coffeeGrams: session.coffeeGrams,
-            milestone: milestones[0], equipment,
-          }),
-          lang
-        );
+        const phrase = formatVoiceCallout(firstCueKind, lang, {
+          coffeeGrams: session.coffeeGrams,
+          milestone: milestones[0], equipment,
+        });
+        if (phrase) {
+          musicControllerRef.current?.duck(3000);
+          speakBrewCue(phrase, lang, {
+            onStart: () => musicControllerRef.current?.duck(6000),
+            onEnd: () => musicControllerRef.current?.releaseDuck(),
+          });
+        }
       }
       return;
     }
@@ -698,6 +794,39 @@ export function ActiveBrewSessionView({
               <span className="hidden sm:inline">{t.voiceCuesLabel}</span>
             </button>
 
+            {!show3D && (
+              <div className="h-8 px-1.5 rounded-full bg-surface-container-highest flex items-center gap-1">
+                <button
+                  type="button"
+                  data-testid="brew-music-toggle-2d"
+                  aria-pressed={musicState.isPlaying}
+                  aria-label={musicState.isPlaying ? t.musicPauseAria : t.musicPlayAria}
+                  onClick={handleToggleMusic}
+                  className="h-6 px-1.5 rounded-full flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-on-surface hover:bg-surface-dim transition-colors"
+                >
+                  <Icon
+                    name="vinyl"
+                    size={14}
+                    className={
+                      musicState.isPlaying
+                        ? 'text-secondary animate-spin [animation-duration:4s]'
+                        : 'text-on-surface-variant'
+                    }
+                  />
+                  <Icon name={musicState.isPlaying ? 'pause' : 'play_arrow'} size={12} />
+                </button>
+                <button
+                  type="button"
+                  data-testid="brew-music-next-2d"
+                  aria-label={t.musicNextTrackAria}
+                  onClick={handleNextMusicTrack}
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-dim transition-colors"
+                >
+                  <Icon name="skip_next" size={12} />
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               data-testid="scene-3d-toggle"
@@ -760,6 +889,11 @@ export function ActiveBrewSessionView({
               lang={lang}
               t={t}
               onSaveToLog={() => setLogModalOpen(true)}
+              isMusicPlaying={musicState.isPlaying}
+              isMusicBuffering={musicState.isBuffering}
+              musicTrackTitle={BREW_MUSIC_TRACKS[musicState.trackIndex]?.title}
+              onToggleMusic={handleToggleMusic}
+              onNextMusicTrack={handleNextMusicTrack}
             />
           </Suspense>
         </section>

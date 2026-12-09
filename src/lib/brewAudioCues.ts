@@ -341,7 +341,11 @@ export function playBrewChime(kind: BrewCueKind): void {
   }
 }
 
-export function speakBrewCue(text: string | null, lang: Language): void {
+export function speakBrewCue(
+  text: string | null,
+  lang: Language,
+  hooks?: { onStart?: () => void; onEnd?: () => void }
+): void {
   if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     const synth = window.speechSynthesis;
@@ -351,8 +355,16 @@ export function speakBrewCue(text: string | null, lang: Language): void {
     utterance.rate = 0.96;
     utterance.pitch = 1.0;
     utterance.volume = 0.9;
+    if (hooks?.onStart) {
+      utterance.onstart = () => hooks.onStart?.();
+    }
+    if (hooks?.onEnd) {
+      utterance.onend = () => hooks.onEnd?.();
+      utterance.onerror = () => hooks.onEnd?.();
+    }
     synth.speak(utterance);
   } catch {
+    hooks?.onEnd?.();
     // Gracefully ignore speech synthesis errors in restricted environments
   }
 }
