@@ -37,6 +37,8 @@ interface FilterRecipesViewProps {
   curatorTips?: BrewTip[];
   tasteTips?: BrewTip[];
   onSaveRecipe: (recipe: Recipe, isEdit: boolean) => void;
+  onCustomRecipeBuilt?: () => void;
+  onStickerDownloaded?: (meta: { usedCustomPhoto: boolean }) => void;
   onDeleteRecipe: (id: string) => void;
   onToggleBookmark: (id: string) => void;
   onAdjustPoints: (id: string, delta: number) => void;
@@ -51,6 +53,8 @@ export function FilterRecipesView({
   curatorTips = [],
   tasteTips = [],
   onSaveRecipe,
+  onCustomRecipeBuilt,
+  onStickerDownloaded,
   onDeleteRecipe,
   onToggleBookmark,
   onAdjustPoints,
@@ -85,6 +89,7 @@ export function FilterRecipesView({
   const [formGrind, setFormGrind] = useState('Medium');
   const [formTemp, setFormTemp] = useState('95°C');
   const [formPoints, setFormPoints] = useState('9.0');
+  const [didEditSequenceInEditor, setDidEditSequenceInEditor] = useState(false);
   const [formSequence, setFormSequence] = useState<PourSequence>(() =>
     getDefaultSequenceForEquipment('v60')
   );
@@ -143,6 +148,7 @@ export function FilterRecipesView({
     setFormTemp(defaultMethod === 'v60' ? '93°C' : '95°C');
     setFormPoints('9.0');
     setFormSequence(defaultSeq);
+    setDidEditSequenceInEditor(false);
     setFormError('');
     setModalOpen(true);
   };
@@ -169,6 +175,7 @@ export function FilterRecipesView({
     setFormTemp(loc.temp);
     setFormPoints(String(recipe.points));
     setFormSequence(resolved);
+    setDidEditSequenceInEditor(false);
     setFormError('');
     setModalOpen(true);
   };
@@ -179,6 +186,7 @@ export function FilterRecipesView({
     if (formSequence.equipment !== equip) {
       const nextSeq = getDefaultSequenceForEquipment(equip);
       setFormSequence(nextSeq);
+      setDidEditSequenceInEditor(false);
     }
   };
 
@@ -247,6 +255,7 @@ export function FilterRecipesView({
     };
 
     onSaveRecipe(payload, Boolean(editingId));
+    if (!editingId && didEditSequenceInEditor && !matchedPreset) onCustomRecipeBuilt?.();
     setModalOpen(false);
     setEditingId(null);
   };
@@ -997,7 +1006,10 @@ export function FilterRecipesView({
                   coffeeGrams={formCoffeeGrams}
                   lang={lang}
                   t={t}
-                  onChange={(nextSeq) => setFormSequence(nextSeq)}
+                  onChange={(nextSeq) => {
+                    setDidEditSequenceInEditor(true);
+                    setFormSequence(nextSeq);
+                  }}
                 />
               </div>
 
@@ -1024,6 +1036,7 @@ export function FilterRecipesView({
       {/* 1:1 Notebook Sticker Export Studio Modal */}
       {stickerRecipe && (
         <StickerStudioModal
+          onStickerDownloaded={onStickerDownloaded}
           recipe={stickerRecipe}
           methodLabel={methodLabels[stickerRecipe.method] || stickerRecipe.method}
           lang={lang}

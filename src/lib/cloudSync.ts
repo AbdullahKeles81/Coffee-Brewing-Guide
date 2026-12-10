@@ -1,4 +1,5 @@
 import type {
+  AchievementState,
   BrewEquipmentKind,
   BrewLogEntry,
   DripperMethod,
@@ -42,6 +43,7 @@ export interface CloudDeletedIds {
 export type CloudPourSequenceMap = Partial<Record<BrewEquipmentKind, PourSequence>>;
 
 export interface CloudVaultSnapshot {
+  achievements?: AchievementState;
   prefs: CloudVaultPrefs;
   roasts: RoastProfile[];
   drippers: DripperMethod[];
@@ -264,9 +266,9 @@ export async function pushCloudVault(
   snapshot: CloudVaultSnapshot,
   deletedIds?: CloudDeletedIds,
   options?: { replaceAll?: boolean; clearLegacyPourSequences?: boolean }
-): Promise<{ ok: boolean; updatedAt: string }> {
+): Promise<{ ok: boolean; updatedAt: string; achievements?: AchievementState }> {
   const prepared = await sanitizeSnapshotForCloud(snapshot);
-  return requestVaultApi<{ ok: boolean; updatedAt: string }>('/api/sync', 'PUT', vaultKey, {
+  return requestVaultApi<{ ok: boolean; updatedAt: string; achievements?: AchievementState }>('/api/sync', 'PUT', vaultKey, {
     ...prepared,
     ...(deletedIds && hasPendingDeletes(deletedIds) ? { deletedIds } : {}),
     ...(options?.replaceAll ? { replaceAll: true } : {}),

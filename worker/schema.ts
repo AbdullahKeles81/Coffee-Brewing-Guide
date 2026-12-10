@@ -8,6 +8,7 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     active_roast_id TEXT,
     active_dripper_id TEXT NOT NULL DEFAULT 'v60',
     selected_recipes_json TEXT NOT NULL DEFAULT '{}',
+    achievements_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
@@ -72,14 +73,25 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     ON roasts (vault_id, updated_at DESC)`,
 ];
 
-let schemaVerified = false;
+const schemaChecks = new WeakMap<D1Database, Promise<void>>();
 
 /**
  * Ensures D1 tables exist before running queries, allowing zero-step
  * auto-provisioning on Cloudflare Workers Builds without manual CLI migrations.
  */
-export async function ensureSchema(db: D1Database): Promise<void> {
-  if (schemaVerified) return;
+export function ensureSchema(db: D1Database): Promise<void> {
+  let check = schemaChecks.get(db);
+  if (!check) {
+    check = provisionSchema(db).catch((error) => {
+      schemaChecks.delete(db);
+      throw error;
+    });
+    schemaChecks.set(db, check);
+  }
+  return check;
+}
+
+async function provisionSchema(db: D1Database): Promise<void> {
   await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
   const cols = await db.prepare('PRAGMA table_info(vaults)').all<{ name: string }>();
   const hasSelectedRecipes = cols.results?.some((c) => c.name === 'selected_recipes_json');
@@ -88,5 +100,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       .prepare("ALTER TABLE vaults ADD COLUMN selected_recipes_json TEXT NOT NULL DEFAULT '{}'")
       .run();
   }
-  schemaVerified = true;
+  if (!cols.results?.some((c) => c.name === 'achievements_json')) {
+    await db.prepare("ALTER TABLE vaults ADD COLUMN achievements_json TEXT NOT NULL DEFAULT '{}'").run();
+  }
 }

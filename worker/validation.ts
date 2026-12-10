@@ -1,4 +1,5 @@
 import type {
+  AchievementState,
   BrewEquipmentKind,
   BrewLogEntry,
   DripperMethod,
@@ -7,6 +8,14 @@ import type {
   Recipe,
   RoastProfile,
 } from '../src/types/brew.ts';
+import {
+  ACHIEVEMENT_CATALOG,
+  ACHIEVEMENT_NUMERIC_COUNTERS,
+  isAchievementDateKey,
+  MAX_TIMER_RUN_KEY_LENGTH,
+  MAX_TIMER_RUNS_PER_DAY,
+  normalizeAchievementState,
+} from '../src/lib/achievements.ts';
 
 export const MAX_BODY_BYTES = 1_500_000;
 export const MAX_PHOTO_DATA_URL_LENGTH = 160_000;
@@ -29,6 +38,7 @@ export interface VaultDeletedIds {
 export type PartialPourSequenceMap = Partial<Record<BrewEquipmentKind, PourSequence>>;
 
 export interface VaultSyncPayload {
+  achievements?: AchievementState;
   prefs: VaultPrefs;
   roasts: RoastProfile[];
   drippers: DripperMethod[];
@@ -70,6 +80,34 @@ function validateIdArray(value: unknown, maxLen: number): string[] | null {
     out.push(item);
   }
   return out;
+}
+
+export function parseVaultAchievements(raw: unknown): AchievementState | undefined {
+  if (!isRecord(raw) || Object.keys(raw).length !== 2 ||
+      !isRecord(raw.unlocked) || !isRecord(raw.counters)) return undefined;
+  const { unlocked, counters } = raw;
+  const unlockEntries = Object.entries(unlocked);
+  if (unlockEntries.length > ACHIEVEMENT_CATALOG.length || unlockEntries.some(([id, timestamp]) =>
+    !ACHIEVEMENT_CATALOG.some((badge) => badge.id === id) || !isNonEmptyString(timestamp, 30))) return undefined;
+
+  if (Object.keys(counters).length !== ACHIEVEMENT_NUMERIC_COUNTERS.length + 3 ||
+      ACHIEVEMENT_NUMERIC_COUNTERS.some((key) =>
+        !Number.isSafeInteger(counters[key]) || (counters[key] as number) < 0)) return undefined;
+
+  const { morningBrewDates, brewedMethods, dailyTimerRuns } = counters;
+  if (!Array.isArray(morningBrewDates) || morningBrewDates.length > 36_600 ||
+      !morningBrewDates.every(isAchievementDateKey) ||
+      !Array.isArray(brewedMethods) || brewedMethods.length > 3 ||
+      !brewedMethods.every((kind) => kind === 'v60' || kind === 'clever' || kind === 'frenchpress') ||
+      !isRecord(dailyTimerRuns)) return undefined;
+
+  const days = Object.entries(dailyTimerRuns);
+  if (days.length > 14 || days.some(([key, runs]) =>
+    !isAchievementDateKey(key) || !Array.isArray(runs) || runs.length > MAX_TIMER_RUNS_PER_DAY ||
+    !runs.every((run) => isNonEmptyString(run, MAX_TIMER_RUN_KEY_LENGTH)))) return undefined;
+
+  const normalized = normalizeAchievementState(raw);
+  return Object.keys(normalized.unlocked).length === unlockEntries.length ? normalized : undefined;
 }
 
 export function validateSyncPayload(raw: unknown): ValidationResult {
@@ -205,9 +243,13 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
     return { ok: false, error: 'invalid_clear_legacy_sequences' };
   }
 
+  const achievements = raw.achievements === undefined ? undefined : parseVaultAchievements(raw.achievements);
+  if (raw.achievements !== undefined && !achievements) return { ok: false, error: 'invalid_achievements' };
+
   return {
     ok: true,
     data: {
+      ...(achievements ? { achievements } : {}),
       prefs: {
         lang,
         tempUnit,

@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/brewMath.test.ts src/lib/pourSequences.test.ts src/lib/brewAudioCues.test.ts src/lib/brewMusicPlayer.test.ts src/lib/baristaGuides.test.ts src/lib/cloudSync.test.ts src/lib/recipeMigration.test.ts worker/validation.test.ts",
+    "test": "tsx --test src/lib/achievements.test.ts src/lib/dialInAssistant.test.ts src/lib/brewMath.test.ts src/lib/pourSequences.test.ts src/lib/brewAudioCues.test.ts src/lib/brewMusicPlayer.test.ts src/lib/baristaGuides.test.ts src/lib/cloudSync.test.ts src/lib/recipeMigration.test.ts worker/validation.test.ts",
     "db:migrate:local": "npx wrangler d1 migrations apply coffee-brewing-db --local",
     "db:migrate:remote": "npx wrangler d1 migrations apply coffee-brewing-db --remote",
     "cf:typegen": "npx wrangler types"

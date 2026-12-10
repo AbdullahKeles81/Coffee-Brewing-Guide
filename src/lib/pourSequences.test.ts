@@ -22,6 +22,7 @@ import {
   summarizePourSequenceCompact,
 } from './pourSequences.ts';
 import { createSessionConfig, deriveBrewVisualPhase } from './brewMath.ts';
+import type { PourSequenceStep } from '../types/brew.ts';
 
 test('curated presets exist for V60, Clever, and French Press and sum to 100% water', () => {
   const v60 = getPresetsForEquipment('v60');
@@ -96,6 +97,60 @@ test('flipImmersionIngredientOrder switches Clever and French Press between Wate
   const mCoffee = compileSequenceToMilestones(cleverCoffee, 20, 266.66);
   assert.equal(hasCoffeeBeenDosedAtStep(mCoffee, 0), true);
   assert.equal(hasCoffeeBeenDosedAtStep(mCoffee, 1), true);
+});
+
+test('custom immersion flips copy the target preset wording and preserve step settings', () => {
+  for (const prefix of ['clever', 'fp']) {
+    for (const targetOrder of ['water_first', 'coffee_first'] as const) {
+      const sourceOrder = targetOrder === 'water_first' ? 'coffee_first' : 'water_first';
+      const source = getPresetById(`${prefix}_${sourceOrder}`);
+      const target = getPresetById(`${prefix}_${targetOrder}`);
+      assert.ok(source && target);
+
+      for (const isCustom of [false, true]) {
+        const steps: PourSequenceStep[] = source.steps.map((step) => ({
+          ...step, id: `my_${step.id}`, durationSec: 33,
+        }));
+        const flipped = flipImmersionIngredientOrder({ ...source, id: 'custom', isCustom, steps }, targetOrder);
+
+        assert.equal(detectIngredientOrder(flipped), targetOrder);
+        assert.equal(flipped.isCustom, true);
+        const expected = [steps[1], steps[0]].map((step): PourSequenceStep => {
+          const wording: PourSequenceStep | undefined = target.steps.find(
+            (candidate) => candidate.stageKind === step.stageKind,
+          );
+          assert.ok(wording);
+          const { labelEn, labelTr, cueEn, cueTr } = wording;
+          return { ...step, labelEn, labelTr, cueEn, cueTr };
+        });
+        assert.deepEqual(flipped.steps.slice(0, 2), expected);
+        assert.deepEqual(flipped.steps.slice(2), steps.slice(2));
+        assert.equal(steps[0].cueEn, source.steps[0].cueEn);
+      }
+    }
+  }
+});
+
+test('short override budgets preserve minimum and proportional step durations', () => {
+  const preset = getDefaultSequenceForEquipment('clever');
+  const sequence = {
+    ...preset,
+    steps: [100, 100, 1, 1, 100].map((durationSec, index) => ({
+      ...createDefaultStepForKind('steep', 'clever'),
+      id: `steep_${index}`,
+      durationSec,
+    })),
+  };
+  for (const [target, expected] of [
+    [8, [2, 2, 1, 1, 2]],
+    [7, [2, 2, 1, 1, 1]],
+    [5, [1, 1, 1, 1, 1]],
+    [3, [1, 1, 1, 1, 1]],
+  ] as const) {
+    const milestones = compileSequenceToMilestones(sequence, 20, 300, target);
+    assert.deepEqual(milestones.map((step) => step.endSec - step.startSec), expected);
+    assert.equal(milestones.at(-1)?.endSec, Math.max(target, sequence.steps.length));
+  }
 });
 
 test('agitation stages map cleanly to agitating visual phase and agitation kinds', () => {

@@ -44,6 +44,7 @@ interface RatioCalculatorViewProps {
   selectedRecipeId?: string;
   onSelectRecipe: (methodId: string, recipeId: string) => void;
   onSaveRecipe: (recipe: Recipe, isEdit: boolean) => void;
+  onCustomRecipeBuilt?: () => void;
   adviceTip?: BrewTip | null;
   onStartFromCalculator: (
     dripper: DripperMethod,
@@ -73,6 +74,7 @@ export function RatioCalculatorView({
   selectedRecipeId,
   onSelectRecipe,
   onSaveRecipe,
+  onCustomRecipeBuilt,
   adviceTip,
   onStartFromCalculator,
 }: RatioCalculatorViewProps) {
@@ -110,6 +112,7 @@ export function RatioCalculatorView({
   const [dose, setDose] = useState<number>(savedDose);
   const [ratio, setRatio] = useState<number>(savedRatio);
   const [draftSequence, setDraftSequence] = useState<PourSequence>(() => cloneSequence(savedSequence));
+  const [didEditSequenceInEditor, setDidEditSequenceInEditor] = useState(false);
   const [saveAsNewOpen, setSaveAsNewOpen] = useState(false);
   const [newRecipeTitle, setNewRecipeTitle] = useState('');
   const [saveToast, setSaveToast] = useState<string | null>(null);
@@ -120,6 +123,7 @@ export function RatioCalculatorView({
     setDose(savedDose);
     setRatio(savedRatio);
     setDraftSequence(cloneSequence(savedSequence));
+    setDidEditSequenceInEditor(false);
     setSaveAsNewOpen(false);
     setNewRecipeTitle('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -169,6 +173,7 @@ export function RatioCalculatorView({
     setDose(savedDose);
     setRatio(savedRatio);
     setDraftSequence(cloneSequence(savedSequence));
+    setDidEditSequenceInEditor(false);
     setSaveAsNewOpen(false);
   };
 
@@ -251,6 +256,9 @@ export function RatioCalculatorView({
     };
 
     onSaveRecipe(newRecipe, false);
+    if (didEditSequenceInEditor && !matchedPreset && JSON.stringify(draftSequence.steps) !== JSON.stringify(savedSequence.steps)) {
+      onCustomRecipeBuilt?.();
+    }
     setSaveAsNewOpen(false);
     setNewRecipeTitle('');
     setSaveToast(t.recipeCreatedToast);
@@ -664,8 +672,14 @@ export function RatioCalculatorView({
               lang={lang}
               t={t}
               resetLabel={t.resetToRecipeBtn}
-              onResetSteps={() => setDraftSequence(cloneSequence(savedSequence))}
-              onChange={(nextSeq) => setDraftSequence(nextSeq)}
+              onResetSteps={() => {
+                setDidEditSequenceInEditor(false);
+                setDraftSequence(cloneSequence(savedSequence));
+              }}
+              onChange={(nextSeq) => {
+                setDidEditSequenceInEditor(true);
+                setDraftSequence(nextSeq);
+              }}
             />
 
             {/* Live Compiled Timeline */}

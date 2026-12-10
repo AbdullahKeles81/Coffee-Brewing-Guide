@@ -2,7 +2,7 @@
 
 [Türkçe](README.tr.md) · [English](README.md)
 
-**Drip & Ratio**; React 19, TypeScript, Tailwind CSS v4 ve Three.js ile geliştirilmiş etkileşimli bir filtre kahve demleme rehberidir. Hassas oran hesaplayıcı, özelleştirilebilir döküş adımları, etkileşimli 3D demleme sahnesine sahip canlı zamanlayıcı, eller serbest sesli/sözlü uyarılar, kürasyonlu tarif ve tat teşhis rehberi, demleme günlüğü ve 1:1 defter sticker stüdyosunu tamamen tarayıcı üzerinde **Türkçe / İngilizce (`TR` / `EN`)** desteğiyle sunar.
+**Drip & Ratio**; React 19, TypeScript, Tailwind CSS v4 ve Three.js ile geliştirilmiş etkileşimli bir filtre kahve demleme rehberidir. Hassas oran hesaplayıcı, özelleştirilebilir döküş adımları, etkileşimli 3D demleme sahnesine sahip canlı zamanlayıcı, eller serbest sesli/sözlü uyarılar, kürasyonlu tarif ve tat teşhis rehberi, demleme günlüğü ve 1:1 defter sticker stüdyosunu **Türkçe / İngilizce (`TR` / `EN`)** desteğiyle sunar. Veriler yerelde saklanır ve isteğe bağlı olarak bulutla eşitlenebilir.
 
 ![Drip & Ratio — Demleme Ana Ekranı](docs/screenshots/07-brew-home-tr.png)
 
@@ -11,25 +11,29 @@
 ## Özellikler
 
 - **Demleme Ana Ekranı ve Çekirdek Profilleri**
-  - Tek köken çekirdek profillerini (işlem yöntemi, varyete, kavrum seviyesi, dinlenme günü, tadım notaları ve özel fotoğraf) yönetin.
-  - **Hario V60**, **Clever Coffee Dripper** ve **French Press** arasında geçiş yapın veya kendi oran, öğütüm, sıcaklık ve çıktı değerlerinizle özel demleyiciler ekleyin.
-  - Fincan sayısına göre dozaj ölçekleyin, döküş özetini görüntüleyin, son yıldızlı demlemenizi tek dokunuşla tekrarlayın ve canlı seansı başlatın.
+  - Köken, işleme yöntemi, varyete, kavrum seviyesi, dinlenme süresi, tadım notları ve özel fotoğraf içeren çekirdek profillerini yönetin.
+  - **Hario V60**, **Clever Coffee Dripper**, **French Press** veya özel bir demleyici kullanın. Her demleyici için tarif seçin, fincan sayısına göre miktarları ayarlayın, döküş adımlarını önizleyin ve kayıtlı demlemeleri tek tıkla tekrarlayın.
+  - **Akıllı Demleme Öncesi Öneri**, seçili kahve ve yöntemle yaptığınız son gerçek demlemeye göre değirmen klik ayarı gerektirmeyen pratik öneriler sunar. Demo kayıtları değerlendirme dışı kalır.
 - **Hassas Oran Hesaplayıcı ve Döküş Sırası Düzenleyici**
-  - Kahve dozu kaydırıcısı/artırıcısı ve hazır oranlar (`1:13.3`, `1:15.0`, `1:16.0`, `1:16.6` + özel oran) ile su tutulumunu (`2.1×` doz) ve net fincan çıktısını hesaplayın.
-  - Yerleşik döküş şablonları: **Standart 3 Döküş**, **Tetsu Kasuya 4:6**, **Tek Kesintisiz Döküş**, **Hoffmann 5 Aşamalı Döküş**, **Önce Su / Önce Kahve** Clever ve French Press akışları ve **Hoffmann French Press**.
-  - Sürükle-bırak adım sıralama, süre/yüzde düzenleme, tek tıkla %100 su dengeleme ve Önce Su / Önce Kahve sıralaması değiştirme.
+  - Kahve dozunu ve oranı ayarlayın, su tutulumunu ve net fincan çıktısını hesaplayın.
+  - **10 hazır döküş şablonundan** birini seçin, adımları sürükleyip bırakın, süreleri ve su yüzdelerini düzenleyin, toplam suyu %100'e dengeleyin ve Önce Su ile Önce Kahve arasında geçiş yapın.
+  - `add_ice`, `bypass_water` ve `serve_cup` adımlarıyla buz ekleyin, seyreltme suyu ilave edin ve fincana servis edin.
 - **Canlı Demleme Seansı ve Etkileşimli 3D Görselleştirici**
-  - Canlı süre halkası, adım kilometre taşları ve simüle edilmiş dijital tartı okuması.
-  - V60, Clever Dripper ve French Press ekipmanlarını; ibrikten döküş akışı, kahve ekleme, çalkalama/karıştırma, valf süzülmesi/piston basma, buhar ve 800 ml karaf doluluk ölçeklemesiyle prosedürel olarak çizen **Three.js 3D sahne** (yakınlaştırma/döndürme ve tam ekran Sinema modu dahil).
-  - Eller serbest **Web Audio API** zil uyarıları (3-2-1 geri sayım ve aşama geçiş tonları) ile Türkçe/İngilizce **Web Speech API** sesli yönlendirmeler.
-- **Tarifler, Günlük Barista Notları ve Tat Rehberi**
-  - Özel döküş adımlarıyla yeni tarifler oluşturun, düzenleyin, yer imine ekleyin ve puanlayın.
-  - Değişen **Günlük Barista Notları** ve ekşi, acı, sulu veya tıkanmış demlemeleri düzeltmeye yardımcı etkileşimli **Tat Ayar Rehberi**.
-- **1:1 Defter Sticker Stüdyosu**
-  - **Kavurmacı Etiketi**, **Polaroid Günlük** ve **Espresso Damgası** şablonlarıyla `880×880` çözünürlükte PNG veya JPG tarif kartları oluşturup indirin.
-- **Demleme Günlüğü ve Yerel Veri Saklama**
-  - Toplam demleme, ortalama puan ve favori demleyici istatistiklerini görün; manuel kayıt ekleyin, eski demlemeleri tekrar başlatın veya doğrudan kayıtlardan sticker çıktısı alın.
-  - Tüm veriler tarayıcının `localStorage` alanında saklanır; `TR` / `EN` dil seçimi, `°C` / `°F` sıcaklık birimi, demo verisi sıfırlama ve `#admin` üzerinden erişilen gizli içerik yönetim paneli içerir.
+  - Canlı süre halkasını, adım geçişlerini ve simüle edilen tartıyı takip edin. **Manuel Süzülme Onayı**, V60 ve Clever'da hedef süre geçince onay verene kadar süreyi `+sn` olarak sayar. Erken bitirirseniz geçen gerçek süre kaydedilir. French Press, hedef sürede hazır uyarısıyla otomatik tamamlanır.
+  - Tekrar demlemede orijinal tarif süresi referans alınır. Gerçekleşen süre ayrı kaydedilir.
+  - Prosedürel **Three.js** sahnesinde döküşü, karıştırmayı, süzülmeyi, pistonu, karaf veya fincandaki buzu, seyreltme suyunu, servisi ve buharı görün. Görünümü yörünge kontrolleriyle değiştirin veya Sinema moduna geçin.
+  - Web Audio zil sesleri ve Türkçe/İngilizce Web Speech yönlendirmeleriyle adımları eller serbest takip edin. **Demleme Müziği** çevrimiçi parçalar çalar ve sesli yönlendirme ya da zil sırasında müziğin sesini otomatik kısar.
+- **Akıllı Demleme Ayarı ve Demleme Günlüğü**
+  - Demlemeyi **1–10** arasında puanlayın. **9+** puanlar vurgulanır. İsteğe bağlı **Tat** (Ekşi / Dengeli / Acı) ve **Yoğunluk** (Seyreltik / İdeal / Derişik) etiketlerini tek dokunuşla ekleyin.
+  - **Gelişim Analizi**, her gerçek demlemeyi aynı kahve ve yöntemle yaptığınız önceki demlemeyle karşılaştırır. **9+** puan verdiğiniz bir demleme hedef süreden en az **20 saniye** önce veya sonra biterse gerçek zamanlamayı tek tıkla yeni bir özel tarif olarak kaydedebilirsiniz.
+  - **Uygulama İçi Başarımlar** 13 iki dilli rozet içerir. Reçete Mühendisi, Sabah Ritüeli (üst üste üç gün), Gece Kuşu, Kişiselleştirme Ustası, Çıkartma Koleksiyoneri (10/50/100), Müdavim (10/50/100), Kıyaslama Manyağı, Çok Yönlü ve kilidi açılana kadar `???` görünen Sabırsız rozetlerini kazanın. Günlükte açılıp kapanabilen rozet vitrini, ilerleme çubukları ve rozet bildirimleri bulunur. Demo kayıtları rozetlere sayılmaz.
+  - Toplam demleme sayısını, ortalama puanı ve favori demleyiciyi görün. Manuel kayıt ekleyin, önceki demlemeleri tekrarlayın ve günlük kartlarından sticker çıktısı alın.
+- **Filtre Tarifleri, Barista Rehberleri ve 1:1 Defter Sticker Stüdyosu**
+  - Tarifleri filtreleyin, yer imlerinize ekleyin, puanlayın ve özel döküş adımlarıyla oluşturup düzenleyin. **Günlük Barista Notları** ve etkileşimli **Tat Ayar Rehberi** ile demleme ayarlarınızı gözden geçirin.
+  - Tarif ve günlük kayıtlarından kendi fotoğrafınız, köken bilgisi ve tadım notlarınızla `880×880` PNG veya JPG defter sticker'ları hazırlayın. Kavurmacı Etiketi, Polaroid Günlük ve Espresso Damgası şablonları arasından seçim yapın.
+- **Kişisel Bilgi Gerektirmeyen Bulut Eşitleme ve Yerel Veri Saklama**
+  - Veriler tarayıcıdaki `localStorage` alanında saklanır. İsteğe bağlı Cloudflare D1 Vault eşitlemesi, anonim bir `DRIP-...` anahtarıyla cihazlar arasında hesap açmadan çalışır. Başarımlar birleştirilirken en erken açılış tarihleri ve en yüksek sayaç değerleri korunur.
+  - JSON yedeği dışa aktarın, `TR` / `EN` dilini veya `°C` / `°F` sıcaklık birimini değiştirin, demo verilerini sıfırlayın ve gizli `#admin` ipucu yöneticisini açın.
 
 ---
 
@@ -54,7 +58,8 @@
 - **Ön Yüz:** React 19, TypeScript, Vite 8
 - **Stil ve Arayüz:** Tailwind CSS v4, Lucide React ikonları, Plus Jakarta Sans ve Space Grotesk yazı tipleri
 - **3D Sahne:** Three.js (prosedürel 3D modeller, canvas dokuları, OrbitControls, RoomEnvironment)
-- **Ses ve Dışa Aktarım:** Web Audio API prosedürel tonlar, Web Speech API sesli yönlendirme, HTML5 Canvas 2D (`880×880` PNG/JPG çıktı)
+- **Ses ve Dışa Aktarım:** Web Audio API prosedürel tonlar, Web Speech API sesli yönlendirme, otomatik ses kısma özellikli çevrimiçi Demleme Müziği, HTML5 Canvas 2D (`880×880` PNG/JPG çıktı)
+- **Bulut Eşitleme ve Arka Uç:** Otomatik şema kurulumu ile Cloudflare Workers ve Cloudflare D1 (SQLite) (`worker/`, `migrations/`)
 - **Testler:** `tsx` ile çalıştırılan Node.js yerleşik test koşucusu (`node:test`)
 
 ---
@@ -62,7 +67,7 @@
 ## Kurulum ve Çalıştırma
 
 ### Gereksinimler
-- Node.js (v20+ önerilir) ve npm
+- Node.js (20.19.x veya 22.12+) ve npm
 
 ### Kurulum
 
@@ -81,7 +86,7 @@ npm run dev
 # TypeScript tip kontrolü
 npm run lint
 
-# 29 birim testinin tamamını çalıştır
+# 100 birim testinin tamamını çalıştır
 npm test
 
 # Üretim (production) derlemesi al
@@ -89,6 +94,10 @@ npm run build
 
 # Üretim derlemesini önizle
 npm run preview
+
+# İsteğe bağlı yerel Worker ve D1 geliştirmesi
+npm run db:migrate:local
+npm run dev:api
 ```
 
 > **İpucu Yönetimi (`#admin`):** Tarayıcı adres çubuğunun sonuna `#admin` ekleyerek Türkçe/İngilizce Barista Notlarını ve Tat Rehberlerini düzenleyebileceğiniz gizli yönetim paneline ulaşabilirsiniz.
@@ -107,18 +116,28 @@ npm run preview
 Coffee-Brewing-Guide/
 ├── docs/screenshots/          # Dokümantasyonda kullanılan uygulama görüntüleri
 ├── public/                    # Statik ikonlar, PWA dosyaları, _headers ve optimize görseller
+├── migrations/                # D1 SQL şema geçişleri
 ├── src/
 │   ├── components/            # Sayfalar, modallar, PourSequenceEditor, 3D sahne
+│   │   ├── AchievementToast.tsx
+│   │   ├── AchievementsShowcase.tsx
+│   │   ├── DialInBrewFeedback.tsx
 │   │   └── three/             # Prosedürel Three.js modelleri ve dokular
 │   ├── data/                  # Başlangıç çekirdekleri, demleyiciler, tarifler ve notlar
 │   ├── i18n/                  # Türkçe ve İngilizce çeviri sözlüğü
 │   ├── lib/                   # Demleme matematiği, döküş akışları, ses uyarıları, görsel sıkıştırma ve testler
+│   │   ├── achievements.ts
+│   │   ├── brewMusicPlayer.ts
+│   │   ├── cloudSync.ts
+│   │   ├── dialInAssistant.ts
+│   │   └── recipeMigration.ts
 │   ├── types/                 # TypeScript veri tipleri
 │   ├── App.tsx                # Ana durum yönetimi ve localStorage kalıcılığı
 │   └── main.tsx               # Uygulama giriş noktası
+├── worker/                    # Vault API, veri doğrulama ve D1 şeması
 ├── index.html
 ├── package.json
 ├── tsconfig.json
 ├── vite.config.ts
-└── wrangler.jsonc             # Cloudflare Workers Static Assets yapılandırması
+└── wrangler.jsonc             # Cloudflare Worker, statik dosyalar ve D1 bağlantısı
 ```

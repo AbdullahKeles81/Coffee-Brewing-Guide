@@ -47,6 +47,19 @@ test('resolveBrewTickCue emits 3-2-1 countdown ticks and step transition cues fo
   assert.deepEqual(doneEvent, { kind: 'complete', stepIndex: finalIdx });
 });
 
+test('legacy milestones use pour grams to distinguish pouring from steeping', () => {
+  const milestones = buildMilestonesForBrew(20, 300, 'v60', 180);
+  const legacyPour = { ...milestones[1], stageKind: undefined };
+  const legacySteep = { ...legacyPour, pourAmountGrams: 0 };
+
+  for (const [step, expectedKind] of [[legacyPour, 'pour'], [legacySteep, 'steep']] as const) {
+    const manualCue = stageKindToCueKind(step.stageKind, step.pourAmountGrams);
+    const tickCue = resolveBrewTickCue(step.startSec, [milestones[0], step], 0, 180);
+    assert.equal(manualCue, expectedKind);
+    assert.equal(tickCue?.kind, expectedKind);
+  }
+});
+
 test('resolveBrewTickCue handles water-first Clever release and French Press plunge cues', () => {
   const cleverMilestones = buildMilestonesForBrew(20, 266.66, 'clever', 240);
   const doseEvent = resolveBrewTickCue(cleverMilestones[0].endSec, cleverMilestones, 0, 240);

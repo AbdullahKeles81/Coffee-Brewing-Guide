@@ -18,6 +18,29 @@ export type BrewVisualPhase =
 
 export type BrewEquipmentKind = 'v60' | 'clever' | 'frenchpress';
 
+export type AchievementId =
+  | 'recipe_engineer' | 'morning_ritual' | 'night_owl' | 'sticker_customizer'
+  | 'sticker_collector_10' | 'sticker_collector_50' | 'sticker_collector_100'
+  | 'regular_10' | 'regular_50' | 'regular_100'
+  | 'comparison_maniac' | 'versatile' | 'impatient';
+
+export interface AchievementProgressCounters {
+  customRecipesBuilt: number;
+  customPhotoStickers: number;
+  stickerDownloads: number;
+  totalRealBrews: number;
+  nightBrews: number;
+  skippedBlooms: number;
+  morningBrewDates: string[];
+  brewedMethods: BrewEquipmentKind[];
+  dailyTimerRuns: Record<string, string[]>;
+}
+
+export interface AchievementState {
+  unlocked: Partial<Record<AchievementId, string>>;
+  counters: AchievementProgressCounters;
+}
+
 export type BrewAgitationKind = 'swirl' | 'stir' | 'break_crust';
 
 export type BrewStageKind =
@@ -184,6 +207,8 @@ export interface BrewMilestone {
 
 export interface ActiveSessionConfig {
   id: string;
+  recipeKey?: string;
+  fromDemoLog?: boolean;
   title: string;
   subtitle: string;
   methodId: string;
@@ -204,7 +229,14 @@ export interface ActiveSessionConfig {
   cupCount?: number;
 }
 
+export type BrewTasteTag = 'sour' | 'balanced' | 'bitter';
+export type BrewStrengthTag = 'weak' | 'ideal' | 'strong';
+
 export interface BrewLogEntry {
+  targetDurationSec?: number;
+  tasteTag?: BrewTasteTag;
+  strengthTag?: BrewStrengthTag;
+  isDemo?: boolean;
   id: string;
   score: number;
   coffeeName: string;

@@ -1,4 +1,9 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
+import { BrewFeedbackTags, DialInPromptCard } from './DialInBrewFeedback.tsx';
+import {
+  analyzeBrewDelta, buildPreBrewPrompt, deriveRecipeFromBrewLog, isDemoBrewLog,
+  requiresManualDrawdownCheck, shouldSuggestRecipeDerivation,
+} from '../lib/dialInAssistant.ts';
 import { Icon } from './Icon.tsx';
 import {
   calculateVesselFillRatio,
@@ -9,6 +14,8 @@ import {
   formatBrewDateTime,
   formatTime,
   formatWaterAmount,
+  getBrewElapsedSec,
+  isBloomMilestone,
   normalizeEquipmentKind,
   resolveActiveStepSubPhase,
   resolveSessionScaleState,
@@ -42,7 +49,7 @@ import {
   hasCoffeeBeenDosedAtStep,
 } from '../lib/pourSequences.ts';
 import { localizeGrind } from '../lib/baristaGuides.ts';
-import type { ActiveSessionConfig, BrewLogEntry, BrewMilestone, Language } from '../types/brew.ts';
+import type { ActiveSessionConfig, BrewLogEntry, BrewMilestone, BrewStrengthTag, BrewTasteTag, Language, Recipe } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
 interface ActiveBrewSessionViewProps {
@@ -51,6 +58,10 @@ interface ActiveBrewSessionViewProps {
   t: Translations;
   tempUnit: 'C' | 'F';
   onFinishAndLog: (entry: BrewLogEntry) => void;
+  previousLog?: BrewLogEntry | null;
+  onSaveDerivedRecipe?: (recipe: Recipe) => void;
+  onTimerStarted?: () => void;
+  onBloomSkipped?: () => void;
 }
 
 const RING_CIRCUMFERENCE = 640.88; // 2 * PI * 102
@@ -89,6 +100,10 @@ export function ActiveBrewSessionView({
   t,
   tempUnit,
   onFinishAndLog,
+  previousLog,
+  onSaveDerivedRecipe,
+  onTimerStarted,
+  onBloomSkipped,
 }: ActiveBrewSessionViewProps) {
   // Start IDLE (not running!) so water NEVER pours until the user taps Start Brew
   const [hasStarted, setHasStarted] = useState<boolean>(false);
@@ -97,6 +112,10 @@ export function ActiveBrewSessionView({
   const [activeStepIdx, setActiveStepIdx] = useState<number>(0);
   const [currentWeight, setCurrentWeight] = useState<number>(0);
   const [isBrewReady, setIsBrewReady] = useState<boolean>(false);
+  const [isAwaitingDrawdown, setIsAwaitingDrawdown] = useState(false);
+  const targetReachedCuePlayedRef = useRef(false);
+  // Manual step navigation changes the recipe timeline without adding time to the brew.
+  const [stepOffsetSec, setStepOffsetSec] = useState(0);
 
   // Hands-free audio chimes (ON by default) & optional voice callouts (1-tap opt-in)
   const [audioEnabled, setAudioEnabled] = useState<boolean>(() => readBoolPref(AUDIO_PREF_KEY, true));
@@ -232,6 +251,9 @@ export function ActiveBrewSessionView({
   // Finish & Log Modal
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [logScore, setLogScore] = useState<number>(9.2);
+  const [tasteTag, setTasteTag] = useState<BrewTasteTag>();
+  const [strengthTag, setStrengthTag] = useState<BrewStrengthTag>();
+  const [saveDerivedRecipe, setSaveDerivedRecipe] = useState(false);
   const [logNotes, setLogNotes] = useState<string>(
     lang === 'tr'
       ? 'Temiz, tatlı ve dengeli fincan; düz kahve yatağı.'
@@ -243,11 +265,16 @@ export function ActiveBrewSessionView({
   const activeStep = milestones[Math.min(activeStepIdx, milestones.length - 1)];
   const prevStepTarget = activeStepIdx > 0 ? milestones[activeStepIdx - 1].targetWeightGrams : 0;
   const isFinalStep = activeStepIdx >= milestones.length - 1;
-  const isComplete = isBrewReady || (hasStarted && elapsedSec >= session.targetDurationSec && isFinalStep);
+  const needsDrawdown = requiresManualDrawdownCheck(equipment);
+  const isComplete = isBrewReady;
+  const stepElapsedSec = isAwaitingDrawdown || isComplete
+    ? session.targetDurationSec
+    : Math.min(session.targetDurationSec - 1, elapsedSec + stepOffsetSec);
+  const canConfirmDrawdown = needsDrawdown && hasStarted && !isComplete && (isAwaitingDrawdown || isFinalStep);
 
   const finalWaterGrams = milestones[milestones.length - 1]?.targetWeightGrams ?? session.waterGrams;
   const vesselState = computeVesselVisualState({
-    milestones, activeStepIdx, elapsedSec, hasStarted, isComplete, brewWaterGrams: session.waterGrams, equipment,
+    milestones, activeStepIdx, elapsedSec: stepElapsedSec, hasStarted, isComplete, brewWaterGrams: session.waterGrams, equipment,
     requestedCups: session.cupCount,
   });
   const hasCoffeeDosed = hasCoffeeBeenDosedAtStep(milestones, activeStepIdx);
@@ -262,7 +289,7 @@ export function ActiveBrewSessionView({
     hasStarted,
     isComplete,
     activeStep,
-    elapsedSec,
+    elapsedSec: stepElapsedSec,
   });
 
   const visualPhase = deriveBrewVisualPhase({
@@ -271,7 +298,7 @@ export function ActiveBrewSessionView({
     isRunning,
     activeStep,
     currentWeight,
-    elapsedSec,
+    elapsedSec: stepElapsedSec,
   });
   const fillProgress = calculateVesselFillRatio(
     Math.max(0, currentWeight - vesselState.carafeBypassAddedMl - vesselState.carafeIceGrams)
@@ -346,34 +373,49 @@ export function ActiveBrewSessionView({
     const syncWallClock = () => {
       if (startedAtMsRef.current === null) return;
       const computedSec = Math.floor(
-        baseElapsedSecRef.current + (Date.now() - startedAtMsRef.current) / 1000
+        getBrewElapsedSec(baseElapsedSecRef.current, startedAtMsRef.current, Date.now())
       );
       if (computedSec <= lastProcessedSecRef.current) return;
 
       const delta = computedSec - lastProcessedSecRef.current;
       lastProcessedSecRef.current = computedSec;
+      if (computedSec >= session.targetDurationSec) {
+        const finalIndex = milestones.length - 1;
+        activeStepIdxRef.current = finalIndex;
+        setActiveStepIdx(finalIndex);
+        setCurrentWeight(finalWaterGrams);
+        if (needsDrawdown) {
+          setElapsedSec(computedSec);
+          setIsAwaitingDrawdown(true);
+          if (!targetReachedCuePlayedRef.current) {
+            targetReachedCuePlayedRef.current = true;
+            triggerCue('wait');
+          }
+        } else {
+          startedAtMsRef.current = null;
+          setElapsedSec(session.targetDurationSec);
+          setIsRunning(false);
+          setIsBrewReady(true);
+          triggerCue('complete');
+        }
+        return;
+      }
       setElapsedSec(computedSec);
+      const stepSec = Math.min(session.targetDurationSec - 1, computedSec + stepOffsetSec);
 
       if (delta === 1) {
         const currentIdx = activeStepIdxRef.current;
-        const cueEvent = resolveBrewTickCue(
-          computedSec,
-          milestones,
-          currentIdx,
-          session.targetDurationSec
-        );
+        const cueEvent = resolveBrewTickCue(stepSec, milestones, currentIdx, session.targetDurationSec);
+        const onFinalStep = currentIdx === milestones.length - 1;
+        const secondsToTarget = session.targetDurationSec - computedSec;
+        if (onFinalStep && secondsToTarget >= 1 && secondsToTarget <= 3) {
+          triggerCue('countdown_tick');
+        }
 
         let effectiveIdx = currentIdx;
-        if (cueEvent) {
-          if (cueEvent.kind === 'complete') {
-            startedAtMsRef.current = null;
-            setIsRunning(false);
-            setCurrentWeight(finalWaterGrams);
-            setIsBrewReady(true);
-            triggerCue('complete');
-            return;
-          } else if (cueEvent.kind === 'countdown_tick') {
-            triggerCue('countdown_tick');
+        if (cueEvent && cueEvent.kind !== 'complete') {
+          if (cueEvent.kind === 'countdown_tick') {
+            if (!onFinalStep) triggerCue('countdown_tick');
           } else if (cueEvent.kind === 'wait') {
             if (cueEvent.milestone) {
               setCurrentWeight(cueEvent.milestone.targetWeightGrams);
@@ -388,7 +430,7 @@ export function ActiveBrewSessionView({
         }
 
         const computed = computeBrewStateAtElapsedSec({
-          elapsedSec: computedSec,
+          elapsedSec: stepSec,
           milestones,
           targetDurationSec: session.targetDurationSec,
           waterGrams: session.waterGrams,
@@ -399,25 +441,18 @@ export function ActiveBrewSessionView({
       } else {
         // Returned from background/sleep after jumping >1s: snap cleanly to wall-clock state
         const computed = computeBrewStateAtElapsedSec({
-          elapsedSec: computedSec,
+          elapsedSec: stepSec,
           milestones,
           targetDurationSec: session.targetDurationSec,
           waterGrams: session.waterGrams,
         });
         setCurrentWeight(computed.currentWeightGrams);
-        if (computed.isComplete) {
-          startedAtMsRef.current = null;
-          activeStepIdxRef.current = computed.stepIndex;
-          setActiveStepIdx(computed.stepIndex);
-          setIsRunning(false);
-          setIsBrewReady(true);
-          triggerCue('complete');
-        } else if (computed.stepIndex !== activeStepIdxRef.current) {
+        if (computed.stepIndex !== activeStepIdxRef.current) {
           activeStepIdxRef.current = computed.stepIndex;
           setActiveStepIdx(computed.stepIndex);
           const jumpedStep = milestones[computed.stepIndex];
           if (jumpedStep) {
-            triggerCue(stageKindToCueKind(jumpedStep.stageKind), jumpedStep);
+            triggerCue(stageKindToCueKind(jumpedStep.stageKind, jumpedStep.pourAmountGrams), jumpedStep);
           }
         }
       }
@@ -429,12 +464,12 @@ export function ActiveBrewSessionView({
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', syncWallClock);
     };
-  }, [isRunning, milestones, session.waterGrams, session.targetDurationSec, finalWaterGrams]);
+  }, [isRunning, milestones, session.waterGrams, session.targetDurationSec, finalWaterGrams, needsDrawdown, stepOffsetSec]);
 
   const progressRatio = Math.min(elapsedSec / Math.max(1, session.targetDurationSec), 1);
   const dashOffset = RING_CIRCUMFERENCE * (1 - progressRatio);
 
-  const nextBoundarySec = isFinalStep ? session.targetDurationSec : activeStep.endSec;
+  const nextBoundarySec = isFinalStep ? session.targetDurationSec : activeStep.endSec - stepOffsetSec;
   const countdownRemaining =
     isRunning && !isComplete && nextBoundarySec - elapsedSec >= 1 && nextBoundarySec - elapsedSec <= 3
       ? nextBoundarySec - elapsedSec
@@ -520,6 +555,7 @@ export function ActiveBrewSessionView({
       activeStepIdxRef.current = 0;
       startedAtMsRef.current = Date.now();
       setHasStarted(true);
+      onTimerStarted?.();
       setIsRunning(true);
       if (resolveAutoMusicAction('brew_start', musicEnabled, musicState.isPlaying) === 'play') {
         musicControllerRef.current?.play();
@@ -529,7 +565,7 @@ export function ActiveBrewSessionView({
         playBrewChime('start');
       }
       if (voiceEnabled && milestones[0]) {
-        const firstCueKind = stageKindToCueKind(milestones[0].stageKind);
+        const firstCueKind = stageKindToCueKind(milestones[0].stageKind, milestones[0].pourAmountGrams);
         const phrase = formatVoiceCallout(firstCueKind, lang, {
           coffeeGrams: session.coffeeGrams,
           milestone: milestones[0], equipment,
@@ -545,11 +581,9 @@ export function ActiveBrewSessionView({
       return;
     }
     if (isRunning) {
-      const currentWallSec =
-        startedAtMsRef.current !== null
-          ? Math.floor(baseElapsedSecRef.current + (Date.now() - startedAtMsRef.current) / 1000)
-          : elapsedSec;
-      baseElapsedSecRef.current = currentWallSec;
+      const exactElapsed = getBrewElapsedSec(baseElapsedSecRef.current, startedAtMsRef.current, Date.now());
+      const currentWallSec = Math.floor(exactElapsed);
+      baseElapsedSecRef.current = exactElapsed;
       lastProcessedSecRef.current = currentWallSec;
       startedAtMsRef.current = null;
       setElapsedSec(currentWallSec);
@@ -558,7 +592,6 @@ export function ActiveBrewSessionView({
         musicControllerRef.current?.pause();
       }
     } else {
-      baseElapsedSecRef.current = elapsedSec;
       lastProcessedSecRef.current = elapsedSec;
       startedAtMsRef.current = Date.now();
       setIsRunning(true);
@@ -579,11 +612,38 @@ export function ActiveBrewSessionView({
     lastProcessedSecRef.current = 0;
     activeStepIdxRef.current = 0;
     setHasStarted(false);
+    setStepOffsetSec(0);
+    setIsAwaitingDrawdown(false);
+    targetReachedCuePlayedRef.current = false;
     setElapsedSec(0);
     setActiveStepIdx(0);
     setCurrentWeight(0);
     setIsBrewReady(false);
     setIsRunning(false);
+  };
+
+  const finishBrew = () => {
+    const doneSec = Math.max(1, Math.floor(
+      getBrewElapsedSec(baseElapsedSecRef.current, startedAtMsRef.current, Date.now())
+    ));
+    startedAtMsRef.current = null;
+    baseElapsedSecRef.current = doneSec;
+    lastProcessedSecRef.current = doneSec;
+    setElapsedSec(doneSec);
+    setIsRunning(false);
+    setCurrentWeight(finalWaterGrams);
+    setIsAwaitingDrawdown(false);
+    setIsBrewReady(true);
+    triggerCue('complete');
+  };
+
+  const recordManualBloomSkip = (nextIdx: number) => {
+    if (!hasStarted || isComplete || isAwaitingDrawdown || nextIdx <= activeStepIdx) return;
+    const pourSteps = milestones.filter((step) => step.stageKind === 'pour_water');
+    const isFirstOfMultiPour = pourSteps.length > 1 && activeStep === pourSteps[0];
+    if (!isBloomMilestone(activeStep) && !isFirstOfMultiPour) return;
+    const elapsed = getBrewElapsedSec(baseElapsedSecRef.current, startedAtMsRef.current, Date.now());
+    if (elapsed + stepOffsetSec < activeStep.endSec) onBloomSkipped?.();
   };
 
   const handleNextStep = () => {
@@ -598,13 +658,14 @@ export function ActiveBrewSessionView({
       activeStepIdxRef.current = 0;
       startedAtMsRef.current = Date.now();
       setHasStarted(true);
+      onTimerStarted?.();
       setIsRunning(true);
       if (resolveAutoMusicAction('brew_start', musicEnabled, musicState.isPlaying) === 'play') {
         musicControllerRef.current?.play();
       }
       triggerCue('start');
       if (voiceEnabled && milestones[0]) {
-        const firstCueKind = stageKindToCueKind(milestones[0].stageKind);
+        const firstCueKind = stageKindToCueKind(milestones[0].stageKind, milestones[0].pourAmountGrams);
         const phrase = formatVoiceCallout(firstCueKind, lang, {
           coffeeGrams: session.coffeeGrams,
           milestone: milestones[0], equipment,
@@ -619,65 +680,60 @@ export function ActiveBrewSessionView({
       }
       return;
     }
+    recordManualBloomSkip(activeStepIdx + 1);
     if (isFinalStep) {
-      startedAtMsRef.current = null;
-      const doneSec = Math.max(elapsedSec, session.targetDurationSec);
-      baseElapsedSecRef.current = doneSec;
-      lastProcessedSecRef.current = doneSec;
-      setIsRunning(false);
-      setCurrentWeight(finalWaterGrams);
-      setElapsedSec(doneSec);
-      setIsBrewReady(true);
-      triggerCue('complete');
+      finishBrew();
       return;
     }
     const nextIdx = Math.min(milestones.length - 1, activeStepIdx + 1);
     const nextStep = milestones[nextIdx];
-    const jumpedSec = Math.max(elapsedSec, activeStep.endSec);
-    baseElapsedSecRef.current = jumpedSec;
-    lastProcessedSecRef.current = jumpedSec;
+    setStepOffsetSec(Math.max(stepOffsetSec, activeStep.endSec - elapsedSec));
     activeStepIdxRef.current = nextIdx;
-    if (isRunning) {
-      startedAtMsRef.current = Date.now();
-    }
     setCurrentWeight(activeStep.targetWeightGrams);
-    setElapsedSec(jumpedSec);
     setActiveStepIdx(nextIdx);
     if (nextStep) {
-      triggerCue(stageKindToCueKind(nextStep.stageKind), nextStep);
+      triggerCue(stageKindToCueKind(nextStep.stageKind, nextStep.pourAmountGrams), nextStep);
     }
   };
 
+  const durationSec = Math.max(1, elapsedSec);
+  const ratioNum = session.waterGrams / Math.max(1, session.coffeeGrams);
+  const draftLog: BrewLogEntry = {
+    id: session.id,
+    score: Math.min(10, Math.max(1, logScore)),
+    coffeeName: session.roastName,
+    methodId: session.methodId,
+    methodLabel: session.methodLabel,
+    dateLabel: '',
+    durationSec,
+    targetDurationSec: session.targetDurationSec,
+    tasteTag,
+    strengthTag,
+    isDemo: false,
+    durationLabel: formatTime(durationSec),
+    coffeeGrams: session.coffeeGrams,
+    waterGrams: session.waterGrams,
+    ...(finalWaterGrams > session.waterGrams && { finalWaterGrams }),
+    tempC: session.tempC,
+    tds: `${(1.32 + (logScore - 8) * 0.04).toFixed(2)}%`,
+    notes: logNotes.trim() || 'Clean extraction.',
+    notesTr: logNotes.trim() || 'Temiz ve dengeli demleme.',
+    grind: session.grindLabel,
+    ratio: `1:${ratioNum.toFixed(1)}`,
+    pourSequenceName: session.pourSequence?.nameEn || session.pourSequenceName,
+    pourSequenceNameTr: session.pourSequence?.nameTr || session.pourSequenceName,
+    pourSequence: session.pourSequence,
+  };
+  const delta = logModalOpen ? analyzeBrewDelta(draftLog, previousLog ?? null, lang) : null;
+  const offerRecipe = logModalOpen && onSaveDerivedRecipe && shouldSuggestRecipeDerivation(draftLog);
   const handleSaveLog = (e: React.FormEvent) => {
     e.preventDefault();
     const now = new Date();
-    const formattedDate = formatBrewDateTime(now);
-    const durationSec = Math.max(elapsedSec, 60);
-    const ratioNum = session.waterGrams / Math.max(1, session.coffeeGrams);
-    const entry: BrewLogEntry = {
-      id: `log_${Date.now()}`,
-      score: Math.min(10, Math.max(1, logScore)),
-      coffeeName: session.roastName,
-      methodId: session.methodId,
-      methodLabel: session.methodLabel,
-      brewedAt: now.toISOString(),
-      dateLabel: formattedDate,
-      dateLabelTr: formattedDate,
-      durationSec,
-      durationLabel: formatTime(durationSec),
-      coffeeGrams: session.coffeeGrams,
-      waterGrams: session.waterGrams,
-      ...(finalWaterGrams > session.waterGrams && { finalWaterGrams }),
-      tempC: session.tempC,
-      tds: `${(1.32 + (logScore - 8) * 0.04).toFixed(2)}%`,
-      notes: logNotes.trim() || 'Clean extraction.',
-      notesTr: logNotes.trim() || 'Temiz ve dengeli demleme.',
-      grind: session.grindLabel,
-      ratio: `1:${ratioNum.toFixed(1)}`,
-      pourSequenceName: session.pourSequence?.nameEn || session.pourSequenceName,
-      pourSequenceNameTr: session.pourSequence?.nameTr || session.pourSequenceName,
-      pourSequence: session.pourSequence,
+    const dateLabel = formatBrewDateTime(now);
+    const entry = {
+      ...draftLog, id: `log_${now.getTime()}`, brewedAt: now.toISOString(), dateLabel, dateLabelTr: dateLabel,
     };
+    if (saveDerivedRecipe && offerRecipe) onSaveDerivedRecipe(deriveRecipeFromBrewLog(entry, lang));
     setLogModalOpen(false);
     onFinishAndLog(entry);
   };
@@ -718,20 +774,27 @@ export function ActiveBrewSessionView({
                     ? t.pourTo(Math.round(activeStep.targetWeightGrams))
                     : t.steepAt(Math.round(activeStep.targetWeightGrams));
 
-  const activePhaseBadgeLabel = isComplete
-    ? t.completeBadge
-    : !hasStarted
-      ? t.sceneIdleTitle
-      : isInPourWaitSubPhase
-        ? stepSubPhase.isBloomWait
-          ? t.subPhaseBloomBadge
-          : t.subPhaseWaitBadge
-        : isInPourActiveSubPhase
-          ? t.subPhasePouringBadge
-          : vesselText?.scene ?? t.liveBadge;
+  const activePhaseBadgeLabel = isAwaitingDrawdown
+    ? t.dialIn.awaitingDrawdown
+    : isComplete
+      ? t.completeBadge
+      : !hasStarted
+        ? t.sceneIdleTitle
+        : isInPourWaitSubPhase
+          ? stepSubPhase.isBloomWait
+            ? t.subPhaseBloomBadge
+            : t.subPhaseWaitBadge
+          : isInPourActiveSubPhase
+            ? t.subPhasePouringBadge
+            : vesselText?.scene ?? t.liveBadge;
 
   return (
     <div className="flex flex-col w-full pb-24 sm:pb-12">
+      {!hasStarted && previousLog && !isDemoBrewLog(previousLog) && (
+        <div className="px-3 pt-3 sm:px-6">
+          <DialInPromptCard prompt={buildPreBrewPrompt(previousLog, session.targetDurationSec, lang)} t={t} />
+        </div>
+      )}
       {/* Top Session Meta Header */}
       <section className="px-3 sm:px-6 pt-2.5 pb-2 sm:pt-4 sm:pb-3">
         <div className="flex items-center justify-between gap-2 sm:gap-3 bg-surface-container-low px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl">
@@ -950,7 +1013,9 @@ export function ActiveBrewSessionView({
                         data-testid="session-target-badge"
                         className="font-mono text-[9px] sm:text-[10px] lg:text-[11px] text-on-surface-variant uppercase tabular-nums truncate"
                       >
-                        {countdownRemaining !== null
+                        {isAwaitingDrawdown
+                          ? t.dialIn.signedSeconds(elapsedSec - session.targetDurationSec)
+                          : countdownRemaining !== null
                           ? `${t.nextLabel} • ${countdownRemaining}${lang === 'tr' ? 'sn' : 's'}`
                           : `${t.targetPrefix} ${formatTime(session.targetDurationSec)}`}
                       </span>
@@ -1128,19 +1193,19 @@ export function ActiveBrewSessionView({
                   <button
                     key={step.id}
                     type="button"
+                    disabled={isAwaitingDrawdown || isComplete}
                     onClick={() => {
                       unlockBrewAudio();
+                      if (!hasStarted) onTimerStarted?.();
+                      recordManualBloomSkip(idx);
                       setHasStarted(true);
                       setIsRunning(true);
-                      setIsBrewReady(false);
-                      baseElapsedSecRef.current = step.startSec;
-                      lastProcessedSecRef.current = step.startSec;
-                      startedAtMsRef.current = Date.now();
+                      setStepOffsetSec(step.startSec - elapsedSec);
+                      startedAtMsRef.current ??= Date.now();
                       activeStepIdxRef.current = idx;
                       setActiveStepIdx(idx);
-                      setElapsedSec(step.startSec);
                       setCurrentWeight(idx === 0 ? 0 : milestones[idx - 1].targetWeightGrams);
-                      triggerCue(stageKindToCueKind(step.stageKind), step);
+                      triggerCue(stageKindToCueKind(step.stageKind, step.pourAmountGrams), step);
                     }}
                     className={`w-full text-left rounded-xl p-3 sm:p-4 flex items-center justify-between gap-2.5 sm:gap-3 transition-all ${
                       isCurrent
@@ -1313,11 +1378,11 @@ export function ActiveBrewSessionView({
           <button
             type="button"
             data-testid="session-next-btn"
-            onClick={handleNextStep}
+            onClick={canConfirmDrawdown ? finishBrew : handleNextStep}
             className="h-12 px-4 rounded-lg bg-secondary text-on-secondary flex items-center justify-center gap-1 active:scale-95 transition-transform font-mono text-[13px] font-semibold shrink-0"
           >
             <span>
-              {isComplete ? t.saveBrewToLogBtn : isFinalStep ? t.finishBrewBtn : t.nextLabel}
+              {isComplete ? t.saveBrewToLogBtn : canConfirmDrawdown ? t.dialIn.drawdownDone : isFinalStep ? t.finishBrewBtn : t.nextLabel}
             </span>
             <Icon name={isComplete || isFinalStep ? 'check_circle' : 'skip_next'} size={17} />
           </button>
@@ -1335,7 +1400,7 @@ export function ActiveBrewSessionView({
             if (e.target === e.currentTarget) setLogModalOpen(false);
           }}
         >
-          <div className="w-full max-w-md bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl p-6">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl p-6">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-secondary font-semibold block">
@@ -1374,13 +1439,14 @@ export function ActiveBrewSessionView({
                     {t.cupScoreLabel}
                   </label>
                   <span className="font-mono text-[16px] font-bold text-secondary tabular-nums">
+                    {logScore >= 9 && <span className="mr-2 text-xs">{t.dialIn.greatScore}</span>}
                     ★ {logScore.toFixed(1)} / 10
                   </span>
                 </div>
                 <input
                   id="finishScoreSlider"
                   type="range"
-                  min={5}
+                  min={1}
                   max={10}
                   step={0.1}
                   value={logScore}
@@ -1388,6 +1454,20 @@ export function ActiveBrewSessionView({
                   className="w-full accent-secondary"
                 />
               </div>
+
+              <BrewFeedbackTags t={t} taste={tasteTag} strength={strengthTag} onTaste={setTasteTag} onStrength={setStrengthTag} />
+
+              <div className="rounded-lg bg-surface-container-low p-3 text-sm tabular-nums">
+                {t.targetPrefix} {formatTime(session.targetDurationSec)} → {t.dialIn.actual} {formatTime(durationSec)}
+                {' '}({t.dialIn.signedSeconds(durationSec - session.targetDurationSec)})
+              </div>
+              {delta && <p className="rounded-lg bg-surface-container-low p-3 text-sm text-secondary">{delta.summary}</p>}
+              {offerRecipe && (
+                <label className="flex items-center gap-2 rounded-lg bg-secondary-container p-3 text-sm text-on-secondary-container">
+                  <input type="checkbox" checked={saveDerivedRecipe} onChange={(e) => setSaveDerivedRecipe(e.target.checked)} />
+                  {t.dialIn.saveRealized}
+                </label>
+              )}
 
               <div className="flex flex-col gap-1">
                 <label

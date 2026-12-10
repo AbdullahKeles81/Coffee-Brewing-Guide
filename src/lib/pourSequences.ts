@@ -889,12 +889,6 @@ export function flipImmersionIngredientOrder(
   const firstCoffee = next.steps.findIndex((s) => s.stageKind === 'dose_coffee');
   const firstWater = next.steps.findIndex((s) => s.stageKind === 'pour_water');
 
-  if (firstCoffee !== -1 && firstWater !== -1) {
-    const temp = next.steps[firstCoffee];
-    next.steps[firstCoffee] = next.steps[firstWater];
-    next.steps[firstWater] = temp;
-  }
-
   // If flipping matches a built-in preset closely, keep custom flag accurate
   if (!sequence.isCustom && next.id === 'clever_water_first' && targetOrder === 'coffee_first') {
     return getPresetById('clever_coffee_first') || next;
@@ -907,6 +901,22 @@ export function flipImmersionIngredientOrder(
   }
   if (!sequence.isCustom && next.id === 'fp_coffee_first' && targetOrder === 'water_first') {
     return getPresetById('fp_water_first') || next;
+  }
+
+  if (firstCoffee !== -1 && firstWater !== -1) {
+    const coffee = next.steps[firstCoffee];
+    const water = next.steps[firstWater];
+    const presetPrefix = next.equipment === 'clever' ? 'clever' : next.equipment === 'frenchpress' ? 'fp' : null;
+    const preset = presetPrefix ? getPresetById(`${presetPrefix}_${targetOrder}`) : undefined;
+    for (const step of [coffee, water]) {
+      const wording = preset?.steps.find((candidate) => candidate.stageKind === step.stageKind);
+      if (wording) {
+        const { labelEn, labelTr, cueEn, cueTr } = wording;
+        Object.assign(step, { labelEn, labelTr, cueEn, cueTr });
+      }
+    }
+    next.steps[firstCoffee] = water;
+    next.steps[firstWater] = coffee;
   }
 
   next.isCustom = true;
@@ -1008,6 +1018,30 @@ function interpolateCue(template: string, coffeeGrams: number, waterGrams: numbe
     .replace(/\{water\}/g, formatWaterCompact(waterGrams));
 }
 
+export function allocateStepDurations(weights: number[], targetTotal: number, totalWeight: number): number[] {
+  if (targetTotal <= weights.length) return weights.map(() => 1);
+
+  // Fix steps below the minimum first, then apportion the remaining budget.
+  let remainingSec = targetTotal;
+  let remainingWeight = totalWeight;
+  for (const weight of [...weights].sort((a, b) => a - b)) {
+    if (weight * remainingSec >= remainingWeight) break;
+    remainingSec -= 1;
+    remainingWeight -= weight;
+  }
+
+  const quotas = weights.map((weight) => Math.max(1, weight * remainingSec / remainingWeight));
+  const durations = quotas.map(Math.floor);
+  const secondsLeft = targetTotal - durations.reduce((sum, duration) => sum + duration, 0);
+  const byRemainder = quotas
+    .map((quota, index) => ({ index, remainder: quota - durations[index] }))
+    .sort((a, b) => b.remainder - a.remainder);
+  for (const { index } of byRemainder.slice(0, secondsLeft)) {
+    durations[index] += 1;
+  }
+  return durations;
+}
+
 /**
  * Compiles any PourSequence into timed, gram-accurate BrewMilestones.
  * Guarantees:
@@ -1034,7 +1068,8 @@ export function compileSequenceToMilestones(
 
   // Compute duration scaling only when caller provided a different explicit override
   const resolvedStepTimings = normalizedSteps.map((s) => resolveStepPourAndWaitDurations(s));
-  const rawDurationSum = resolvedStepTimings.reduce((acc, t) => acc + t.totalDurationSec, 0);
+  const rawDurations = resolvedStepTimings.map((timing) => timing.totalDurationSec);
+  const rawDurationSum = rawDurations.reduce((sum, duration) => sum + duration, 0);
   const shouldScale =
     targetDurationOverrideSec !== undefined &&
     Number.isFinite(targetDurationOverrideSec) &&
@@ -1042,6 +1077,7 @@ export function compileSequenceToMilestones(
     Math.round(targetDurationOverrideSec) !== rawDurationSum;
   const targetTotal = shouldScale ? Math.round(targetDurationOverrideSec!) : rawDurationSum;
   const durationScale = shouldScale && rawDurationSum > 0 ? targetTotal / rawDurationSum : 1;
+  const durations = shouldScale ? allocateStepDurations(rawDurations, targetTotal, rawDurationSum) : rawDurations;
 
   let cursorSec = 0;
   let cumulativeWater = 0;
@@ -1049,13 +1085,8 @@ export function compileSequenceToMilestones(
   let carafeIce = 0;
 
   return normalizedSteps.map((step, idx) => {
-    const isLast = idx === normalizedSteps.length - 1;
     const stepTiming = resolvedStepTimings[idx];
-    const scaledDur = !shouldScale
-      ? stepTiming.totalDurationSec
-      : isLast
-        ? Math.max(1, targetTotal - cursorSec)
-        : Math.max(1, Math.round(stepTiming.totalDurationSec * durationScale));
+    const scaledDur = durations[idx];
 
     const startSec = cursorSec;
     const endSec = startSec + scaledDur;

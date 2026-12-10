@@ -5,6 +5,13 @@ import { RatioCalculatorView } from './components/RatioCalculatorView.tsx';
 import { FilterRecipesView } from './components/FilterRecipesView.tsx';
 import { ActiveBrewSessionView } from './components/ActiveBrewSessionView.tsx';
 import { BrewLogView } from './components/BrewLogView.tsx';
+import { AchievementToast } from './components/AchievementToast.tsx';
+import {
+  ACHIEVEMENT_CATALOG, createEmptyAchievementState, mergeAchievementStates, normalizeAchievementState,
+  recordBloomSkippedAchievement, recordBrewLoggedAchievement, recordCustomRecipeBuiltAchievement,
+  recordStickerDownloadedAchievement, recordTimerStartedAchievement,
+} from './lib/achievements.ts';
+import type { AchievementId, AchievementState } from './types/brew.ts';
 
 const AdminPanelView = lazy(() =>
   import('./components/AdminPanelView.tsx').then((m) => ({ default: m.AdminPanelView }))
@@ -29,6 +36,7 @@ import {
   resolveBrewLogDates,
   round2,
 } from './lib/brewMath.ts';
+import { findLatestRealLogForBrew, getLogTargetDurationSec, isDemoBrewLog } from './lib/dialInAssistant.ts';
 import {
   getSequenceTotalDurationSec,
   POUR_SEQUENCE_PRESETS,
@@ -78,6 +86,7 @@ import type {
 } from './types/brew.ts';
 
 const STORAGE_KEYS = {
+  achievements: 'drip_ratio_achievements_v1',
   lang: 'drip_ratio_lang',
   roasts: 'drip_ratio_roasts_v1',
   drippers: 'drip_ratio_drippers_v2',
@@ -170,6 +179,8 @@ function normalizeLogsList(items: BrewLogEntry[]): BrewLogEntry[] {
       ? item
       : {
           ...item,
+          isDemo: true,
+          targetDurationSec: item.targetDurationSec ?? fresh.targetDurationSec,
           dateLabelTr: item.dateLabelTr ?? fresh.dateLabelTr,
           notesTr: item.notesTr ?? fresh.notesTr,
           pourSequenceNameTr: item.pourSequenceNameTr ?? fresh.pourSequenceNameTr,
@@ -276,6 +287,26 @@ export default function App() {
     mergeBuiltInTips(readStorage<BrewTip[]>(STORAGE_KEYS.tips, INITIAL_TIPS), INITIAL_TIPS)
   );
   const [activeSession, setActiveSession] = useState<ActiveSessionConfig | null>(null);
+  const [sessionPreviousLog, setSessionPreviousLog] = useState<BrewLogEntry | null>(null);
+  const [achievements, setAchievements] = useState(() =>
+    normalizeAchievementState(readStorage<unknown>(STORAGE_KEYS.achievements, null))
+  );
+  const achievementsRef = useRef(achievements);
+  const [achievementQueue, setAchievementQueue] = useState<AchievementId[]>([]);
+  const achievementResetVersion = useRef(0);
+
+  const updateAchievements = useCallback(({ state, newlyUnlocked }: {
+    state: AchievementState;
+    newlyUnlocked: AchievementId[];
+  }) => {
+    if (state !== achievementsRef.current) {
+      achievementsRef.current = state;
+      setAchievements(state);
+      safeWriteStorage(STORAGE_KEYS.achievements, JSON.stringify(state));
+    }
+    if (newlyUnlocked.length) setAchievementQueue((queue) => [...queue, ...newlyUnlocked]);
+  }, []);
+  const dismissAchievement = useCallback(() => setAchievementQueue((queue) => queue.slice(1)), []);
 
   // Cloud Sync (Zero-PII D1 Vault)
   const [vaultKey, setVaultKey] = useState<string | null>(() => readStoredVaultKey());
@@ -357,9 +388,10 @@ export default function App() {
       drippers,
       recipes,
       logs,
+      achievements,
       pourSequences: {},
     }),
-    [lang, tempUnit, activeRoastId, activeDripperId, selectedRecipeByMethod, roasts, drippers, recipes, logs]
+    [lang, tempUnit, activeRoastId, activeDripperId, selectedRecipeByMethod, roasts, drippers, recipes, logs, achievements]
   );
 
   const performCloudPush = useCallback(
@@ -380,10 +412,23 @@ export default function App() {
       setSyncStatus('syncing');
       setSyncError(null);
       try {
+        const resetVersion = achievementResetVersion.current;
         const res = await pushCloudVault(targetKey, snapshot, pendingDeletesRef.current, {
           replaceAll,
           clearLegacyPourSequences,
         });
+        if (resetVersion !== achievementResetVersion.current) return;
+        if (res.achievements && readStoredVaultKey() === targetKey) {
+          const current = achievementsRef.current;
+          const merged = mergeAchievementStates(current, res.achievements);
+          if (JSON.stringify(normalizeAchievementState(merged.state)) !== JSON.stringify(normalizeAchievementState(current))) {
+            updateAchievements({
+              state: merged.state,
+              newlyUnlocked: ACHIEVEMENT_CATALOG.filter(({ id }) => merged.state.unlocked[id] && !current.unlocked[id])
+                .map(({ id }) => id),
+            });
+          }
+        }
         pendingDeletesRef.current = emptyPendingDeletes();
         savePendingDeletes(pendingDeletesRef.current);
         pendingPushRef.current = false;
@@ -404,7 +449,7 @@ export default function App() {
         setSyncError(err instanceof CloudSyncError ? err.code : 'request_failed');
       }
     },
-    []
+    [updateAchievements]
   );
 
   const applyRemoteSnapshot = useCallback(
@@ -439,6 +484,8 @@ export default function App() {
       setRecipes(migrated.recipes);
       setSelectedRecipeByMethod(migrated.selectedRecipeByMethod);
       setLogs(normalizeLogsList(remote.logs));
+      const mergedAchievements = mergeAchievementStates(achievementsRef.current, remote.achievements);
+      updateAchievements(mergedAchievements);
 
       const needsRemoteMigrationPush =
         hasLegacySequences || migrated.didMigrateLegacySequences || missingSelectedPrefs;
@@ -448,7 +495,7 @@ export default function App() {
 
       window.setTimeout(() => {
         isHydratingFromCloudRef.current = false;
-        if (needsRemoteMigrationPush && activeKeyForMigration) {
+        if ((needsRemoteMigrationPush || mergedAchievements.changedComparedToRemote) && activeKeyForMigration) {
           void performCloudPush(
             activeKeyForMigration,
             {
@@ -467,15 +514,16 @@ export default function App() {
               drippers: nextDrippers,
               recipes: migrated.recipes,
               logs: normalizeLogsList(remote.logs),
+              achievements: achievementsRef.current,
               pourSequences: {},
             },
             false,
-            true
+            needsRemoteMigrationPush
           );
         }
       }, 0);
     },
-    [performCloudPush]
+    [performCloudPush, updateAchievements]
   );
 
   // Initial background pull when vaultKey is already stored
@@ -612,6 +660,13 @@ export default function App() {
     setActiveDripperId(newDripper.id);
   };
 
+  const startSession = (cfg: ActiveSessionConfig, reference?: BrewLogEntry) => {
+    setSessionPreviousLog(reference && !isDemoBrewLog(reference)
+      ? reference
+      : findLatestRealLogForBrew(logs, cfg.roastName, cfg.methodId));
+    setActiveSession(cfg);
+  };
+
   const handleStartFromHome = (
     dripper: DripperMethod,
     cupCount: number,
@@ -653,7 +708,7 @@ export default function App() {
         lang,
         cupCount,
       });
-      setActiveSession(cfg);
+      startSession({ ...cfg, recipeKey: recipe.id });
       return;
     }
 
@@ -684,7 +739,7 @@ export default function App() {
       lang,
       cupCount,
     });
-    setActiveSession(cfg);
+    startSession(cfg);
   };
 
   const handleStartFromCalculator = (
@@ -714,7 +769,7 @@ export default function App() {
       pourSequence: sequence,
       lang,
     });
-    setActiveSession(cfg);
+    startSession({ ...cfg, recipeKey: recipe?.id });
   };
 
   const handleBrewRecipe = (recipe: Recipe) => {
@@ -753,7 +808,7 @@ export default function App() {
       pourSequence: resolvedSeq,
       lang,
     });
-    setActiveSession(cfg);
+    startSession({ ...cfg, recipeKey: recipe.id });
   };
 
   const handleReplayLog = (entry: BrewLogEntry) => {
@@ -771,6 +826,7 @@ export default function App() {
       entry.pourSequence,
       matchedPresetByName?.id
     );
+    const targetDurationSec = getLogTargetDurationSec(entry);
 
     const cfg = createSessionConfig({
       title: entry.methodLabel,
@@ -784,13 +840,18 @@ export default function App() {
       grindLabel: entry.grind,
       grindDetail: entry.ratio,
       roastName: entry.coffeeName,
-      targetDurationSec: entry.pourSequence
-        ? getSequenceTotalDurationSec(resolvedSeq)
-        : entry.durationSec || getSequenceTotalDurationSec(resolvedSeq),
+      targetDurationSec,
       pourSequence: resolvedSeq,
       lang,
     });
-    setActiveSession(cfg);
+    startSession(
+      {
+        ...cfg,
+        targetDurationSec: Number.isFinite(targetDurationSec) && targetDurationSec > 0 ? targetDurationSec : cfg.targetDurationSec,
+        fromDemoLog: isDemoBrewLog(entry),
+      },
+      entry
+    );
   };
 
   const handleSaveRecipe = (recipe: Recipe, isEdit: boolean) => {
@@ -841,13 +902,26 @@ export default function App() {
     );
   };
 
-  const handleFinishSessionAndLog = (entry: BrewLogEntry) => {
+  const handleAddLog = (entry: BrewLogEntry) => {
+    updateAchievements(recordBrewLoggedAchievement(achievementsRef.current, entry, [entry, ...logs]));
     setLogs((prev) => [entry, ...prev]);
+  };
+
+  const handleFinishSessionAndLog = (entry: BrewLogEntry) => {
+    handleAddLog(entry);
     setActiveSession(null);
     setActiveTab('log');
   };
 
+  const handleCustomRecipeBuilt = () =>
+    updateAchievements(recordCustomRecipeBuiltAchievement(achievementsRef.current));
+  const handleStickerDownloaded = ({ usedCustomPhoto }: { usedCustomPhoto: boolean }) =>
+    updateAchievements(recordStickerDownloadedAchievement(achievementsRef.current, usedCustomPhoto));
+
   const handleResetDemoData = () => {
+    achievementResetVersion.current += 1;
+    updateAchievements({ state: createEmptyAchievementState(), newlyUnlocked: [] });
+    setAchievementQueue([]);
     if (vaultKey) {
       pendingReplaceAllRef.current = true;
       pendingClearLegacySequencesRef.current = true;
@@ -982,7 +1056,20 @@ export default function App() {
           lang={lang}
           t={t}
           tempUnit={tempUnit}
+          previousLog={sessionPreviousLog}
+          onSaveDerivedRecipe={(recipe) => handleSaveRecipe(recipe, false)}
           onFinishAndLog={handleFinishSessionAndLog}
+          onTimerStarted={() => {
+            if (!activeSession.fromDemoLog) {
+              updateAchievements(recordTimerStartedAchievement(
+                achievementsRef.current, activeSession.methodId,
+                activeSession.recipeKey ?? activeSession.pourSequence?.id ?? 'default',
+              ));
+            }
+          }}
+          onBloomSkipped={() => {
+            if (!activeSession.fromDemoLog) updateAchievements(recordBloomSkippedAchievement(achievementsRef.current));
+          }}
         />
       ) : activeTab === 'brew' ? (
         <BrewHomeView
@@ -1006,6 +1093,7 @@ export default function App() {
           onOpenRecipes={() => setActiveTab('recipes')}
           cups={cups}
           onChangeCups={setCups}
+          logs={logs}
           latestLog={logs[0] || null}
           homeFlowTip={homeFlowTip}
           customTips={customTips}
@@ -1027,6 +1115,7 @@ export default function App() {
             setSelectedRecipeByMethod((prev) => ({ ...prev, [methodId]: recipeId }))
           }
           onSaveRecipe={handleSaveRecipe}
+          onCustomRecipeBuilt={handleCustomRecipeBuilt}
           adviceTip={calculatorAdviceTip}
           onStartFromCalculator={handleStartFromCalculator}
         />
@@ -1039,6 +1128,8 @@ export default function App() {
           curatorTips={recipesCuratorTips}
           tasteTips={recipesTasteTips}
           onSaveRecipe={handleSaveRecipe}
+          onCustomRecipeBuilt={handleCustomRecipeBuilt}
+          onStickerDownloaded={handleStickerDownloaded}
           onDeleteRecipe={handleDeleteRecipe}
           onToggleBookmark={handleToggleBookmark}
           onAdjustPoints={handleAdjustPoints}
@@ -1068,7 +1159,10 @@ export default function App() {
           t={t}
           tempUnit={tempUnit}
           logs={logs}
-          onAddLog={(entry) => setLogs((prev) => [entry, ...prev])}
+          achievements={achievements}
+          onStickerDownloaded={handleStickerDownloaded}
+          onSaveDerivedRecipe={(recipe) => handleSaveRecipe(recipe, false)}
+          onAddLog={handleAddLog}
           onDeleteLog={(id) => {
             if (vaultKey) {
               pendingDeletesRef.current = {
@@ -1081,6 +1175,9 @@ export default function App() {
           }}
           onReplayLog={handleReplayLog}
         />
+      )}
+      {achievementQueue[0] && (
+        <AchievementToast id={achievementQueue[0]} lang={lang} t={t} onDismiss={dismissAchievement} />
       )}
     </AppShell>
   );

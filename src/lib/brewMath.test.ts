@@ -6,6 +6,7 @@ import {
   formatRatio,
   formatTime,
   formatWaterAmount,
+  getBrewElapsedSec,
   parseDurationToSeconds,
   parseRatioString,
   parseDosePair,
@@ -27,6 +28,18 @@ import {
   computeVesselVisualState,
 } from './brewMath.ts';
 import { POUR_SEQUENCE_PRESETS, createDefaultStepForKind, compileSequenceToMilestones } from './pourSequences.ts';
+
+test('brew clock preserves milliseconds across repeated pauses and resumes', () => {
+  let elapsedSec = 0;
+  for (let cycle = 0; cycle < 10; cycle += 1) {
+    const resumedAt = 1000 + cycle * 5000;
+    elapsedSec = getBrewElapsedSec(elapsedSec, resumedAt, resumedAt + 100);
+    assert.equal(getBrewElapsedSec(elapsedSec, null, resumedAt + 4000), elapsedSec);
+  }
+  assert.equal(elapsedSec, 1);
+  assert.equal(Math.floor(getBrewElapsedSec(elapsedSec, 60_000, 60_999)), 1);
+  assert.equal(Math.floor(getBrewElapsedSec(elapsedSec, 60_000, 61_000)), 2);
+});
 
 test('calculateRatioBreakdown matches V60 standard 20g @ 1:15 = 300ml', () => {
   const b = calculateRatioBreakdown(20.0, 15.0);

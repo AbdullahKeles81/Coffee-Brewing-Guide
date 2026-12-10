@@ -359,6 +359,8 @@ const LOG3_DATE = createBrewDateOffset(4, 10, 15);
 export const INITIAL_LOGS: BrewLogEntry[] = [
   {
     id: 'log_1',
+    isDemo: true,
+    targetDurationSec: 180,
     score: 9.4,
     coffeeName: 'Ethiopia Yirgacheffe',
     methodId: 'v60',
@@ -381,6 +383,8 @@ export const INITIAL_LOGS: BrewLogEntry[] = [
   },
   {
     id: 'log_2',
+    isDemo: true,
+    targetDurationSec: 180,
     score: 9.2,
     coffeeName: 'Ethiopia Yirgacheffe',
     methodId: 'clever',
@@ -403,6 +407,8 @@ export const INITIAL_LOGS: BrewLogEntry[] = [
   },
   {
     id: 'log_3',
+    isDemo: true,
+    targetDurationSec: 240,
     score: 8.9,
     coffeeName: 'Colombia El Paraíso',
     methodId: 'frenchpress',

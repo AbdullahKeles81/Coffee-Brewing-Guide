@@ -1,9 +1,17 @@
 import React, { useState } from 'react';
-import { celsiusToFahrenheit, formatBrewDateTime, formatWaterAmount, parseDurationToSeconds } from '../lib/brewMath.ts';
+import { BrewFeedbackTags } from './DialInBrewFeedback.tsx';
+import {
+  analyzeBrewDelta, deriveRecipeFromBrewLog, findPreviousRealLogForEntry,
+  getLogTargetDurationSec, shouldSuggestRecipeDerivation,
+} from '../lib/dialInAssistant.ts';
+import { celsiusToFahrenheit, formatBrewDateTime, formatTime, formatWaterAmount, parseDurationToSeconds } from '../lib/brewMath.ts';
 import { getLocalizedLogFields } from '../lib/baristaGuides.ts';
 import { StickerStudioModal } from './StickerStudioModal.tsx';
+import { AchievementsShowcase } from './AchievementsShowcase.tsx';
+import { isDemoBrewLog } from '../lib/dialInAssistant.ts';
+import type { AchievementState } from '../types/brew.ts';
 import { Icon } from './Icon.tsx';
-import type { BrewLogEntry, Language, Recipe } from '../types/brew.ts';
+import type { BrewLogEntry, BrewStrengthTag, BrewTasteTag, Language, Recipe } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
 interface BrewLogViewProps {
@@ -11,9 +19,12 @@ interface BrewLogViewProps {
   t: Translations;
   tempUnit: 'C' | 'F';
   logs: BrewLogEntry[];
+  achievements: AchievementState;
+  onStickerDownloaded?: (meta: { usedCustomPhoto: boolean }) => void;
   onAddLog: (entry: BrewLogEntry) => void;
   onDeleteLog: (id: string) => void;
   onReplayLog: (entry: BrewLogEntry) => void;
+  onSaveDerivedRecipe?: (recipe: Recipe) => void;
 }
 
 export function BrewLogView({
@@ -21,9 +32,12 @@ export function BrewLogView({
   t,
   tempUnit,
   logs,
+  achievements,
+  onStickerDownloaded,
   onAddLog,
   onDeleteLog,
   onReplayLog,
+  onSaveDerivedRecipe,
 }: BrewLogViewProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [stickerLog, setStickerLog] = useState<BrewLogEntry | null>(null);
@@ -33,10 +47,14 @@ export function BrewLogView({
   const [coffeeGrams, setCoffeeGrams] = useState('15.5');
   const [waterGrams, setWaterGrams] = useState('250');
   const [tempC, setTempC] = useState('93');
-  const [durationLabel, setDurationLabel] = useState('03:00');
+  const [durationLabel, setDurationLabel] = useState('');
   const [score, setScore] = useState('9.2');
+  const [tasteTag, setTasteTag] = useState<BrewTasteTag>();
+  const [strengthTag, setStrengthTag] = useState<BrewStrengthTag>();
+  const [derivedLogIds, setDerivedLogIds] = useState<Set<string>>(() => new Set());
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState('');
+  const targetDurationSec = methodId === 'frenchpress' ? 240 : 180;
 
   const avgScore =
     logs.length > 0
@@ -73,7 +91,7 @@ export function BrewLogView({
     const trimmedNotes = notes.trim();
     const now = new Date();
     const formattedDate = formatBrewDateTime(now);
-    const cleanDuration = durationLabel.trim() || '03:00';
+    const durationSec = parseDurationToSeconds(durationLabel.trim() || formatTime(targetDurationSec), 1);
     const entry: BrewLogEntry = {
       id: `log_${Date.now()}`,
       score: sc,
@@ -83,8 +101,12 @@ export function BrewLogView({
       brewedAt: now.toISOString(),
       dateLabel: formattedDate,
       dateLabelTr: formattedDate,
-      durationSec: parseDurationToSeconds(cleanDuration),
-      durationLabel: cleanDuration,
+      durationSec,
+      durationLabel: formatTime(durationSec),
+      targetDurationSec,
+      tasteTag,
+      strengthTag,
+      isDemo: false,
       coffeeGrams: cGrams,
       waterGrams: wGrams,
       tempC: tC,
@@ -96,6 +118,8 @@ export function BrewLogView({
     };
     onAddLog(entry);
     setNotes('');
+    setTasteTag(undefined);
+    setStrengthTag(undefined);
     setFormError('');
     setAddOpen(false);
   };
@@ -172,11 +196,17 @@ export function BrewLogView({
         </div>
       </div>
 
+      <AchievementsShowcase state={achievements} lang={lang} t={t} />
+
       {/* Log Cards */}
       {logs.length > 0 ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {logs.map((entry) => {
             const loc = getLocalizedLogFields(entry, lang);
+            const delta = analyzeBrewDelta(entry, findPreviousRealLogForEntry(logs, entry), lang);
+            const target = getLogTargetDurationSec(entry);
+            const deviation = entry.durationSec - target;
+            const derived = derivedLogIds.has(entry.id);
             return (
               <article
                 key={entry.id}
@@ -230,6 +260,37 @@ export function BrewLogView({
                 </div>
 
                 <p className="text-[13px] text-on-surface-variant leading-relaxed">{loc.notes}</p>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs text-secondary empty:hidden">
+                  {entry.score >= 9 && (
+                    <span className="rounded-full bg-surface-container-high px-2.5 py-1">{t.dialIn.greatScore}</span>
+                  )}
+                  {([entry.tasteTag, entry.strengthTag] as const).map((tag) => tag && (
+                    <span key={tag} className="rounded-full bg-surface-container-high px-2.5 py-1">{t.dialIn.tags[tag]}</span>
+                  ))}
+                  {entry.targetDurationSec !== undefined && Math.abs(deviation) >= 5 && (
+                    <span
+                      title={`${t.targetPrefix} ${formatTime(target)} → ${t.dialIn.actual} ${formatTime(entry.durationSec)}`}
+                      className="rounded-full bg-surface-container-high px-2.5 py-1 tabular-nums"
+                    >
+                      {t.dialIn.signedSeconds(deviation)}
+                    </span>
+                  )}
+                </div>
+                {delta && <p className="text-xs text-on-surface-variant">{delta.summary}</p>}
+                {onSaveDerivedRecipe && shouldSuggestRecipeDerivation(entry) && (
+                  <button
+                    type="button"
+                    disabled={derived}
+                    onClick={() => {
+                      onSaveDerivedRecipe(deriveRecipeFromBrewLog(entry, lang));
+                      setDerivedLogIds((ids) => new Set([...ids, entry.id]));
+                    }}
+                    className="self-start rounded-lg border border-outline-variant px-3 py-2 text-xs font-semibold text-secondary hover:bg-surface-container-high disabled:opacity-70"
+                  >
+                    {derived ? t.dialIn.saved : t.dialIn.derive}
+                  </button>
+                )}
 
                 <div className="flex items-center justify-between gap-2 bg-surface-container-low rounded-lg px-3.5 py-2">
                   <div className="flex items-center gap-2 font-mono text-[11px] text-on-surface-variant tabular-nums flex-wrap">
@@ -393,6 +454,7 @@ export function BrewLogView({
                     className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
                   >
                     {t.scoreLabel}
+                    {parseFloat(score) >= 9 && <span className="ml-2 text-secondary">{t.dialIn.greatScore}</span>}
                   </label>
                   <input
                     id="logScoreInput"
@@ -446,6 +508,7 @@ export function BrewLogView({
                   </label>
                   <input
                     id="logDurationInput"
+                    placeholder={formatTime(targetDurationSec)}
                     type="text"
                     value={durationLabel}
                     onChange={(e) => setDurationLabel(e.target.value)}
@@ -453,6 +516,8 @@ export function BrewLogView({
                   />
                 </div>
               </div>
+
+              <BrewFeedbackTags t={t} taste={tasteTag} strength={strengthTag} onTaste={setTasteTag} onStrength={setStrengthTag} />
 
               <div className="flex flex-col gap-1">
                 <label
@@ -494,6 +559,7 @@ export function BrewLogView({
       {/* 1:1 Sticker preview for logged brew */}
       {stickerLog && (
         <StickerStudioModal
+          onStickerDownloaded={isDemoBrewLog(stickerLog) ? undefined : onStickerDownloaded}
           recipe={toRecipeForSticker(stickerLog)}
           methodLabel={stickerLog.methodLabel}
           defaultOrigin={`${stickerLog.coffeeName}, ${stickerLog.ratio}`}

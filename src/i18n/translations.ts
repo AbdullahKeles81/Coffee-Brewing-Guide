@@ -1,6 +1,47 @@
 import type { Language } from '../types/brew.ts';
 
+interface DialInTranslations {
+  prompt: string;
+  score: string;
+  taste: string;
+  strength: string;
+  tags: Record<'sour' | 'balanced' | 'bitter' | 'weak' | 'ideal' | 'strong', string>;
+  awaitingDrawdown: string;
+  drawdownDone: string;
+  greatScore: string;
+  actual: string;
+  derive: string;
+  saved: string;
+  saveRealized: string;
+  derivedTag: string;
+  derivedDescription: (time: string) => string;
+  signedSeconds: (seconds: number) => string;
+  slow: (delta: string) => string;
+  fast: (delta: string) => string;
+  coarser: string;
+  finer: string;
+  bitterAdvice: string;
+  sourAdvice: string;
+  weakAdvice: string;
+  strongAdvice: string;
+  keepSetup: string;
+  greatShift: string;
+  neutral: string;
+  closer: (seconds: number) => string;
+  further: (seconds: number) => string;
+  steady: string;
+}
+
 export interface Translations {
+  badgesTitle: string;
+  badgesUnlocked: string;
+  badgeProgress: string;
+  badgeLocked: string;
+  hiddenBadgeTitle: string;
+  hiddenBadgeDescription: string;
+  achievementUnlocked: string;
+  dismissAchievement: string;
+  dialIn: DialInTranslations;
   // Navigation & Header
   navBrew: string;
   navCalculator: string;
@@ -353,6 +394,45 @@ export interface Translations {
 
 export const TRANSLATIONS: Record<Language, Translations> = {
   en: {
+    badgesTitle: 'Badges',
+    badgesUnlocked: 'unlocked',
+    badgeProgress: 'Progress',
+    badgeLocked: 'Locked',
+    hiddenBadgeTitle: '???',
+    hiddenBadgeDescription: 'Details appear when you unlock this badge.',
+    achievementUnlocked: 'Badge unlocked',
+    dismissAchievement: 'Dismiss badge notification',
+    dialIn: {
+      prompt: 'Dial-in Reminder',
+      score: 'Score',
+      taste: 'Taste',
+      strength: 'Strength',
+      tags: { sour: 'Sour', balanced: 'Balanced', bitter: 'Bitter', weak: 'Weak', ideal: 'Ideal', strong: 'Strong' },
+      awaitingDrawdown: 'Awaiting Drawdown',
+      drawdownDone: 'Drawdown Done',
+      greatScore: '9+ · Excellent',
+      actual: 'Actual',
+      derive: 'Save as Recipe',
+      saved: 'Saved',
+      saveRealized: 'Save this brew’s actual timing as a new recipe',
+      derivedTag: 'From Brew Journal',
+      derivedDescription: (time) => `Recreates the timing of a brew that finished in ${time}.`,
+      signedSeconds: (seconds) => `${seconds >= 0 ? '+' : ''}${seconds}s`,
+      slow: (delta) => `${delta} slow drawdown → grind slightly coarser.`,
+      fast: (delta) => `${delta} fast drawdown → grind slightly finer.`,
+      coarser: 'Try grinding slightly coarser.',
+      finer: 'Try grinding slightly finer.',
+      bitterAdvice: 'A gentler extraction may soften the bitterness.',
+      sourAdvice: 'A little more contact time or slightly hotter water may mellow the sourness.',
+      weakAdvice: 'Use slightly less water for a richer cup.',
+      strongAdvice: 'Use slightly more water for a lighter cup.',
+      keepSetup: 'Your last brew tasted great. Keep your current setup.',
+      greatShift: 'Your last brew scored 9+ despite the time shift. Keep the setup or save its timing as a recipe.',
+      neutral: 'Repeat your setup and compare the taste.',
+      closer: (seconds) => `${seconds}s closer to target`,
+      further: (seconds) => `${seconds}s further from target`,
+      steady: 'Same distance from target',
+    },
     navBrew: 'Brew',
     navCalculator: 'Calculator',
     navRecipes: 'Recipes',
@@ -719,6 +799,45 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     stepsCount: (n) => `${n} ${n === 1 ? 'step' : 'steps'}`,
   },
   tr: {
+    badgesTitle: 'Rozetler',
+    badgesUnlocked: 'açıldı',
+    badgeProgress: 'İlerleme',
+    badgeLocked: 'Kilitli',
+    hiddenBadgeTitle: '???',
+    hiddenBadgeDescription: 'Ayrıntılar rozet açıldığında görünür.',
+    achievementUnlocked: 'Rozet açıldı',
+    dismissAchievement: 'Rozet bildirimini kapat',
+    dialIn: {
+      prompt: 'Akıllı Hatırlatıcı',
+      score: 'Puan',
+      taste: 'Tat',
+      strength: 'Yoğunluk',
+      tags: { sour: 'Ekşi', balanced: 'Dengeli', bitter: 'Acı', weak: 'Seyreltik', ideal: 'İdeal', strong: 'Derişik' },
+      awaitingDrawdown: 'Süzülme Bekleniyor',
+      drawdownDone: 'Süzülme Bitti',
+      greatScore: '9+ · Çok İyi',
+      actual: 'Gerçek',
+      derive: 'Yeni Reçete Türet',
+      saved: 'Kaydedildi',
+      saveRealized: 'Bu gerçekleşen süreyi yeni reçete olarak kaydet',
+      derivedTag: 'Demleme Günlüğünden',
+      derivedDescription: (time) => `${time} süren bir demlemenin adım sürelerini yeniden uygular.`,
+      signedSeconds: (seconds) => `${seconds >= 0 ? '+' : ''}${seconds} sn`,
+      slow: (delta) => `${delta} yavaş süzülme → öğütümü bir tık kalınlaştır.`,
+      fast: (delta) => `${delta} hızlı süzülme → öğütümü bir tık incelt.`,
+      coarser: 'Öğütümü biraz kalınlaştırmayı dene.',
+      finer: 'Öğütümü biraz inceltmeyi dene.',
+      bitterAdvice: 'Daha hafif bir ekstraksiyon acılığı azaltabilir.',
+      sourAdvice: 'Temas süresini biraz uzatmak veya daha sıcak su kullanmak ekşiliği azaltabilir.',
+      weakAdvice: 'Daha yoğun bir fincan için biraz daha az su kullan.',
+      strongAdvice: 'Daha hafif bir fincan için biraz daha fazla su kullan.',
+      keepSetup: 'Son demlemenin tadı çok iyiydi. Mevcut ayarlarla devam et.',
+      greatShift: 'Süre farkına rağmen son demlemen 9+ puan aldı. Aynı ayarlarla devam edebilir veya bu süreyi reçete olarak kaydedebilirsin.',
+      neutral: 'Aynı ayarlarla demle ve tadı karşılaştır.',
+      closer: (seconds) => `Hedef süreye ${seconds} sn daha yaklaştın`,
+      further: (seconds) => `Hedef süreden ${seconds} sn daha uzaklaştın`,
+      steady: 'Hedef süreye uzaklık aynı',
+    },
     navBrew: 'Demle',
     navCalculator: 'Hesaplayıcı',
     navRecipes: 'Tarifler',

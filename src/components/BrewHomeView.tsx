@@ -48,7 +48,11 @@ import type {
 } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
+import { buildPreBrewPrompt, findLatestRealLogForBrew } from '../lib/dialInAssistant.ts';
+import { DialInPromptCard } from './DialInBrewFeedback.tsx';
+
 interface BrewHomeViewProps {
+  logs: BrewLogEntry[];
   lang: Language;
   t: Translations;
   tempUnit: 'C' | 'F';
@@ -103,6 +107,7 @@ export function BrewHomeView({
   cups,
   onChangeCups,
   latestLog,
+  logs,
   homeFlowTip,
   customTips = [],
   onStartBrew,
@@ -159,6 +164,7 @@ export function BrewHomeView({
       )
     : getDefaultSequenceForEquipment(activeEquipment);
   const activeSequenceDuration = getSequenceTotalDurationSec(activeRecipeSequence);
+  const preBrewLog = findLatestRealLogForBrew(logs, activeRoast.name, activeDripper.id);
   const activeSequenceMeta = deriveRecipeStepMeta(activeRecipeSequence);
   const scaledHomeSequence = scalePourSequenceForCups(activeRecipeSequence, cups);
   const activeSequenceSummary = summarizePourSequence(scaledHomeSequence, totalWater, lang);
@@ -814,8 +820,10 @@ export function BrewHomeView({
             </div>
           </section>
 
-          {/* Big Tactile CTA for Live Routine */}
-          <section>
+          <section className="space-y-3">
+            {preBrewLog && (
+              <DialInPromptCard prompt={buildPreBrewPrompt(preBrewLog, activeSequenceDuration, lang)} t={t} />
+            )}
             <button
               type="button"
               onClick={handleStartRoutine}

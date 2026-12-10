@@ -1,8 +1,9 @@
 import type { D1PreparedStatement, Env, ExecutionContext } from './env.ts';
 import { ensureSchema } from './schema.ts';
-import { MAX_BODY_BYTES, type PartialPourSequenceMap, type VaultSyncPayload, validateSyncPayload } from './validation.ts';
+import { MAX_BODY_BYTES, parseVaultAchievements, type PartialPourSequenceMap, type VaultSyncPayload, validateSyncPayload } from './validation.ts';
 import { hashVaultKey, normalizeVaultKey } from './vaultCrypto.ts';
-import type { BrewEquipmentKind, BrewLogEntry, DripperMethod, PourSequence, Recipe, RoastProfile } from '../src/types/brew.ts';
+import type { AchievementState, BrewEquipmentKind, BrewLogEntry, DripperMethod, PourSequence, Recipe, RoastProfile } from '../src/types/brew.ts';
+import { evaluateAchievements, mergeAchievementStates } from '../src/lib/achievements.ts';
 
 interface VaultRow {
   id: string;
@@ -11,6 +12,7 @@ interface VaultRow {
   active_roast_id: string | null;
   active_dripper_id: string;
   selected_recipes_json?: string | null;
+  achievements_json: string;
   updated_at: string;
 }
 
@@ -180,6 +182,7 @@ function buildUpsertStatements(
              method_id = excluded.method_id,
              duration_sec = excluded.duration_sec,
              payload_json = excluded.payload_json,
+             created_at = excluded.created_at,
              updated_at = excluded.updated_at,
              deleted_at = NULL`
         )
@@ -191,7 +194,7 @@ function buildUpsertStatements(
           entry.methodId,
           Math.round(entry.durationSec),
           JSON.stringify(entry),
-          now,
+          entry.brewedAt || now,
           now
         )
     );
@@ -262,6 +265,33 @@ function parseJsonRows<T>(rows: PayloadRow[]): T[] {
   return items;
 }
 
+function readVaultAchievements(json: string): AchievementState | undefined {
+  try {
+    return parseVaultAchievements(JSON.parse(json));
+  } catch {
+    return undefined;
+  }
+}
+
+async function mergeVaultAchievements(
+  db: Env['DB'], vaultId: string, incoming: AchievementState, now: Date,
+): Promise<AchievementState> {
+  // Compare and swap so concurrent PUTs cannot overwrite each other's progress.
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const row = await db.prepare('SELECT achievements_json FROM vaults WHERE id = ?')
+      .bind(vaultId).first<Pick<VaultRow, 'achievements_json'>>();
+    if (!row) break;
+    const remote = readVaultAchievements(row.achievements_json);
+    const { state, changedComparedToRemote } = mergeAchievementStates(incoming, remote, now);
+    if (remote && !changedComparedToRemote) return state;
+    const updated = await db.prepare(
+      'UPDATE vaults SET achievements_json = ? WHERE id = ? AND achievements_json = ? RETURNING id',
+    ).bind(JSON.stringify(state), vaultId, row.achievements_json).first<{ id: string }>();
+    if (updated) return state;
+  }
+  throw new Error('achievement_sync_conflict');
+}
+
 async function handleApiRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const { pathname } = url;
@@ -296,11 +326,11 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     }
 
     const now = new Date().toISOString();
-    const { prefs } = validated.data;
+    const { prefs, achievements } = validated.data;
     const stmts: D1PreparedStatement[] = [
       env.DB.prepare(
-        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, achievements_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         vaultId,
         prefs.lang,
@@ -308,6 +338,7 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
         prefs.activeRoastId,
         prefs.activeDripperId,
         JSON.stringify(prefs.selectedRecipes ?? {}),
+        JSON.stringify(achievements ? evaluateAchievements(achievements, new Date(now)).state : {}),
         now,
         now
       ),
@@ -326,7 +357,7 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
   if (pathname === '/api/sync' && method === 'GET') {
     const results = await env.DB.batch([
       env.DB.prepare(
-        'SELECT id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, updated_at FROM vaults WHERE id = ?'
+        'SELECT id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, achievements_json, updated_at FROM vaults WHERE id = ?'
       ).bind(vaultId),
       env.DB.prepare('SELECT payload_json FROM roasts WHERE vault_id = ? AND deleted_at IS NULL').bind(vaultId),
       env.DB.prepare('SELECT payload_json FROM drippers WHERE vault_id = ? AND deleted_at IS NULL').bind(vaultId),
@@ -337,7 +368,7 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       env.DB.prepare('SELECT equipment, payload_json FROM pour_sequences WHERE vault_id = ?').bind(vaultId),
     ]);
 
-    const vaultRow = (results[0].results[0] as VaultRow | undefined) ?? null;
+    const vaultRow = (results[0].results[0] as unknown as VaultRow | undefined) ?? null;
     if (!vaultRow) {
       return jsonResponse({ error: 'vault_not_found' }, 404);
     }
@@ -363,9 +394,11 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       }
     }
 
+    const achievements = readVaultAchievements(vaultRow.achievements_json);
     return jsonResponse({
       ok: true,
       updatedAt: vaultRow.updated_at,
+      ...(achievements ? { achievements } : {}),
       prefs: {
         lang: vaultRow.lang === 'tr' ? 'tr' : 'en',
         tempUnit: vaultRow.temp_unit === 'F' ? 'F' : 'C',
@@ -392,17 +425,20 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     }
 
     const now = new Date().toISOString();
-    const { prefs } = validated.data;
+    const { prefs, achievements, replaceAll } = validated.data;
+    const resetAchievements = replaceAll && achievements !== undefined;
+    const initialAchievements = achievements ? evaluateAchievements(achievements, new Date(now)).state : undefined;
     const stmts: D1PreparedStatement[] = [
       env.DB.prepare(
-        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, achievements_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            lang = excluded.lang,
            temp_unit = excluded.temp_unit,
            active_roast_id = excluded.active_roast_id,
            active_dripper_id = excluded.active_dripper_id,
            selected_recipes_json = excluded.selected_recipes_json,
+           achievements_json = CASE WHEN ? THEN excluded.achievements_json ELSE vaults.achievements_json END,
            updated_at = excluded.updated_at`
       ).bind(
         vaultId,
@@ -411,8 +447,10 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
         prefs.activeRoastId,
         prefs.activeDripperId,
         JSON.stringify(prefs.selectedRecipes ?? {}),
+        JSON.stringify(initialAchievements ?? {}),
         now,
-        now
+        now,
+        resetAchievements ? 1 : 0
       ),
       ...buildUpsertStatements(env.DB, vaultId, validated.data, now),
     ];
@@ -423,7 +461,14 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       recipes: validated.data.recipes.length,
       logs: validated.data.logs.length,
     });
-    return jsonResponse({ ok: true, updatedAt: now });
+    const mergedAchievements = achievements && !resetAchievements
+      ? await mergeVaultAchievements(env.DB, vaultId, achievements, new Date(now))
+      : initialAchievements;
+    return jsonResponse({
+      ok: true,
+      updatedAt: now,
+      ...(mergedAchievements ? { achievements: mergedAchievements } : {}),
+    });
   }
 
   if (pathname === '/api/vault' && method === 'DELETE') {

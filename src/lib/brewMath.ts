@@ -164,11 +164,11 @@ export function formatTime(totalSeconds: number): string {
   return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
-export function parseDurationToSeconds(timeStr: string): number {
+export function parseDurationToSeconds(timeStr: string, minimumSec = 60): number {
   const cleaned = timeStr.trim();
   const parts = cleaned.split(':').map((p) => parseInt(p, 10));
   if (parts.length === 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
-    return Math.max(60, parts[0] * 60 + parts[1]);
+    return Math.max(minimumSec, parts[0] * 60 + parts[1]);
   }
   return 180;
 }
@@ -848,6 +848,12 @@ export interface ComputedBrewTickState {
   stepIndex: number;
   currentWeightGrams: number;
   isComplete: boolean;
+}
+
+export function getBrewElapsedSec(baseElapsedSec: number, startedAtMs: number | null, nowMs: number): number {
+  if (startedAtMs === null) return baseElapsedSec;
+  // Accumulate at wall-clock millisecond precision to avoid floating-point drift.
+  return (Math.round(baseElapsedSec * 1000) + nowMs - startedAtMs) / 1000;
 }
 
 /**

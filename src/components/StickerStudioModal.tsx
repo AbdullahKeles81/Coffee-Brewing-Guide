@@ -16,6 +16,7 @@ interface StickerStudioModalProps {
   lang?: Language;
   t: Translations;
   onClose: () => void;
+  onStickerDownloaded?: (meta: { usedCustomPhoto: boolean }) => void;
 }
 
 function normalizeEditableSeparator(value: string): string {
@@ -33,6 +34,7 @@ export function StickerStudioModal({
   lang = 'en',
   t,
   onClose,
+  onStickerDownloaded,
 }: StickerStudioModalProps) {
   const fallbackOrigin =
     defaultOrigin ??
@@ -47,6 +49,7 @@ export function StickerStudioModal({
   const [origin, setOrigin] = useState(() => normalizeEditableSeparator(fallbackOrigin));
   const [notes, setNotes] = useState(() => normalizeEditableSeparator(fallbackNotes));
   const [photoSrc, setPhotoSrc] = useState<string>(DESIGN_ASSETS.beansCupping);
+  const [hasUploadedCustomPhoto, setHasUploadedCustomPhoto] = useState(false);
   const [exportedState, setExportedState] = useState<boolean>(false);
 
   const safeOrigin = origin.trim() || fallbackOrigin;
@@ -81,13 +84,14 @@ export function StickerStudioModal({
     reader.onload = (ev) => {
       if (typeof ev.target?.result === 'string') {
         setPhotoSrc(ev.target.result);
+        setHasUploadedCustomPhoto(true);
       }
     };
     reader.readAsDataURL(file);
   };
 
   const handleDownload = async () => {
-    await exportStickerToImage({
+    const exported = await exportStickerToImage({
       recipe: {
         ...recipe,
         title: loc.title,
@@ -111,6 +115,8 @@ export function StickerStudioModal({
         dose: t.doseWaterLabel,
       },
     });
+    if (!exported) return;
+    onStickerDownloaded?.({ usedCustomPhoto: hasUploadedCustomPhoto });
     setExportedState(true);
     window.setTimeout(() => setExportedState(false), 2000);
   };
