@@ -421,7 +421,9 @@ export function BrewRitual3DCanvas({
     const height = Math.max(1, container.clientHeight);
 
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 40);
-    camera.position.set(0.35, 2.75, 5.45);
+    const idleCameraPosition = new THREE.Vector3(0.18, 7.85, 3.3);
+    const idleCameraTarget = new THREE.Vector3(0.05, 0.98, -1.0);
+    camera.position.copy(idleCameraPosition);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -517,7 +519,7 @@ export function BrewRitual3DCanvas({
     controls.maxDistance = 8.8;
     controls.minPolarAngle = 0.35;
     controls.maxPolarAngle = Math.PI / 2 - 0.06;
-    controls.target.set(0.15, 1.4, -0.1);
+    controls.target.copy(idleCameraTarget);
     controls.update();
 
     const onControlStart = () => {
@@ -546,10 +548,25 @@ export function BrewRitual3DCanvas({
       pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObject(rig.vinyl.hitBox, false);
-      if (hits.length > 0) {
-        sceneStateRef.current.onToggleMusic();
+      const [hit] = raycaster.intersectObject(rig.vinyl.hitBox, false);
+      if (!hit) return;
+
+      // Ignore clicks through opaque equipment in front of the turntable.
+      raycaster.far = hit.distance;
+      const foregroundMeshes: THREE.Mesh[] = [];
+      for (const object of rig.root.children) {
+        if (object === rig.vinyl.group) continue;
+        object.traverseVisible((child) => {
+          if (child instanceof THREE.Mesh) foregroundMeshes.push(child);
+        });
       }
+      const isObscured = raycaster.intersectObjects(foregroundMeshes, false).some(({ object, face }) => {
+        const { material } = object as THREE.Mesh;
+        const surface = Array.isArray(material) ? material[face?.materialIndex ?? 0] : material;
+        return surface?.visible && !surface.transparent;
+      });
+      raycaster.far = Infinity;
+      if (!isObscured) sceneStateRef.current.onToggleMusic();
     };
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
@@ -1562,9 +1579,8 @@ export function BrewRitual3DCanvas({
             _camGoalTarget.set(0.08, 1.28, -0.06);
           }
         } else {
-          // IDLE: Wide clean brew-bar overview showing live 00:00 | 0.0g scale + parked kettle + brewer!
-          _camGoalPos.set(0.18, 2.85, 5.85);
-          _camGoalTarget.set(0.05, 1.08, 0.02);
+          _camGoalPos.copy(idleCameraPosition);
+          _camGoalTarget.copy(idleCameraTarget);
         }
 
         const camRate = isSoftwareGl ? 11 : 3.5;

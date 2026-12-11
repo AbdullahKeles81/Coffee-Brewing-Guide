@@ -1473,15 +1473,16 @@ export function buildBrewSceneRig(
   root.add(steamInstanced);
 
   // ------------------------------------------------------------------
-  // 10. Artisan Tabletop Mini Vinyl Turntable (Back-left corner)
+  // 10. Vinyl turntable behind the brewer and Clever lid
   // ------------------------------------------------------------------
   const vinylGroup = new THREE.Group();
-  vinylGroup.position.set(-2.85, 0, -1.65);
-  vinylGroup.rotation.y = 0.42;
+  const vinylScale = 1.55;
+  vinylGroup.position.set(0, 0, -3.4);
+  vinylGroup.scale.setScalar(vinylScale);
 
   const vinylShadow = new THREE.Mesh(track(new THREE.CircleGeometry(0.95, 24)), shadowMat);
   vinylShadow.rotation.x = -Math.PI / 2;
-  vinylShadow.position.set(0, 0.015, 0);
+  vinylShadow.position.y = 0.015 / vinylScale;
   vinylGroup.add(vinylShadow);
 
   const vinylDeckMat = track(
@@ -1658,10 +1659,10 @@ export function buildBrewSceneRig(
     })
   );
   const vinylHitBox = new THREE.Mesh(
-    track(new THREE.BoxGeometry(1.26, 0.36, 1.02)),
+    track(new THREE.BoxGeometry(1.18, 0.30, 0.94)),
     hitBoxMat
   );
-  vinylHitBox.position.set(0, 0.18, 0);
+  vinylHitBox.position.y = 0.15;
   vinylGroup.add(vinylHitBox);
 
   root.add(vinylGroup);
