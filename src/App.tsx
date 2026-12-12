@@ -52,6 +52,9 @@ import {
   mergeBuiltInTips,
 } from './lib/baristaGuides.ts';
 import {
+  acknowledgeDeletes,
+  buildCloudDelta,
+  hasPendingDeletes,
   clearStoredVaultKey,
   CloudSyncError,
   type CloudDeletedIds,
@@ -222,24 +225,13 @@ function bootstrapLocalRecipesState(drippers: DripperMethod[]) {
     // ignore
   }
 
-  const migrated = migrateLegacyBrewData({
+  return migrateLegacyBrewData({
     recipes: storedRecipes,
     drippers,
     legacyPourSequences: legacySeqs,
     selectedRecipeByMethod: storedSelected,
     seedMissingBuiltIns: !alreadyMigrated || rawRecipes === null,
   });
-
-  safeWriteStorage(STORAGE_KEYS.recipes, JSON.stringify(migrated.recipes));
-  safeWriteStorage(STORAGE_KEYS.selectedRecipes, JSON.stringify(migrated.selectedRecipeByMethod));
-  safeWriteStorage(STORAGE_KEYS.migrationFlag, '1');
-  try {
-    window.localStorage.removeItem(STORAGE_KEYS.legacySequences);
-  } catch {
-    // ignore
-  }
-
-  return migrated;
 }
 
 export default function App() {
@@ -316,8 +308,9 @@ export default function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => readLastSyncedAt());
   const [syncError, setSyncError] = useState<string | null>(null);
 
-  const isHydratingFromCloudRef = useRef(false);
-  const hasMountedSyncRef = useRef(false);
+  const skipNextInitialPullRef = useRef(false);
+  const hydrationVersionRef = useRef(0);
+  const pushQueueRef = useRef(Promise.resolve());
   const pendingDeletesRef = useRef<CloudDeletedIds>(readPendingDeletes());
   const pendingPushRef = useRef(false);
   const pendingReplaceAllRef = useRef(false);
@@ -360,10 +353,6 @@ export default function App() {
   }, [drippers]);
 
   useEffect(() => {
-    safeWriteStorage(STORAGE_KEYS.recipes, JSON.stringify(recipes));
-  }, [recipes]);
-
-  useEffect(() => {
     safeWriteStorage(STORAGE_KEYS.logs, JSON.stringify(logs));
   }, [logs]);
 
@@ -372,8 +361,12 @@ export default function App() {
   }, [tips]);
 
   useEffect(() => {
-    safeWriteStorage(STORAGE_KEYS.selectedRecipes, JSON.stringify(selectedRecipeByMethod));
-  }, [selectedRecipeByMethod]);
+    const savedRecipes = safeWriteStorage(STORAGE_KEYS.recipes, JSON.stringify(recipes));
+    const savedSelection = safeWriteStorage(STORAGE_KEYS.selectedRecipes, JSON.stringify(selectedRecipeByMethod));
+    if (savedRecipes && savedSelection && safeWriteStorage(STORAGE_KEYS.migrationFlag, '1')) {
+      try { window.localStorage.removeItem(STORAGE_KEYS.legacySequences); } catch { /* storage unavailable */ }
+    }
+  }, [recipes, selectedRecipeByMethod]);
 
   const buildCloudSnapshot = useCallback(
     (): CloudVaultSnapshot => ({
@@ -394,87 +387,103 @@ export default function App() {
     [lang, tempUnit, activeRoastId, activeDripperId, selectedRecipeByMethod, roasts, drippers, recipes, logs, achievements]
   );
 
+  const syncedSnapshotRef = useRef(buildCloudSnapshot());
+  const latestSnapshotRef = useRef(syncedSnapshotRef.current);
+  useEffect(() => {
+    latestSnapshotRef.current = buildCloudSnapshot();
+  }, [buildCloudSnapshot]);
   const performCloudPush = useCallback(
-    async (
-      targetKey: string,
-      snapshot: CloudVaultSnapshot,
-      replaceAll = false,
-      clearLegacyPourSequences = false
-    ) => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        pendingPushRef.current = true;
-        if (replaceAll) pendingReplaceAllRef.current = true;
-        if (clearLegacyPourSequences) pendingClearLegacySequencesRef.current = true;
-        setSyncStatus('offline');
-        return;
-      }
-
-      setSyncStatus('syncing');
-      setSyncError(null);
-      try {
-        const resetVersion = achievementResetVersion.current;
-        const res = await pushCloudVault(targetKey, snapshot, pendingDeletesRef.current, {
-          replaceAll,
-          clearLegacyPourSequences,
-        });
-        if (resetVersion !== achievementResetVersion.current) return;
-        if (res.achievements && readStoredVaultKey() === targetKey) {
-          const current = achievementsRef.current;
-          const merged = mergeAchievementStates(current, res.achievements);
-          if (JSON.stringify(normalizeAchievementState(merged.state)) !== JSON.stringify(normalizeAchievementState(current))) {
-            updateAchievements({
-              state: merged.state,
-              newlyUnlocked: ACHIEVEMENT_CATALOG.filter(({ id }) => merged.state.unlocked[id] && !current.unlocked[id])
-                .map(({ id }) => id),
-            });
-          }
-        }
-        pendingDeletesRef.current = emptyPendingDeletes();
-        savePendingDeletes(pendingDeletesRef.current);
-        pendingPushRef.current = false;
-        pendingReplaceAllRef.current = false;
-        pendingClearLegacySequencesRef.current = false;
-        setLastSyncedAt(res.updatedAt);
-        saveLastSyncedAt(res.updatedAt);
-        setSyncStatus('synced');
-      } catch (err) {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    (targetKey: string, snapshot: CloudVaultSnapshot) => {
+      const version = hydrationVersionRef.current;
+      const resetVersion = achievementResetVersion.current;
+      const stale = () => version !== hydrationVersionRef.current || resetVersion !== achievementResetVersion.current;
+      // Serialize writes so each delta uses the previous successful acknowledgement.
+      const push = async () => {
+        if (stale()) return;
+        const replaceAll = pendingReplaceAllRef.current;
+        const clearLegacyPourSequences = pendingClearLegacySequencesRef.current;
+        const sentDeletes = pendingDeletesRef.current;
+        const delta = buildCloudDelta(snapshot, syncedSnapshotRef.current);
+        if (!replaceAll && !clearLegacyPourSequences && !hasPendingDeletes(sentDeletes) && !delta.hasChanges) return;
+        if (!navigator.onLine) {
           pendingPushRef.current = true;
-          if (replaceAll) pendingReplaceAllRef.current = true;
-          if (clearLegacyPourSequences) pendingClearLegacySequencesRef.current = true;
           setSyncStatus('offline');
           return;
         }
-        setSyncStatus('error');
-        setSyncError(err instanceof CloudSyncError ? err.code : 'request_failed');
-      }
+
+        setSyncStatus('syncing');
+        setSyncError(null);
+        try {
+          const res = await pushCloudVault(targetKey, replaceAll ? snapshot : delta.snapshot, sentDeletes, {
+            prefsChanged: replaceAll || delta.prefsChanged, replaceAll, clearLegacyPourSequences,
+          });
+          if (stale()) return;
+          syncedSnapshotRef.current = { ...snapshot, achievements: res.achievements ?? snapshot.achievements };
+          if (res.achievements) {
+            const current = achievementsRef.current;
+            const merged = mergeAchievementStates(current, res.achievements);
+            if (JSON.stringify(normalizeAchievementState(merged.state)) !== JSON.stringify(normalizeAchievementState(current))) {
+              updateAchievements({
+                state: merged.state,
+                newlyUnlocked: ACHIEVEMENT_CATALOG.filter(({ id }) => merged.state.unlocked[id] && !current.unlocked[id])
+                  .map(({ id }) => id),
+              });
+            }
+          }
+          pendingDeletesRef.current = acknowledgeDeletes(pendingDeletesRef.current, sentDeletes);
+          savePendingDeletes(pendingDeletesRef.current);
+          pendingPushRef.current = false;
+          pendingReplaceAllRef.current = false;
+          pendingClearLegacySequencesRef.current = false;
+          setLastSyncedAt(res.updatedAt);
+          saveLastSyncedAt(res.updatedAt);
+          setSyncStatus('synced');
+        } catch (err) {
+          if (stale()) return;
+          if (!navigator.onLine) {
+            pendingPushRef.current = true;
+            setSyncStatus('offline');
+            return;
+          }
+          setSyncStatus('error');
+          setSyncError(err instanceof CloudSyncError ? err.code : 'request_failed');
+        }
+      };
+      pushQueueRef.current = pushQueueRef.current.then(push, push);
+      return pushQueueRef.current;
     },
     [updateAchievements]
   );
 
   const applyRemoteSnapshot = useCallback(
-    (remote: CloudVaultSnapshot, activeKeyForMigration?: string) => {
-      isHydratingFromCloudRef.current = true;
+    (remote: CloudVaultSnapshot) => {
+      hydrationVersionRef.current += 1;
       setLang(remote.prefs.lang);
       setTempUnit(remote.prefs.tempUnit);
 
-      const nextRoasts = remote.roasts.length > 0 ? normalizeRoastsList(remote.roasts) : INITIAL_ROASTS;
+      const deleted = pendingDeletesRef.current;
+      const visibleRoasts = remote.roasts.filter(({ id }) => !deleted.roasts.includes(id));
+      const nextRoasts = visibleRoasts.length > 0 ? normalizeRoastsList(visibleRoasts) : INITIAL_ROASTS;
       setRoasts(nextRoasts);
       const hasActiveRoast = nextRoasts.some((r) => r.id === remote.prefs.activeRoastId);
-      setActiveRoastId(hasActiveRoast ? remote.prefs.activeRoastId : nextRoasts[0]?.id || INITIAL_ROASTS[0].id);
+      const nextRoastId = hasActiveRoast ? remote.prefs.activeRoastId : nextRoasts[0].id;
+      setActiveRoastId(nextRoastId);
 
       const nextDrippers =
         remote.drippers.length > 0 ? normalizeDrippersList(remote.drippers) : INITIAL_DRIPPERS;
       setDrippers(nextDrippers);
       const hasActiveDripper = nextDrippers.some((d) => d.id === remote.prefs.activeDripperId);
-      setActiveDripperId(hasActiveDripper ? remote.prefs.activeDripperId : nextDrippers[0]?.id || 'v60');
+      const nextDripperId = hasActiveDripper ? remote.prefs.activeDripperId : nextDrippers[0].id;
+      setActiveDripperId(nextDripperId);
 
       const hasLegacySequences = Boolean(
         remote.pourSequences && Object.keys(remote.pourSequences).length > 0
       );
       const missingSelectedPrefs = !remote.prefs.selectedRecipes;
       const migrated = migrateLegacyBrewData({
-        recipes: remote.recipes.length > 0 ? normalizeRecipesList(remote.recipes) : INITIAL_RECIPES,
+        recipes: normalizeRecipesList((remote.recipes.length ? remote.recipes : INITIAL_RECIPES)
+          .filter(({ id }) => !deleted.recipes.includes(id))),
+        deletedRecipeIds: deleted.recipes,
         drippers: nextDrippers,
         legacyPourSequences: remote.pourSequences,
         selectedRecipeByMethod: remote.prefs.selectedRecipes ?? {},
@@ -483,63 +492,55 @@ export default function App() {
 
       setRecipes(migrated.recipes);
       setSelectedRecipeByMethod(migrated.selectedRecipeByMethod);
-      setLogs(normalizeLogsList(remote.logs));
+      const nextLogs = normalizeLogsList(remote.logs.filter(({ id }) => !deleted.logs.includes(id)));
+      setLogs(nextLogs);
       const mergedAchievements = mergeAchievementStates(achievementsRef.current, remote.achievements);
       updateAchievements(mergedAchievements);
 
       const needsRemoteMigrationPush =
         hasLegacySequences || migrated.didMigrateLegacySequences || missingSelectedPrefs;
-      if (needsRemoteMigrationPush) {
-        pendingClearLegacySequencesRef.current = true;
-      }
-
-      window.setTimeout(() => {
-        isHydratingFromCloudRef.current = false;
-        if ((needsRemoteMigrationPush || mergedAchievements.changedComparedToRemote) && activeKeyForMigration) {
-          void performCloudPush(
-            activeKeyForMigration,
-            {
-              prefs: {
-                lang: remote.prefs.lang,
-                tempUnit: remote.prefs.tempUnit,
-                activeRoastId: hasActiveRoast
-                  ? remote.prefs.activeRoastId
-                  : nextRoasts[0]?.id || INITIAL_ROASTS[0].id,
-                activeDripperId: hasActiveDripper
-                  ? remote.prefs.activeDripperId
-                  : nextDrippers[0]?.id || 'v60',
-                selectedRecipes: migrated.selectedRecipeByMethod,
-              },
-              roasts: nextRoasts,
-              drippers: nextDrippers,
-              recipes: migrated.recipes,
-              logs: normalizeLogsList(remote.logs),
-              achievements: achievementsRef.current,
-              pourSequences: {},
-            },
-            false,
-            needsRemoteMigrationPush
-          );
-        }
-      }, 0);
+      pendingClearLegacySequencesRef.current = needsRemoteMigrationPush;
+      // Treat normalized fields as hydrated, except for data we must migrate back.
+      syncedSnapshotRef.current = {
+        prefs: needsRemoteMigrationPush ? remote.prefs : {
+          lang: remote.prefs.lang,
+          tempUnit: remote.prefs.tempUnit,
+          activeRoastId: nextRoastId,
+          activeDripperId: nextDripperId,
+          selectedRecipes: migrated.selectedRecipeByMethod,
+        },
+        roasts: nextRoasts,
+        drippers: nextDrippers,
+        recipes: needsRemoteMigrationPush ? remote.recipes : migrated.recipes,
+        logs: nextLogs,
+        achievements: mergedAchievements.changedComparedToRemote ? remote.achievements : mergedAchievements.state,
+      };
     },
-    [performCloudPush, updateAchievements]
+    [updateAchievements]
   );
 
   // Initial background pull when vaultKey is already stored
   useEffect(() => {
     if (!vaultKey) return;
+    if (skipNextInitialPullRef.current) {
+      skipNextInitialPullRef.current = false;
+      return;
+    }
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setSyncStatus('offline');
       return;
     }
 
     let cancelled = false;
+    const atPullStart = latestSnapshotRef.current;
     setSyncStatus('syncing');
-    fetchCloudVault(vaultKey)
+    // The first StrictMode setup may be cleaned up before starting the GET.
+    void Promise.resolve().then(() => cancelled ? null : fetchCloudVault(vaultKey))
       .then((remote) => {
-        if (cancelled) return;
-        applyRemoteSnapshot(remote, vaultKey);
+        if (cancelled || !remote) return;
+        // A slow startup GET must not overwrite an edit or reset made since it started.
+        if (atPullStart !== latestSnapshotRef.current) return;
+        applyRemoteSnapshot(remote);
         setLastSyncedAt(remote.updatedAt);
         saveLastSyncedAt(remote.updatedAt);
         setSyncStatus('synced');
@@ -563,20 +564,10 @@ export default function App() {
   // Debounced cloud push on local edits
   useEffect(() => {
     if (!vaultKey) return;
-    if (!hasMountedSyncRef.current) {
-      hasMountedSyncRef.current = true;
-      return;
-    }
-    if (isHydratingFromCloudRef.current) return;
-
+    const version = hydrationVersionRef.current;
     const snapshot = buildCloudSnapshot();
     const timerId = window.setTimeout(() => {
-      void performCloudPush(
-        vaultKey,
-        snapshot,
-        pendingReplaceAllRef.current,
-        pendingClearLegacySequencesRef.current
-      );
+      if (version === hydrationVersionRef.current) void performCloudPush(vaultKey, snapshot);
     }, 900);
 
     return () => window.clearTimeout(timerId);
@@ -586,12 +577,7 @@ export default function App() {
   useEffect(() => {
     const handleOnline = () => {
       if (!vaultKey || !pendingPushRef.current) return;
-      void performCloudPush(
-        vaultKey,
-        buildCloudSnapshot(),
-        pendingReplaceAllRef.current,
-        pendingClearLegacySequencesRef.current
-      );
+      void performCloudPush(vaultKey, buildCloudSnapshot());
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
@@ -615,21 +601,17 @@ export default function App() {
   };
 
   const handleDeleteRoast = (id: string) => {
-    setRoasts((prev) => {
-      if (prev.length <= 1) return prev;
-      const next = prev.filter((r) => r.id !== id);
-      if (activeRoastId === id && next[0]) {
-        setActiveRoastId(next[0].id);
-      }
-      if (vaultKey) {
-        pendingDeletesRef.current = {
-          ...pendingDeletesRef.current,
-          roasts: Array.from(new Set([...pendingDeletesRef.current.roasts, id])),
-        };
-        savePendingDeletes(pendingDeletesRef.current);
-      }
-      return next;
-    });
+    if (roasts.length <= 1 || !roasts.some((roast) => roast.id === id)) return;
+    const next = roasts.filter((roast) => roast.id !== id);
+    setRoasts(next);
+    if (activeRoastId === id) setActiveRoastId(next[0].id);
+    if (vaultKey) {
+      pendingDeletesRef.current = {
+        ...pendingDeletesRef.current,
+        roasts: Array.from(new Set([...pendingDeletesRef.current.roasts, id])),
+      };
+      savePendingDeletes(pendingDeletesRef.current);
+    }
   };
 
   const handleSaveTip = (tip: BrewTip, isEdit: boolean) => {
@@ -864,6 +846,8 @@ export default function App() {
   };
 
   const handleDeleteRecipe = (id: string) => {
+    const target = recipes.find((recipe) => recipe.id === id);
+    if (!target) return;
     if (vaultKey) {
       pendingDeletesRef.current = {
         ...pendingDeletesRef.current,
@@ -871,20 +855,15 @@ export default function App() {
       };
       savePendingDeletes(pendingDeletesRef.current);
     }
-    setRecipes((prev) => {
-      const target = prev.find((r) => r.id === id);
-      const next = prev.filter((r) => r.id !== id);
-      if (target) {
-        setSelectedRecipeByMethod((sel) => {
-          if (sel[target.method] !== id) return sel;
-          const fallback = next.find((r) => r.method === target.method);
-          const updated = { ...sel };
-          if (fallback) updated[target.method] = fallback.id;
-          else delete updated[target.method];
-          return updated;
-        });
-      }
-      return next;
+    const next = recipes.filter((recipe) => recipe.id !== id);
+    setRecipes(next);
+    const fallback = next.find((recipe) => recipe.method === target.method);
+    setSelectedRecipeByMethod((sel) => {
+      if (sel[target.method] !== id) return sel;
+      const updated = { ...sel };
+      if (fallback) updated[target.method] = fallback.id;
+      else delete updated[target.method];
+      return updated;
     });
   };
 
@@ -923,6 +902,8 @@ export default function App() {
     updateAchievements({ state: createEmptyAchievementState(), newlyUnlocked: [] });
     setAchievementQueue([]);
     if (vaultKey) {
+      pendingDeletesRef.current = emptyPendingDeletes();
+      savePendingDeletes(pendingDeletesRef.current);
       pendingReplaceAllRef.current = true;
       pendingClearLegacySequencesRef.current = true;
     }
@@ -943,12 +924,16 @@ export default function App() {
     setSyncStatus('syncing');
     setSyncError(null);
     try {
-      const res = await createCloudVault(newKey, buildCloudSnapshot());
+      const snapshot = buildCloudSnapshot();
+      const res = await createCloudVault(newKey, snapshot);
+      hydrationVersionRef.current += 1;
+      syncedSnapshotRef.current = snapshot;
+      pendingClearLegacySequencesRef.current = false;
       saveStoredVaultKey(newKey);
       saveLastSyncedAt(res.updatedAt);
       pendingDeletesRef.current = emptyPendingDeletes();
       savePendingDeletes(pendingDeletesRef.current);
-      hasMountedSyncRef.current = true;
+      skipNextInitialPullRef.current = true;
       setVaultKey(newKey);
       setLastSyncedAt(res.updatedAt);
       setSyncStatus('synced');
@@ -972,8 +957,8 @@ export default function App() {
       saveLastSyncedAt(remote.updatedAt);
       pendingDeletesRef.current = emptyPendingDeletes();
       savePendingDeletes(pendingDeletesRef.current);
-      hasMountedSyncRef.current = true;
-      applyRemoteSnapshot(remote, normalized);
+      skipNextInitialPullRef.current = true;
+      applyRemoteSnapshot(remote);
       setVaultKey(normalized);
       setLastSyncedAt(remote.updatedAt);
       setSyncStatus('synced');
@@ -986,6 +971,8 @@ export default function App() {
   };
 
   const handleDisconnectDevice = () => {
+    hydrationVersionRef.current += 1;
+    skipNextInitialPullRef.current = false;
     clearStoredVaultKey();
     pendingDeletesRef.current = emptyPendingDeletes();
     pendingPushRef.current = false;
@@ -1013,12 +1000,7 @@ export default function App() {
 
   const handleSyncNow = async () => {
     if (!vaultKey) return;
-    await performCloudPush(
-      vaultKey,
-      buildCloudSnapshot(),
-      pendingReplaceAllRef.current,
-      pendingClearLegacySequencesRef.current
-    );
+    await performCloudPush(vaultKey, buildCloudSnapshot());
   };
 
   const handleExportBackup = () => {

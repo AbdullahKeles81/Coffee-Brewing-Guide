@@ -72,7 +72,7 @@ export function AdminPanelView({
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trBody = formBodyTr.trim();
     const enBody = formBodyEn.trim();

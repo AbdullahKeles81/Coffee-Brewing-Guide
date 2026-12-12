@@ -136,7 +136,7 @@ export function deriveRecipeFromBrewLog(entry: BrewLogEntry, _lang: Language): R
     ? resolvePourSequence(equipment, entry.pourSequence)
     : cloneSequence(resolvePourSequence(equipment));
   const target = Math.max(15, Math.round(entry.durationSec));
-  const id = `derived_${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
+  const id = `derived_${(typeof crypto !== 'undefined' ? crypto.randomUUID?.() : undefined) ?? `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
   let steps = sequence.steps;
   if (steps.length > target) {
     // Every stored step needs at least one second. Keep the extraction steps first.

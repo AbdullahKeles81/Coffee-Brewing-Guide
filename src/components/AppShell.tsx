@@ -69,18 +69,14 @@ export function AppShell({
             ? t.cloudSyncStatusError
             : t.cloudSyncStatusLocal;
 
-  const syncErrorText =
-    syncError === 'invalid_vault_key'
-      ? t.cloudSyncErrorInvalidCode
-      : syncError === 'vault_not_found'
-        ? t.cloudSyncErrorNotFound
-        : syncError === 'photo_too_large'
-          ? t.cloudSyncErrorPhotoTooLarge
-          : syncError === 'payload_too_large'
-            ? t.cloudSyncErrorPayloadTooLarge
-            : syncError
-              ? t.cloudSyncErrorGeneric
-              : null;
+  const syncErrors: Record<string, string> = {
+    invalid_vault_key: t.cloudSyncErrorInvalidCode,
+    vault_not_found: t.cloudSyncErrorNotFound,
+    rate_limited: t.cloudSyncErrorRateLimited,
+    photo_too_large: t.cloudSyncErrorPhotoTooLarge,
+    payload_too_large: t.cloudSyncErrorPayloadTooLarge,
+  };
+  const syncErrorText = syncError ? syncErrors[syncError] ?? t.cloudSyncErrorGeneric : null;
 
   const formattedLastSynced = lastSyncedAt
     ? new Date(lastSyncedAt).toLocaleTimeString(lang === 'tr' ? 'tr-TR' : 'en-US', {
@@ -299,6 +295,11 @@ export function AppShell({
           isSessionMode ? 'pb-28' : 'pb-24 md:pb-12'
         } bg-surface`}
       >
+        {vaultKey && !profileOpen && syncError === 'vault_not_found' && (
+          <p role="alert" className="mx-auto max-w-6xl px-5 py-2 text-sm text-error">
+            {syncErrorText}
+          </p>
+        )}
         <div className="max-w-6xl mx-auto w-full">{children}</div>
       </main>
 

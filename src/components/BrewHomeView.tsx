@@ -216,7 +216,7 @@ export function BrewHomeView({
     }
   };
 
-  const handleCreateCustomDripper = (e: React.FormEvent) => {
+  const handleCreateCustomDripper = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = customName.trim();
     if (!trimmed) {

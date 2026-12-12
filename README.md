@@ -1,5 +1,7 @@
 # Drip & Ratio
 
+[brew.kelesa.dev](https://brew.kelesa.dev/)
+
 [English](README.md) · [Türkçe](README.tr.md)
 
 **Drip & Ratio** is an artisan filter coffee brewing companion built with React 19, TypeScript, Tailwind CSS v4, and Three.js. It combines a precision ratio calculator, customizable pour sequences, a live brew timer with an interactive 3D pouring visualizer, hands-free audio/voice cues, a curated recipe & taste troubleshooting library, a brew log journal, and a 1:1 notebook sticker studio. The app uses local-first storage with optional cloud sync and full **English / Turkish (`EN` / `TR`)** support.
@@ -59,15 +61,15 @@
 - **Styling:** Tailwind CSS v4, Lucide React icons, Plus Jakarta Sans & Space Grotesk typography
 - **3D Rendering:** Three.js (procedural geometries, canvas textures, OrbitControls, RoomEnvironment)
 - **Audio & Export:** Web Audio API procedural chimes, Web Speech API callouts, Ambient Brew Music streaming with automatic volume ducking, HTML5 Canvas 2D (`880×880` PNG/JPG export)
-- **Cloud Sync & Backend:** Cloudflare Workers and Cloudflare D1 (SQLite) with automatic schema provisioning (`worker/`, `migrations/`)
-- **Testing:** Node.js built-in test runner (`node:test`) executed via `tsx`
+- **Cloud Sync & Backend:** Cloudflare Workers and Cloudflare D1 (SQLite) with SQL migrations in `migrations/`
+- **Testing:** Vitest, jsdom and `node:sqlite`
 
 ---
 
 ## Getting Started
 
 ### Prerequisites
-- Node.js (20.19.x or 22.12+) and npm
+- Node.js 22.22.2+, 24.15+ or 26+ and npm
 
 ### Installation
 
@@ -86,7 +88,7 @@ npm run dev
 # Type-check with TypeScript
 npm run lint
 
-# Run all 100 unit tests
+# Run the full Vitest suite
 npm test
 
 # Build for production
@@ -99,6 +101,10 @@ npm run preview
 npm run db:migrate:local
 npm run dev:api
 ```
+
+The SQL files in `migrations/` are the sole source of the D1 schema. Run `npm run db:migrate:local` before the first local Worker run and after adding migrations. Tests apply the same files to an empty in-memory SQLite database. Run `npm run cf:typegen` after changing Wrangler bindings.
+
+Before a release, compare the remote migration history with the existing schema if a previous Worker created columns automatically. Avoid replaying an `ADD COLUMN` for an existing column. Apply missing migrations before publishing the Worker.
 
 > **Tip Manager (`#admin`):** Navigating to `#admin` in the browser URL opens the hidden content management view for editing, enabling/disabling, or adding localized Barista Notes and Taste Guides.
 
@@ -134,7 +140,7 @@ Coffee-Brewing-Guide/
 │   ├── types/                 # TypeScript domain types
 │   ├── App.tsx                # Root state & localStorage persistence
 │   └── main.tsx               # Application entry point
-├── worker/                    # Vault API, data validation, and D1 schema
+├── worker/                    # Vault API and data validation
 ├── index.html
 ├── package.json
 ├── tsconfig.json

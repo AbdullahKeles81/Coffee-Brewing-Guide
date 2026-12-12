@@ -10,6 +10,7 @@ import type {
 } from '../src/types/brew.ts';
 import {
   ACHIEVEMENT_CATALOG,
+  canonicalTimestamp,
   ACHIEVEMENT_NUMERIC_COUNTERS,
   isAchievementDateKey,
   MAX_TIMER_RUN_KEY_LENGTH,
@@ -40,6 +41,7 @@ export type PartialPourSequenceMap = Partial<Record<BrewEquipmentKind, PourSeque
 export interface VaultSyncPayload {
   achievements?: AchievementState;
   prefs: VaultPrefs;
+  prefsChanged?: boolean;
   roasts: RoastProfile[];
   drippers: DripperMethod[];
   recipes: Recipe[];
@@ -65,10 +67,18 @@ function isNonEmptyString(value: unknown, maxLen = 500): value is string {
 function isValidPhotoUrl(value: unknown): boolean {
   if (value === undefined || value === null || value === '') return true;
   if (typeof value !== 'string') return false;
-  if (value.startsWith('data:')) {
-    return value.startsWith('data:image/') && value.length <= MAX_PHOTO_DATA_URL_LENGTH;
+  if (value.startsWith('/images/')) {
+    return value.length <= 2048 &&
+      /^\/images\/(?:[\w-]+\/)*[\w-][\w.-]*\.(?:jpe?g|png|webp|avif)$/i.test(value);
   }
-  return value.length <= 2048;
+  if (value.length > MAX_PHOTO_DATA_URL_LENGTH) return false;
+  const match = /^data:image\/(?:jpeg|png|webp|avif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  return !!match && match[1].length % 4 === 0;
+}
+
+function photoError(value: unknown): string {
+  return typeof value === 'string' && value.startsWith('data:') && value.length > MAX_PHOTO_DATA_URL_LENGTH
+    ? 'photo_too_large' : 'invalid_photo_url';
 }
 
 function validateIdArray(value: unknown, maxLen: number): string[] | null {
@@ -154,7 +164,7 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
       return { ok: false, error: 'invalid_roast_item' };
     }
     if (!isValidPhotoUrl(item.photoUrl)) {
-      return { ok: false, error: 'photo_too_large' };
+      return { ok: false, error: photoError(item.photoUrl) };
     }
   }
 
@@ -166,7 +176,7 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
       return { ok: false, error: 'invalid_dripper_item' };
     }
     if (!isValidPhotoUrl(item.photoUrl)) {
-      return { ok: false, error: 'photo_too_large' };
+      return { ok: false, error: photoError(item.photoUrl) };
     }
   }
 
@@ -174,7 +184,8 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
     return { ok: false, error: 'invalid_recipes_list' };
   }
   for (const item of raw.recipes) {
-    if (!isRecord(item) || !isNonEmptyString(item.id, 128) || !isNonEmptyString(item.title, 200)) {
+    if (!isRecord(item) || !isNonEmptyString(item.id, 128) || !isNonEmptyString(item.title, 200) ||
+        !isNonEmptyString(item.method, 128) || !Number.isFinite(item.points)) {
       return { ok: false, error: 'invalid_recipe_item' };
     }
   }
@@ -186,6 +197,10 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
     if (
       !isRecord(item) ||
       !isNonEmptyString(item.id, 128) ||
+      !isNonEmptyString(item.coffeeName, 200) ||
+      !isNonEmptyString(item.methodId, 128) ||
+      !Number.isFinite(item.durationSec) ||
+      !canonicalTimestamp(item.brewedAt) ||
       typeof item.score !== 'number' ||
       !Number.isFinite(item.score)
     ) {
@@ -233,6 +248,9 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
     };
   }
 
+  if (raw.prefsChanged !== undefined && typeof raw.prefsChanged !== 'boolean') {
+    return { ok: false, error: 'invalid_prefs_changed' };
+  }
   if (raw.replaceAll !== undefined && typeof raw.replaceAll !== 'boolean') {
     return { ok: false, error: 'invalid_replace_all' };
   }
@@ -263,6 +281,7 @@ export function validateSyncPayload(raw: unknown): ValidationResult {
       logs: raw.logs as unknown as BrewLogEntry[],
       pourSequences,
       deletedIds,
+      prefsChanged: raw.prefsChanged,
       replaceAll: raw.replaceAll,
       clearLegacyPourSequences: raw.clearLegacyPourSequences,
     },

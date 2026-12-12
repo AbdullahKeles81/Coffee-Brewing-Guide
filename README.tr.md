@@ -1,5 +1,7 @@
 # Drip & Ratio
 
+[brew.kelesa.dev](https://brew.kelesa.dev/)
+
 [Türkçe](README.tr.md) · [English](README.md)
 
 **Drip & Ratio**; React 19, TypeScript, Tailwind CSS v4 ve Three.js ile geliştirilmiş etkileşimli bir filtre kahve demleme rehberidir. Hassas oran hesaplayıcı, özelleştirilebilir döküş adımları, etkileşimli 3D demleme sahnesine sahip canlı zamanlayıcı, eller serbest sesli/sözlü uyarılar, kürasyonlu tarif ve tat teşhis rehberi, demleme günlüğü ve 1:1 defter sticker stüdyosunu **Türkçe / İngilizce (`TR` / `EN`)** desteğiyle sunar. Veriler yerelde saklanır ve isteğe bağlı olarak bulutla eşitlenebilir.
@@ -59,15 +61,15 @@
 - **Stil ve Arayüz:** Tailwind CSS v4, Lucide React ikonları, Plus Jakarta Sans ve Space Grotesk yazı tipleri
 - **3D Sahne:** Three.js (prosedürel 3D modeller, canvas dokuları, OrbitControls, RoomEnvironment)
 - **Ses ve Dışa Aktarım:** Web Audio API prosedürel tonlar, Web Speech API sesli yönlendirme, otomatik ses kısma özellikli çevrimiçi Demleme Müziği, HTML5 Canvas 2D (`880×880` PNG/JPG çıktı)
-- **Bulut Eşitleme ve Arka Uç:** Otomatik şema kurulumu ile Cloudflare Workers ve Cloudflare D1 (SQLite) (`worker/`, `migrations/`)
-- **Testler:** `tsx` ile çalıştırılan Node.js yerleşik test koşucusu (`node:test`)
+- **Bulut Eşitleme ve Arka Uç:** Cloudflare Workers ve Cloudflare D1 (SQLite), `migrations/` dizinindeki SQL dosyaları
+- **Testler:** Vitest, jsdom ve `node:sqlite`
 
 ---
 
 ## Kurulum ve Çalıştırma
 
 ### Gereksinimler
-- Node.js (20.19.x veya 22.12+) ve npm
+- Node.js 22.22.2+, 24.15+ veya 26+ ve npm
 
 ### Kurulum
 
@@ -86,7 +88,7 @@ npm run dev
 # TypeScript tip kontrolü
 npm run lint
 
-# 100 birim testinin tamamını çalıştır
+# Tüm Vitest testlerini çalıştır
 npm test
 
 # Üretim (production) derlemesi al
@@ -99,6 +101,10 @@ npm run preview
 npm run db:migrate:local
 npm run dev:api
 ```
+
+D1 şemasının tek kaynağı `migrations/*.sql` dosyalarıdır. Yerelde ilk çalıştırmadan önce ve her yeni geçişte `npm run db:migrate:local` çalıştırın. Testler aynı dosyaları bellekteki boş bir SQLite veritabanına uygular. Wrangler bağlantıları değiştiğinde `npm run cf:typegen` ile tipleri yenileyin.
+
+Uzaktaki veritabanında daha önce otomatik oluşturulan sütunlar varsa geçiş geçmişini mevcut şemayla karşılaştırın. Uygulanmış bir `ADD COLUMN` adımını yeniden çalıştırmayın. Yeni bir sürümü yayınlamadan önce eksik geçişleri uygulayın.
 
 > **İpucu Yönetimi (`#admin`):** Tarayıcı adres çubuğunun sonuna `#admin` ekleyerek Türkçe/İngilizce Barista Notlarını ve Tat Rehberlerini düzenleyebileceğiniz gizli yönetim paneline ulaşabilirsiniz.
 
@@ -134,7 +140,7 @@ Coffee-Brewing-Guide/
 │   ├── types/                 # TypeScript veri tipleri
 │   ├── App.tsx                # Ana durum yönetimi ve localStorage kalıcılığı
 │   └── main.tsx               # Uygulama giriş noktası
-├── worker/                    # Vault API, veri doğrulama ve D1 şeması
+├── worker/                    # Vault API ve veri doğrulama
 ├── index.html
 ├── package.json
 ├── tsconfig.json

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';
 import type { BrewLogEntry } from '../types/brew.ts';
 import {
   ACHIEVEMENT_CATALOG, createEmptyAchievementState, evaluateAchievements, getAchievementProgress,

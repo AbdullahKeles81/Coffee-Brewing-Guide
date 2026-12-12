@@ -261,19 +261,69 @@ export async function fetchCloudVault(vaultKey: string): Promise<CloudSyncRespon
   return requestVaultApi<CloudSyncResponse>('/api/sync', 'GET', vaultKey);
 }
 
+// React updates the collections immutably. Compare by ID so reordering and
+// rebuilding equivalent objects do not send entire lists (or their photos).
+function changedRows<T extends { id: string }>(current: T[], previous: T[]): T[] {
+  if (current === previous) return [];
+  const byId = new Map(previous.map((row) => [row.id, row]));
+  return current.filter((row) => {
+    const old = byId.get(row.id);
+    return !old || (old !== row && JSON.stringify(old) !== JSON.stringify(row));
+  });
+}
+
+export function buildCloudDelta(current: CloudVaultSnapshot, previous: CloudVaultSnapshot) {
+  const prefsChanged = JSON.stringify(current.prefs) !== JSON.stringify(previous.prefs);
+  const snapshot: CloudVaultSnapshot = {
+    // Keep prefs in the wire format for older Workers. New Workers ignore stale prefs.
+    prefs: current.prefs,
+    roasts: changedRows(current.roasts, previous.roasts),
+    drippers: changedRows(current.drippers, previous.drippers),
+    recipes: changedRows(current.recipes, previous.recipes),
+    logs: changedRows(current.logs, previous.logs),
+  };
+  if (JSON.stringify(current.achievements) !== JSON.stringify(previous.achievements)) {
+    snapshot.achievements = current.achievements;
+  }
+  const hasChanges = prefsChanged || !!snapshot.achievements ||
+    !!(snapshot.roasts.length || snapshot.drippers.length || snapshot.recipes.length || snapshot.logs.length);
+  return { snapshot, prefsChanged, hasChanges };
+}
+
+export function acknowledgeDeletes(pending: CloudDeletedIds, sent: CloudDeletedIds): CloudDeletedIds {
+  const remaining = emptyPendingDeletes();
+  for (const key of Object.keys(remaining) as (keyof CloudDeletedIds)[]) {
+    const acknowledged = new Set(sent[key]);
+    remaining[key] = pending[key].filter((id) => !acknowledged.has(id));
+  }
+  return remaining;
+}
+
 export async function pushCloudVault(
   vaultKey: string,
   snapshot: CloudVaultSnapshot,
   deletedIds?: CloudDeletedIds,
-  options?: { replaceAll?: boolean; clearLegacyPourSequences?: boolean }
+  options?: { prefsChanged?: boolean; replaceAll?: boolean; clearLegacyPourSequences?: boolean }
 ): Promise<{ ok: boolean; updatedAt: string; achievements?: AchievementState }> {
   const prepared = await sanitizeSnapshotForCloud(snapshot);
-  return requestVaultApi<{ ok: boolean; updatedAt: string; achievements?: AchievementState }>('/api/sync', 'PUT', vaultKey, {
+  const body = {
     ...prepared,
+    ...(options?.prefsChanged === false ? { prefsChanged: false } : {}),
     ...(deletedIds && hasPendingDeletes(deletedIds) ? { deletedIds } : {}),
     ...(options?.replaceAll ? { replaceAll: true } : {}),
     ...(options?.clearLegacyPourSequences ? { clearLegacyPourSequences: true } : {}),
-  });
+  };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await requestVaultApi<{ ok: boolean; updatedAt: string; achievements?: AchievementState }>(
+        '/api/sync', 'PUT', vaultKey, body
+      );
+    } catch (error) {
+      if (!(error instanceof CloudSyncError) || error.status !== 409 ||
+          error.code !== 'achievement_sync_conflict' || attempt >= 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
+    }
+  }
 }
 
 export async function deleteCloudVault(vaultKey: string): Promise<{ ok: boolean; deleted: boolean }> {

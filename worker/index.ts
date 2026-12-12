@@ -1,5 +1,3 @@
-import type { D1PreparedStatement, Env, ExecutionContext } from './env.ts';
-import { ensureSchema } from './schema.ts';
 import { MAX_BODY_BYTES, parseVaultAchievements, type PartialPourSequenceMap, type VaultSyncPayload, validateSyncPayload } from './validation.ts';
 import { hashVaultKey, normalizeVaultKey } from './vaultCrypto.ts';
 import type { AchievementState, BrewEquipmentKind, BrewLogEntry, DripperMethod, PourSequence, Recipe, RoastProfile } from '../src/types/brew.ts';
@@ -32,6 +30,9 @@ function jsonResponse(body: unknown, status = 200): Response {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     },
   });
 }
@@ -122,7 +123,8 @@ function buildUpsertStatements(
              roast_date = excluded.roast_date,
              payload_json = excluded.payload_json,
              updated_at = excluded.updated_at,
-             deleted_at = NULL`
+             deleted_at = NULL
+           WHERE roasts.deleted_at IS NOT NULL OR roasts.payload_json <> excluded.payload_json`
         )
         .bind(roast.id, vaultId, roast.name, roast.roastDate ?? null, JSON.stringify(roast), now)
     );
@@ -138,7 +140,8 @@ function buildUpsertStatements(
              is_custom = excluded.is_custom,
              payload_json = excluded.payload_json,
              updated_at = excluded.updated_at,
-             deleted_at = NULL`
+             deleted_at = NULL
+           WHERE drippers.deleted_at IS NOT NULL OR drippers.payload_json <> excluded.payload_json`
         )
         .bind(dripper.id, vaultId, dripper.isCustom ? 1 : 0, JSON.stringify(dripper), now)
     );
@@ -156,7 +159,8 @@ function buildUpsertStatements(
              points = excluded.points,
              payload_json = excluded.payload_json,
              updated_at = excluded.updated_at,
-             deleted_at = NULL`
+             deleted_at = NULL
+           WHERE recipes.deleted_at IS NOT NULL OR recipes.payload_json <> excluded.payload_json`
         )
         .bind(
           recipe.id,
@@ -184,7 +188,8 @@ function buildUpsertStatements(
              payload_json = excluded.payload_json,
              created_at = excluded.created_at,
              updated_at = excluded.updated_at,
-             deleted_at = NULL`
+             deleted_at = NULL
+           WHERE brew_logs.deleted_at IS NOT NULL OR brew_logs.payload_json <> excluded.payload_json OR brew_logs.created_at <> excluded.created_at`
         )
         .bind(
           entry.id,
@@ -194,7 +199,7 @@ function buildUpsertStatements(
           entry.methodId,
           Math.round(entry.durationSec),
           JSON.stringify(entry),
-          entry.brewedAt || now,
+          entry.brewedAt,
           now
         )
     );
@@ -212,7 +217,8 @@ function buildUpsertStatements(
              VALUES (?, ?, ?, ?)
              ON CONFLICT(vault_id, equipment) DO UPDATE SET
                payload_json = excluded.payload_json,
-               updated_at = excluded.updated_at`
+               updated_at = excluded.updated_at
+             WHERE pour_sequences.payload_json <> excluded.payload_json`
           )
           .bind(vaultId, equipment, JSON.stringify(seq), now)
       );
@@ -223,28 +229,28 @@ function buildUpsertStatements(
     for (const id of payload.deletedIds.roasts ?? []) {
       stmts.push(
         db
-          .prepare('UPDATE roasts SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ?')
+          .prepare('UPDATE roasts SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ? AND deleted_at IS NULL')
           .bind(now, now, vaultId, id)
       );
     }
     for (const id of payload.deletedIds.drippers ?? []) {
       stmts.push(
         db
-          .prepare('UPDATE drippers SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ?')
+          .prepare('UPDATE drippers SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ? AND deleted_at IS NULL')
           .bind(now, now, vaultId, id)
       );
     }
     for (const id of payload.deletedIds.recipes ?? []) {
       stmts.push(
         db
-          .prepare('UPDATE recipes SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ?')
+          .prepare('UPDATE recipes SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ? AND deleted_at IS NULL')
           .bind(now, now, vaultId, id)
       );
     }
     for (const id of payload.deletedIds.logs ?? []) {
       stmts.push(
         db
-          .prepare('UPDATE brew_logs SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ?')
+          .prepare('UPDATE brew_logs SET deleted_at = ?, updated_at = ? WHERE vault_id = ? AND id = ? AND deleted_at IS NULL')
           .bind(now, now, vaultId, id)
       );
     }
@@ -285,8 +291,8 @@ async function mergeVaultAchievements(
     const { state, changedComparedToRemote } = mergeAchievementStates(incoming, remote, now);
     if (remote && !changedComparedToRemote) return state;
     const updated = await db.prepare(
-      'UPDATE vaults SET achievements_json = ? WHERE id = ? AND achievements_json = ? RETURNING id',
-    ).bind(JSON.stringify(state), vaultId, row.achievements_json).first<{ id: string }>();
+      'UPDATE vaults SET achievements_json = ?, updated_at = ? WHERE id = ? AND achievements_json = ? RETURNING id',
+    ).bind(JSON.stringify(state), now.toISOString(), vaultId, row.achievements_json).first<{ id: string }>();
     if (updated) return state;
   }
   throw new Error('achievement_sync_conflict');
@@ -298,17 +304,23 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
   const method = request.method.toUpperCase();
 
   if (pathname === '/api/health' && method === 'GET') {
-    await ensureSchema(env.DB);
-    await env.DB.prepare('SELECT 1 AS ok').first();
+    await env.DB.prepare('SELECT selected_recipes_json, achievements_json FROM vaults LIMIT 0').all();
     return jsonResponse({ ok: true, db: 'd1', timestamp: new Date().toISOString() });
+  }
+
+  const limiter = pathname === '/api/vault' && method === 'POST' ? env.VAULT_CREATE_LIMIT
+    : pathname === '/api/sync' && method === 'PUT' ? env.SYNC_WRITE_LIMIT : null;
+  if (limiter) {
+    const key = request.headers.get('CF-Connecting-IP') || 'local';
+    if (!(await limiter.limit({ key })).success) {
+      return jsonResponse({ error: 'rate_limited' }, 429);
+    }
   }
 
   const vaultId = await resolveVaultId(request);
   if (!vaultId) {
     return jsonResponse({ error: 'invalid_vault_key' }, 401);
   }
-
-  await ensureSchema(env.DB);
 
   if (pathname === '/api/vault' && method === 'POST') {
     const existing = await env.DB.prepare('SELECT id FROM vaults WHERE id = ?').bind(vaultId).first();
@@ -415,6 +427,11 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
   }
 
   if (pathname === '/api/sync' && method === 'PUT') {
+    const existing = await env.DB.prepare(
+      'SELECT lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json FROM vaults WHERE id = ?'
+    ).bind(vaultId).first<VaultRow>();
+    if (!existing) return jsonResponse({ error: 'vault_not_found' }, 404);
+
     const bodyResult = await readBoundedJson(request);
     if (!bodyResult.ok) {
       return jsonResponse({ error: bodyResult.error }, bodyResult.status);
@@ -427,35 +444,32 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     const now = new Date().toISOString();
     const { prefs, achievements, replaceAll } = validated.data;
     const resetAchievements = replaceAll && achievements !== undefined;
-    const initialAchievements = achievements ? evaluateAchievements(achievements, new Date(now)).state : undefined;
-    const stmts: D1PreparedStatement[] = [
-      env.DB.prepare(
-        `INSERT INTO vaults (id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, achievements_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           lang = excluded.lang,
-           temp_unit = excluded.temp_unit,
-           active_roast_id = excluded.active_roast_id,
-           active_dripper_id = excluded.active_dripper_id,
-           selected_recipes_json = excluded.selected_recipes_json,
-           achievements_json = CASE WHEN ? THEN excluded.achievements_json ELSE vaults.achievements_json END,
-           updated_at = excluded.updated_at`
-      ).bind(
-        vaultId,
-        prefs.lang,
-        prefs.tempUnit,
-        prefs.activeRoastId,
-        prefs.activeDripperId,
-        JSON.stringify(prefs.selectedRecipes ?? {}),
-        JSON.stringify(initialAchievements ?? {}),
-        now,
-        now,
-        resetAchievements ? 1 : 0
-      ),
-      ...buildUpsertStatements(env.DB, vaultId, validated.data, now),
-    ];
-
-    await env.DB.batch(stmts);
+    const initialAchievements = resetAchievements ? evaluateAchievements(achievements, new Date(now)).state : undefined;
+    const stmts = buildUpsertStatements(env.DB, vaultId, validated.data, now);
+    const selected = JSON.stringify(prefs.selectedRecipes ?? {});
+    const writePrefs = replaceAll || (validated.data.prefsChanged !== false && (
+      prefs.lang !== existing.lang || prefs.tempUnit !== existing.temp_unit ||
+      prefs.activeRoastId !== existing.active_roast_id || prefs.activeDripperId !== existing.active_dripper_id ||
+      selected !== existing.selected_recipes_json
+    ));
+    if (writePrefs) {
+      stmts.push(env.DB.prepare(
+        `UPDATE vaults SET lang = ?, temp_unit = ?, active_roast_id = ?, active_dripper_id = ?,
+          selected_recipes_json = ?, updated_at = ? WHERE id = ?`
+      ).bind(prefs.lang, prefs.tempUnit, prefs.activeRoastId, prefs.activeDripperId, selected, now, vaultId));
+    }
+    if (resetAchievements) {
+      stmts.push(env.DB.prepare('UPDATE vaults SET achievements_json = ? WHERE id = ?')
+        .bind(JSON.stringify(initialAchievements), vaultId));
+    }
+    if (stmts.length) {
+      const results = await env.DB.batch(stmts);
+      // Identical retries should not even touch the vault metadata.
+      if (!writePrefs && results.some(({ meta }) => meta.changes > 0)) {
+        await env.DB.prepare('UPDATE vaults SET updated_at = ? WHERE id = ? AND updated_at < ?')
+          .bind(now, vaultId, now).run();
+      }
+    }
     logEvent('vault_synced', {
       roasts: validated.data.roasts.length,
       recipes: validated.data.recipes.length,
@@ -488,13 +502,14 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
       try {
         return await handleApiRequest(request, env);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'internal_error';
+        if (message === 'achievement_sync_conflict') return jsonResponse({ error: message }, 409);
         logEvent('api_error', { message });
         return jsonResponse({ error: 'internal_error' }, 500);
       }

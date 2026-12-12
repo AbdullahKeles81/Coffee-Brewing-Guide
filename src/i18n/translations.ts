@@ -254,6 +254,7 @@ export interface Translations {
   cloudSyncDeleteConfirmBtn: string;
   cloudSyncErrorInvalidCode: string;
   cloudSyncErrorNotFound: string;
+  cloudSyncErrorRateLimited: string;
   cloudSyncErrorPhotoTooLarge: string;
   cloudSyncErrorPayloadTooLarge: string;
   cloudSyncErrorGeneric: string;
@@ -646,7 +647,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     cloudSyncDeleteConfirmTitle: 'Permanently delete all cloud data for this vault? Local copy stays.',
     cloudSyncDeleteConfirmBtn: 'Yes, Delete Cloud',
     cloudSyncErrorInvalidCode: 'Please enter a valid DRIP-... vault code.',
-    cloudSyncErrorNotFound: 'No cloud vault found for this code.',
+    cloudSyncErrorRateLimited: 'Too many sync requests. Try again in a minute.',
+    cloudSyncErrorNotFound: 'Cloud vault not found. Your local data is safe. Check your code or disconnect this device and create a new vault.',
     cloudSyncErrorPhotoTooLarge:
       'One of the photos is still too large to sync. Try replacing it with a smaller image.',
     cloudSyncErrorPayloadTooLarge:
@@ -1052,7 +1054,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       'Bu kasaya ait tüm bulut verileri kalıcı olarak silinsin mi? Yerel kopya korunur.',
     cloudSyncDeleteConfirmBtn: 'Evet, Bulutu Sil',
     cloudSyncErrorInvalidCode: 'Lütfen geçerli bir DRIP-... kasa kodu girin.',
-    cloudSyncErrorNotFound: 'Bu kasa koduna ait bulut verisi bulunamadı.',
+    cloudSyncErrorRateLimited: 'Çok fazla eşitleme isteği gönderildi. Bir dakika sonra tekrar deneyin.',
+    cloudSyncErrorNotFound: 'Bulut kasası bulunamadı. Yerel verileriniz korundu. Kodu kontrol edin veya cihazın bağlantısını kesip yeni bir kasa oluşturun.',
     cloudSyncErrorPhotoTooLarge:
       'Fotoğraflardan biri senkronizasyon için hâlâ çok büyük. Daha küçük bir görsel seçmeyi deneyin.',
     cloudSyncErrorPayloadTooLarge:

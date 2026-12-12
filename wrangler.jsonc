@@ -1,5 +1,10 @@
 {
+  "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "coffee-brewing-guide",
+  "ratelimits": [
+    { "name": "VAULT_CREATE_LIMIT", "namespace_id": "8101", "simple": { "limit": 5, "period": 60 } },
+    { "name": "SYNC_WRITE_LIMIT", "namespace_id": "8102", "simple": { "limit": 60, "period": 60 } }
+  ],
   "main": "./worker/index.ts",
   "compatibility_date": "2026-12-09",
   "observability": {

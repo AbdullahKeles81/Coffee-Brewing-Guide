@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from 'vitest';
 import { INITIAL_LOGS } from '../data/initialData.ts';
 import type { BrewLogEntry, Language } from '../types/brew.ts';
 import { createSessionConfig, parseDurationToSeconds } from './brewMath.ts';

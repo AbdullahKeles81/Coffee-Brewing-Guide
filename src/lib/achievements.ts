@@ -80,7 +80,7 @@ export function isAchievementDateKey(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(calendarDay(value));
 }
 
-function canonicalTimestamp(value: unknown): string | undefined {
+export function canonicalTimestamp(value: unknown): string | undefined {
   if (typeof value !== 'string' ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
       !isAchievementDateKey(value.slice(0, 10))) return undefined;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DESIGN_ASSETS } from '../data/assets.ts';
 import { Icon } from './Icon.tsx';
 import { PourSequenceEditor } from './PourSequenceEditor.tsx';
@@ -222,7 +222,7 @@ export function RatioCalculatorView({
     setSaveAsNewOpen(true);
   };
 
-  const handleConfirmSaveAsNew = (e: FormEvent) => {
+  const handleConfirmSaveAsNew = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newRecipeTitle.trim();
     if (!trimmed) return;

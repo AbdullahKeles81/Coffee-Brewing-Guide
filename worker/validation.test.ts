@@ -1,8 +1,8 @@
-import test from 'node:test';
+import { test, onTestFinished } from 'vitest';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import type { D1Database, D1PreparedStatement } from './env.ts';
+import type { AchievementState } from '../src/types/brew.ts';
 import worker from './index.ts';
 import { hashVaultKey, normalizeVaultKey } from './vaultCrypto.ts';
 import { MAX_PHOTO_DATA_URL_LENGTH, validateSyncPayload } from './validation.ts';
@@ -10,15 +10,15 @@ import { createEmptyAchievementState, toLocalDateKey } from '../src/lib/achievem
 
 function sqliteD1(sqlite: DatabaseSync): D1Database {
   return {
-    prepare(query) {
+    prepare(query: string) {
       let bindings: SQLInputValue[] = [];
       const execute = async <T>() => ({
         results: sqlite.prepare(query).all(...bindings) as T[],
         success: true,
-        meta: {},
+        meta: sqlite.prepare('SELECT changes() AS changes').get(),
       });
       return {
-        bind(...values) {
+        bind(...values: unknown[]) {
           bindings = values.map((value) => (value ?? null) as SQLInputValue);
           return this;
         },
@@ -32,7 +32,29 @@ function sqliteD1(sqlite: DatabaseSync): D1Database {
     batch<T>(statements: D1PreparedStatement[]) {
       return Promise.all(statements.map((statement) => statement.all<T>()));
     },
+  } as unknown as D1Database;
+}
+
+const headers = { 'X-Vault-Key': 'DRIP-01234-56789-ABCDE-FGHJK-MNPQR', 'CF-Connecting-IP': '192.0.2.1' };
+
+function setupVault() {
+  const sqlite = new DatabaseSync(':memory:');
+  onTestFinished(() => sqlite.close());
+  const dir = new URL('../migrations/', import.meta.url);
+  for (const file of readdirSync(dir).filter((name) => name.endsWith('.sql')).sort()) {
+    sqlite.exec(readFileSync(new URL(file, dir), 'utf8'));
+  }
+  const env: Env = {
+    DB: sqliteD1(sqlite),
+    ASSETS: { fetch: async () => new Response(null, { status: 404 }), connect() { throw new Error('Unexpected connection'); } },
+    VAULT_CREATE_LIMIT: { limit: async () => ({ success: true }) },
+    SYNC_WRITE_LIMIT: { limit: async () => ({ success: true }) },
   };
+  const request = (path: string, method: string, body?: unknown) =>
+    worker.fetch(new Request(`https://example.com/api/${path}`, {
+      headers, method, ...(body ? { body: JSON.stringify(body) } : {}),
+    }), env);
+  return { sqlite, env, request };
 }
 
 const emptyVaultPayload = {
@@ -73,23 +95,12 @@ test('sync validates optional achievement state and rejects malformed or oversiz
   }
 });
 
-test('D1 Vault round-trips achievements, merges concurrent device writes and supports a demo reset', async (t) => {
-  const sqlite = new DatabaseSync(':memory:');
-  t.after(() => sqlite.close());
-  for (const migration of ['0001_init.sql', '0002_recipe_selection.sql']) {
-    sqlite.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), 'utf8'));
-  }
-  const env = { DB: sqliteD1(sqlite), ASSETS: { fetch: async () => new Response(null, { status: 404 }) } };
-  const ctx = { waitUntil() {}, passThroughOnException() {} };
-  const headers = { 'X-Vault-Key': 'DRIP-01234-56789-ABCDE-FGHJK-MNPQR' };
-  const request = (path: string, method: string, body?: unknown) =>
-    worker.fetch(new Request(`https://example.com/api/${path}`, {
-      headers, method, ...(body ? { body: JSON.stringify(body) } : {}),
-    }), env, ctx);
+test('D1 Vault round-trips achievements, merges concurrent device writes and supports a demo reset', async () => {
+  const { request } = setupVault();
   const read = async () => {
     const response = await request('sync', 'GET');
     assert.equal(response.status, 200);
-    return (await response.json()).achievements;
+    return (await response.json<{ achievements: AchievementState }>()).achievements;
   };
 
   const original = createEmptyAchievementState();
@@ -117,7 +128,7 @@ test('D1 Vault round-trips achievements, merges concurrent device writes and sup
     request('sync', 'PUT', { ...emptyVaultPayload, achievements })));
   for (const response of responses) {
     assert.equal(response.status, 200);
-    assert.ok((await response.json()).achievements);
+    assert.ok((await response.json<{ achievements: AchievementState }>()).achievements);
   }
   const merged = await read();
   assert.equal(merged.unlocked.recipe_engineer, deviceB.unlocked.recipe_engineer);
@@ -133,13 +144,9 @@ test('D1 Vault round-trips achievements, merges concurrent device writes and sup
   assert.deepEqual(await read(), reset);
 });
 
-test('sync preserves brewedAt and reorders existing logs by their brew time', async (t) => {
-  const sqlite = new DatabaseSync(':memory:');
-  t.after(() => sqlite.close());
-  const env = { DB: sqliteD1(sqlite), ASSETS: { fetch: async () => new Response(null, { status: 404 }) } };
-  const ctx = { waitUntil() {}, passThroughOnException() {} };
-  const headers = { 'X-Vault-Key': 'DRIP-01234-56789-ABCDE-FGHJK-MNPQR' };
-  const syncUrl = 'https://example.com/api/sync';
+test('sync preserves brewedAt and reorders existing logs by their brew time', async () => {
+  const { sqlite, request } = setupVault();
+  assert.equal((await request('vault', 'POST', emptyVaultPayload)).status, 201);
   const older = {
     id: 'older', coffeeName: 'Test Coffee', methodId: 'v60', durationSec: 180, score: 4,
     brewedAt: '2026-06-01T12:00:00.000Z',
@@ -153,13 +160,11 @@ test('sync preserves brewedAt and reorders existing logs by their brew time', as
   assert.ok(validated.ok);
   assert.deepEqual(validated.data.logs, [older, newer]);
 
-  const sync = () => worker.fetch(new Request(syncUrl, {
-    method: 'PUT', headers, body: JSON.stringify(payload),
-  }), env, ctx);
+  const sync = () => request('sync', 'PUT', payload);
   const assertOrdered = async () => {
-    const response = await worker.fetch(new Request(syncUrl, { headers }), env, ctx);
+    const response = await request('sync', 'GET');
     assert.equal(response.status, 200);
-    assert.deepEqual((await response.json()).logs, [newer, older]);
+    assert.deepEqual((await response.json<{ logs: unknown[] }>()).logs, [newer, older]);
   };
 
   assert.equal((await sync()).status, 200);
@@ -288,4 +293,91 @@ test('validateSyncPayload accepts valid snapshot and rejects oversized photos or
     logs: [],
   });
   assert.equal(invalidSelectedRecipes.ok, false);
+});
+
+test('PUT cannot provision a missing vault and errors include the API security headers', async () => {
+  const { request } = setupVault();
+  const response = await request('sync', 'PUT', emptyVaultPayload);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: 'vault_not_found' });
+  assert.equal(response.headers.get('X-Frame-Options'), 'DENY');
+  assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(response.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
+  assert.ok(response.headers.get('Permissions-Policy'));
+  assert.equal((await request('sync', 'GET')).status, 404);
+});
+
+test('write limits use the connecting IP and leave reads available', async () => {
+  const { request, env } = setupVault();
+  const keys: string[] = [];
+  const deny = async ({ key }: RateLimitOptions) => {
+    keys.push(key);
+    return { success: false };
+  };
+  env.VAULT_CREATE_LIMIT.limit = deny;
+  env.SYNC_WRITE_LIMIT.limit = deny;
+  assert.equal((await request('vault', 'POST', emptyVaultPayload)).status, 429);
+  assert.equal((await request('sync', 'PUT', emptyVaultPayload)).status, 429);
+  assert.equal((await request('sync', 'GET')).status, 404);
+  assert.deepEqual(keys, ['192.0.2.1', '192.0.2.1']);
+});
+
+test('failed achievement compare-and-swap returns a retryable conflict', async () => {
+  const { request, sqlite } = setupVault();
+  await request('vault', 'POST', emptyVaultPayload);
+  sqlite.exec('CREATE TRIGGER block_merge BEFORE UPDATE OF achievements_json ON vaults BEGIN SELECT RAISE(IGNORE); END');
+  const response = await request('sync', 'PUT', { ...emptyVaultPayload, achievements: createEmptyAchievementState() });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: 'achievement_sync_conflict' });
+});
+
+test('delta writes preserve omitted rows and prefs, skip unchanged rows and apply deletes', async () => {
+  const { request, sqlite } = setupVault();
+  const a = { id: 'a', name: 'A' };
+  const b = { id: 'b', name: 'B' };
+  await request('vault', 'POST', { ...emptyVaultPayload, roasts: [a, b] });
+  sqlite.exec("UPDATE roasts SET updated_at = 'original'");
+  const delta = { ...emptyVaultPayload, prefsChanged: false, prefs: { ...emptyVaultPayload.prefs, lang: 'tr' } };
+  const edited = { ...a, name: 'edited' };
+  assert.equal((await request('sync', 'PUT', { ...delta, roasts: [edited, b] })).status, 200);
+  assert.equal(sqlite.prepare("SELECT updated_at FROM roasts WHERE id = 'b'").get()?.updated_at, 'original');
+  await request('sync', 'PUT', { ...delta, deletedIds: { roasts: ['b'] } });
+  const result = await (await request('sync', 'GET')).json<typeof emptyVaultPayload>();
+  assert.deepEqual(result.roasts, [edited]);
+  assert.equal(result.prefs.lang, 'en');
+});
+
+test('required recipe and brew log values are validated before binding', () => {
+  const recipe = { id: 'r', title: 'Recipe', method: 'v60', points: 9.5 };
+  const log = { id: 'l', score: 9, coffeeName: 'Coffee', methodId: 'v60', durationSec: 60, brewedAt: '2026-02-28T12:00:00Z' };
+  assert.ok(validateSyncPayload({ ...emptyVaultPayload, recipes: [recipe], logs: [log] }).ok);
+  for (const invalid of [{ method: undefined }, { method: ' ' }, { points: undefined }, { points: Infinity }, { points: '9' }]) {
+    assert.equal(validateSyncPayload({ ...emptyVaultPayload, recipes: [{ ...recipe, ...invalid }] }).ok, false);
+  }
+  for (const invalid of [{ coffeeName: '' }, { methodId: undefined }, { durationSec: NaN }, { durationSec: undefined },
+    { brewedAt: undefined }, { brewedAt: '2026-02-30T12:00:00Z' }, { brewedAt: 'March 5' }]) {
+    assert.equal(validateSyncPayload({ ...emptyVaultPayload, logs: [{ ...log, ...invalid }] }).ok, false);
+  }
+});
+
+test('photos accept only local images or bounded base64 raster URLs', () => {
+  const valid = (photoUrl: string) => validateSyncPayload({
+    ...emptyVaultPayload, drippers: [{ id: 'd', name: 'D', photoUrl }],
+  }).ok;
+  for (const type of ['jpeg', 'png', 'webp', 'avif']) assert.ok(valid(`data:image/${type};base64,YQ==`));
+  assert.ok(valid('/images/coffee.jpg'));
+  for (const url of ['/images/../x.png', '/images/%2e%2e/x.jpg', '/images/x.svg', 'https://example.org/x.jpg',
+    '//example.org/a', 'data:image/svg+xml;base64,YQ==', 'data:image/jpeg;base64,!', 'data:image/png,abc']) {
+    assert.equal(valid(url), false, url);
+  }
+});
+
+test('resending an identical snapshot writes zero D1 rows, including vault metadata', async () => {
+  const { request, sqlite } = setupVault();
+  const payload = { ...emptyVaultPayload, roasts: [{ id: 'r', name: 'Roast' }], achievements: createEmptyAchievementState() };
+  assert.equal((await request('vault', 'POST', payload)).status, 201);
+  const changes = () => sqlite.prepare('SELECT total_changes() AS total').get()?.total;
+  const before = changes();
+  assert.equal((await request('sync', 'PUT', payload)).status, 200);
+  assert.equal(changes(), before);
 });

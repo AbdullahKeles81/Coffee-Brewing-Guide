@@ -208,7 +208,7 @@ export function FilterRecipesView({
     setFormRatioVal(computeRecipeRatioFromDose(formCoffeeGrams, w));
   };
 
-  const handleSubmitRecipe = (e: React.FormEvent) => {
+  const handleSubmitRecipe = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!formTitle.trim()) {
       setFormError(

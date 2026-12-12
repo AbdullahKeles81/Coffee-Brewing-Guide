@@ -52,6 +52,25 @@ import { localizeGrind } from '../lib/baristaGuides.ts';
 import type { ActiveSessionConfig, BrewLogEntry, BrewMilestone, BrewStrengthTag, BrewTasteTag, Language, Recipe } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
+class BrewSceneErrorBoundary extends React.Component<{
+  children: React.ReactNode;
+  onUnavailable: () => void;
+}> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onUnavailable();
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 interface ActiveBrewSessionViewProps {
   session: ActiveSessionConfig;
   lang: Language;
@@ -123,12 +142,12 @@ export function ActiveBrewSessionView({
   const [show3D, setShow3D] = useState<boolean>(() => readBoolPref(SHOW_3D_PREF_KEY, true));
   const [musicEnabled, setMusicEnabled] = useState<boolean>(() => readBoolPref(MUSIC_PREF_KEY, true));
   const musicControllerRef = useRef<BrewMusicController | null>(null);
-  if (!musicControllerRef.current) {
-    musicControllerRef.current = new BrewMusicController(readTrackIndexPref());
-  }
-  const [musicState, setMusicState] = useState<BrewMusicState>(() =>
-    musicControllerRef.current!.getState()
-  );
+  const fallbackTo2D = React.useCallback(() => setShow3D(false), []);
+  const [musicState, setMusicState] = useState<BrewMusicState>(() => ({
+    trackIndex: readTrackIndexPref(),
+    isPlaying: false,
+    isBuffering: false,
+  }));
   const audioPrefRef = useRef({ audioEnabled, voiceEnabled, lang });
 
   // Wall-clock timer refs so backgrounding/screen-off never causes timer drift
@@ -151,8 +170,8 @@ export function ActiveBrewSessionView({
   }, [audioEnabled, voiceEnabled, show3D, musicEnabled, musicState.trackIndex, lang]);
 
   useEffect(() => {
-    const controller = musicControllerRef.current;
-    if (!controller) return;
+    const controller = new BrewMusicController(readTrackIndexPref());
+    musicControllerRef.current = controller;
     const unsubscribe = controller.subscribe(setMusicState);
     return () => {
       unsubscribe();
@@ -726,7 +745,7 @@ export function ActiveBrewSessionView({
   };
   const delta = logModalOpen ? analyzeBrewDelta(draftLog, previousLog ?? null, lang) : null;
   const offerRecipe = logModalOpen && onSaveDerivedRecipe && shouldSuggestRecipeDerivation(draftLog);
-  const handleSaveLog = (e: React.FormEvent) => {
+  const handleSaveLog = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const now = new Date();
     const dateLabel = formatBrewDateTime(now);
@@ -919,47 +938,50 @@ export function ActiveBrewSessionView({
 
       {/* Equipment-Specific 3D Brew Ritual Viewport (Lazy-loaded, toggleable to 2D Light mode) */}
       {show3D && (
-        <section className="px-3 sm:px-6 pb-3 sm:pb-5">
-          <Suspense
-            fallback={
-              <div className="w-full h-[196px] sm:h-[290px] lg:h-[360px] rounded-2xl bg-surface-container-low border border-outline-variant/40 flex flex-col items-center justify-center gap-2 text-on-surface-variant">
-                <Icon name="view_in_ar" size={28} />
-                <span className="font-mono text-xs uppercase tracking-[0.08em]">
-                  {t.scene3dLoading}
-                </span>
-              </div>
-            }
-          >
-            <BrewRitual3DCanvas
-              equipment={equipment}
-              visualPhase={visualPhase}
-              activeStageKind={activeStep?.stageKind}
-              vesselState={vesselState}
-              milestones={milestones}
-              fillProgress={fillProgress}
-              elapsedSec={elapsedSec}
-              liveWeightGrams={displayScaleWeight}
-              coffeeDoseGrams={session.coffeeGrams}
-              targetWaterGrams={session.waterGrams}
-              roastName={session.roastName}
-              methodLabel={session.methodLabel}
-              hasCoffeeDosed={hasCoffeeDosed}
-              agitationKind={agitationKind}
-              ingredientOrder={ingredientOrder}
-              isBloomWait={isInPourWaitSubPhase && stepSubPhase.isBloomWait}
-              isPourWait={isInPourWaitSubPhase}
-              requestedCups={session.cupCount}
-              lang={lang}
-              t={t}
-              onSaveToLog={() => setLogModalOpen(true)}
-              isMusicPlaying={musicState.isPlaying}
-              isMusicBuffering={musicState.isBuffering}
-              musicTrackTitle={BREW_MUSIC_TRACKS[musicState.trackIndex]?.title}
-              onToggleMusic={handleToggleMusic}
-              onNextMusicTrack={handleNextMusicTrack}
-            />
-          </Suspense>
-        </section>
+        <BrewSceneErrorBoundary onUnavailable={fallbackTo2D}>
+          <section className="px-3 sm:px-6 pb-3 sm:pb-5">
+            <Suspense
+              fallback={
+                <div className="w-full h-[196px] sm:h-[290px] lg:h-[360px] rounded-2xl bg-surface-container-low border border-outline-variant/40 flex flex-col items-center justify-center gap-2 text-on-surface-variant">
+                  <Icon name="view_in_ar" size={28} />
+                  <span className="font-mono text-xs uppercase tracking-[0.08em]">
+                    {t.scene3dLoading}
+                  </span>
+                </div>
+              }
+            >
+              <BrewRitual3DCanvas
+                onUnavailable={fallbackTo2D}
+                equipment={equipment}
+                visualPhase={visualPhase}
+                activeStageKind={activeStep?.stageKind}
+                vesselState={vesselState}
+                milestones={milestones}
+                fillProgress={fillProgress}
+                elapsedSec={elapsedSec}
+                liveWeightGrams={displayScaleWeight}
+                coffeeDoseGrams={session.coffeeGrams}
+                targetWaterGrams={session.waterGrams}
+                roastName={session.roastName}
+                methodLabel={session.methodLabel}
+                hasCoffeeDosed={hasCoffeeDosed}
+                agitationKind={agitationKind}
+                ingredientOrder={ingredientOrder}
+                isBloomWait={isInPourWaitSubPhase && stepSubPhase.isBloomWait}
+                isPourWait={isInPourWaitSubPhase}
+                requestedCups={session.cupCount}
+                lang={lang}
+                t={t}
+                onSaveToLog={() => setLogModalOpen(true)}
+                isMusicPlaying={musicState.isPlaying}
+                isMusicBuffering={musicState.isBuffering}
+                musicTrackTitle={BREW_MUSIC_TRACKS[musicState.trackIndex]?.title}
+                onToggleMusic={handleToggleMusic}
+                onNextMusicTrack={handleNextMusicTrack}
+              />
+            </Suspense>
+          </section>
+        </BrewSceneErrorBoundary>
       )}
 
       {/* Responsive Desktop Split: Left (Stopwatch + Phase Focus), Right (Brew Plan + Specs) */}

@@ -203,6 +203,7 @@ export class BrewMusicController {
 
     const audio = new Audio();
     audio.preload = 'none';
+    audio.crossOrigin = 'anonymous';
     audio.addEventListener('waiting', this.onWaiting);
     audio.addEventListener('playing', this.onPlaying);
     audio.addEventListener('canplay', this.onPlayingIfWant);
@@ -224,6 +225,11 @@ export class BrewMusicController {
     const track = BREW_MUSIC_TRACKS[trackIndex] ?? BREW_MUSIC_TRACKS[0];
     if (!track) return;
     if (this.loadedTrackIndex !== trackIndex) {
+      // Media elements often request only a byte range. Workbox needs a full
+      // 200 response before it can serve offline seeks from the audio cache.
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller && navigator.onLine) {
+        void fetch(track.src).catch(() => { /* Playback remains independent of cache warming. */ });
+      }
       audio.src = track.src;
       audio.currentTime = 0;
       this.loadedTrackIndex = trackIndex;

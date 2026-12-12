@@ -9,6 +9,17 @@ import { Icon } from './Icon.tsx';
 import type { Language, RoastProfile } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
+export function localizedTastingNotes(
+  lang: Language,
+  notes: string[],
+  initial: Pick<RoastProfile, 'tastingNotes' | 'tastingNotesTr'> | null
+) {
+  return {
+    tastingNotes: lang === 'tr' && initial?.tastingNotes.length ? initial.tastingNotes : notes,
+    tastingNotesTr: lang === 'tr' ? notes : initial?.tastingNotesTr,
+  };
+}
+
 interface CoffeeManagerModalProps {
   initialRoast: RoastProfile | null;
   lang: Language;
@@ -118,7 +129,7 @@ export function CoffeeManagerModal({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -152,8 +163,7 @@ export function CoffeeManagerModal({
       roastLevel: matchedRoast ? matchedRoast.en : safeRoast,
       roastDate: roastDate || undefined,
       restedDays: safeDays,
-      tastingNotes: lang === 'en' ? finalNotes : initialRoast?.tastingNotes?.length ? finalNotes : finalNotes,
-      tastingNotesTr: finalNotes,
+      ...localizedTastingNotes(lang, finalNotes, initialRoast),
       photoUrl: photoUrl || DESIGN_ASSETS.beansCupping,
     };
 

@@ -70,7 +70,7 @@ export function BrewLogView({
     return Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
   })();
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!coffeeName.trim()) {
       setFormError(

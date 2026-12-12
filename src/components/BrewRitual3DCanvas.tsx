@@ -39,6 +39,7 @@ import type {
 import type { Translations } from '../i18n/translations.ts';
 
 interface BrewRitual3DCanvasProps {
+  onUnavailable: () => void;
   equipment: BrewEquipmentKind;
   visualPhase: BrewVisualPhase;
   activeStageKind?: BrewMilestone['stageKind'];
@@ -152,6 +153,7 @@ function detectLowPowerDevice(isSoftwareGl: boolean): boolean {
 }
 
 export function BrewRitual3DCanvas({
+  onUnavailable,
   equipment,
   visualPhase,
   activeStageKind,
@@ -178,6 +180,7 @@ export function BrewRitual3DCanvas({
   onToggleMusic,
   onNextMusicTrack,
 }: BrewRitual3DCanvasProps) {
+  const [contextVersion, setContextVersion] = useState(0);
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const [previewOverride, setPreviewOverride] = useState<'auto' | BrewVisualPhase>('auto');
   const [isCinemaMode, setIsCinemaMode] = useState(false);
@@ -425,10 +428,16 @@ export function BrewRitual3DCanvas({
     const idleCameraTarget = new THREE.Vector3(0.05, 0.98, -1.0);
     camera.position.copy(idleCameraPosition);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      onUnavailable();
+      return;
+    }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = initialAmbiance.exposure;
@@ -436,7 +445,7 @@ export function BrewRitual3DCanvas({
       isSoftwareGl ? 1 : isLowPower ? Math.min(window.devicePixelRatio, 1.35) : Math.min(window.devicePixelRatio, 2)
     );
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.setSize(width, height, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -445,9 +454,20 @@ export function BrewRitual3DCanvas({
     container.appendChild(renderer.domElement);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    const roomEnv = new RoomEnvironment();
+    let envRT: THREE.WebGLRenderTarget;
+    try {
+      envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+      scene.environment = envRT.texture;
+    } catch {
+      renderer.dispose();
+      renderer.domElement.remove();
+      onUnavailable();
+      return;
+    } finally {
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+    }
 
     const hemiLight = new THREE.HemisphereLight(
       initialAmbiance.hemiSky,
@@ -696,6 +716,8 @@ export function BrewRitual3DCanvas({
 
     let frameId = 0;
     let disposed = false;
+    let contextLost = false;
+    let restoreTimer: number | undefined;
     let lastTime = performance.now();
     let elapsed = 0;
 
@@ -772,6 +794,7 @@ export function BrewRitual3DCanvas({
       pendingFence = null;
     };
     const pollFrame = () => {
+      if (disposed || contextLost || document.hidden) return;
       if (pendingFence && gl.getSyncParameter(pendingFence, gl.SYNC_STATUS) === gl.UNSIGNALED) {
         frameId = window.setTimeout(pollFrame, 5);
       } else {
@@ -781,7 +804,15 @@ export function BrewRitual3DCanvas({
     };
 
     const tick = () => {
-      if (disposed || document.hidden) return;
+      if (disposed || contextLost || document.hidden) return;
+      try {
+        renderFrame();
+      } catch {
+        onUnavailable();
+      }
+    };
+
+    const renderFrame = () => {
 
       const now = performance.now();
       const dt = Math.min(isSoftwareGl ? 0.28 : 0.06, (now - lastTime) / 1000);
@@ -1601,18 +1632,36 @@ export function BrewRitual3DCanvas({
       }
     };
 
+    const stopLoop = () => {
+      if (isSoftwareGl) window.clearTimeout(frameId);
+      else window.cancelAnimationFrame(frameId);
+      clearFence();
+    };
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      if (disposed || contextLost) return;
+      contextLost = true;
+      stopLoop();
+      restoreTimer = window.setTimeout(onUnavailable, 3000);
+    };
+    const handleContextRestored = () => {
+      if (disposed || !contextLost) return;
+      window.clearTimeout(restoreTimer);
+      // Rebuild PMREM, textures and the render loop from current brew state.
+      setContextVersion((version) => version + 1);
+    };
     const handleVisibilityChange = () => {
-      if (disposed) return;
+      if (disposed || contextLost) return;
       if (document.hidden) {
-        window.cancelAnimationFrame(frameId);
-        window.clearTimeout(frameId);
-        clearFence();
+        stopLoop();
       } else {
         lastTime = performance.now();
         tick();
       }
     };
 
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     if (!document.hidden) {
       tick();
@@ -1624,9 +1673,10 @@ export function BrewRitual3DCanvas({
       scaleDisplayRef.current = null;
       cupScaleDisplayRef.current = null;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.cancelAnimationFrame(frameId);
-      window.clearTimeout(frameId);
-      clearFence();
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+      window.clearTimeout(restoreTimer);
+      stopLoop();
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -1635,10 +1685,12 @@ export function BrewRitual3DCanvas({
       liquidGeo.dispose();
       rig.dispose();
       textures.dispose();
-      envTex.dispose();
+      scene.environment = null;
+      envRT.dispose();
       renderer.dispose();
+      renderer.domElement.remove();
     };
-  }, [equipment]);
+  }, [equipment, contextVersion, onUnavailable]);
 
   useEffect(() => {
     scaleDisplayRef.current?.(formatTime(elapsedSec), effectiveScaleWeight, effectiveScaleLabel);
