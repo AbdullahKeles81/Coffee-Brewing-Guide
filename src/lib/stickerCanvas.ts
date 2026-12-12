@@ -572,17 +572,48 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
 
   try {
     const mime = format === 'JPG' ? 'image/jpeg' : 'image/png';
-    const dataUrl = canvas.toDataURL(mime, 0.94);
-    const link = document.createElement('a');
     const slug = recipe.title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '');
-    link.download = `drip-ratio-${slug || 'recipe'}-1x1.${format.toLowerCase()}`;
-    link.href = dataUrl;
+    const filename = `drip-ratio-${slug || 'recipe'}-1x1.${format.toLowerCase()}`;
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), mime, 0.94)
+    );
+    if (!blob) return false;
+
+    // iOS Safari & iOS PWA (standalone) do not reliably support <a download> with data/blob URLs.
+    // Use Web Share API with File when supported (opens native iOS Share Sheet: Save Image / Save to Files).
+    const isIOS =
+      typeof navigator !== 'undefined' &&
+      (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+
+    if (isIOS && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+      const file = new File([blob], filename, { type: mime });
+      const shareData: ShareData = { files: [file], title: recipe.title };
+      if (!navigator.canShare || navigator.canShare(shareData)) {
+        try {
+          await navigator.share(shareData);
+          return true;
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            return false;
+          }
+          // Fall through to object URL download if share fails for another reason
+        }
+      }
+    }
+
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = filename;
+    link.href = objectUrl;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     return true;
   } catch {
     return false;

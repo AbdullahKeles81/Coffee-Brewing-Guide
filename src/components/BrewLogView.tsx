@@ -564,6 +564,7 @@ export function BrewLogView({
           methodLabel={stickerLog.methodLabel}
           defaultOrigin={`${stickerLog.coffeeName}, ${stickerLog.ratio}`}
           defaultNotes={getLocalizedLogFields(stickerLog, lang).notes}
+          defaultPhoto={stickerLog.photoUrl}
           lang={lang}
           t={t}
           onClose={() => setStickerLog(null)}

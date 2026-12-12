@@ -13,6 +13,7 @@ interface StickerStudioModalProps {
   methodLabel: string;
   defaultOrigin?: string;
   defaultNotes?: string;
+  defaultPhoto?: string;
   lang?: Language;
   t: Translations;
   onClose: () => void;
@@ -31,6 +32,7 @@ export function StickerStudioModal({
   methodLabel,
   defaultOrigin,
   defaultNotes,
+  defaultPhoto,
   lang = 'en',
   t,
   onClose,
@@ -48,7 +50,7 @@ export function StickerStudioModal({
   const [format, setFormat] = useState<StickerFormat>('PNG');
   const [origin, setOrigin] = useState(() => normalizeEditableSeparator(fallbackOrigin));
   const [notes, setNotes] = useState(() => normalizeEditableSeparator(fallbackNotes));
-  const [photoSrc, setPhotoSrc] = useState<string>(DESIGN_ASSETS.beansCupping);
+  const [photoSrc, setPhotoSrc] = useState<string>(defaultPhoto || DESIGN_ASSETS.beansCupping);
   const [hasUploadedCustomPhoto, setHasUploadedCustomPhoto] = useState(false);
   const [exportedState, setExportedState] = useState<boolean>(false);
 
