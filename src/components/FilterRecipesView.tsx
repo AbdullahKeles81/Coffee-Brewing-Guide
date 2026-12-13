@@ -26,7 +26,14 @@ import {
   getDailyNoteIndex,
   getLocalizedRecipeFields,
 } from '../lib/baristaGuides.ts';
-import type { BrewTip, DripperMethod, Language, PourSequence, Recipe } from '../types/brew.ts';
+import type {
+  BrewTip,
+  DripperMethod,
+  Language,
+  PourSequence,
+  Recipe,
+  RoastProfile,
+} from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
 interface FilterRecipesViewProps {
@@ -34,6 +41,7 @@ interface FilterRecipesViewProps {
   t: Translations;
   recipes: Recipe[];
   drippers: DripperMethod[];
+  activeRoast?: RoastProfile;
   curatorTips?: BrewTip[];
   tasteTips?: BrewTip[];
   onSaveRecipe: (recipe: Recipe, isEdit: boolean) => void;
@@ -50,6 +58,7 @@ export function FilterRecipesView({
   t,
   recipes,
   drippers,
+  activeRoast,
   curatorTips = [],
   tasteTips = [],
   onSaveRecipe,
@@ -208,8 +217,7 @@ export function FilterRecipesView({
     setFormRatioVal(computeRecipeRatioFromDose(formCoffeeGrams, w));
   };
 
-  const handleSubmitRecipe = (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const saveRecipeForm = (mode: 'update' | 'saveAsNew') => {
     if (!formTitle.trim()) {
       setFormError(
         lang === 'tr' ? 'Lütfen bir tarif adı girin.' : 'Please enter a recipe name.'
@@ -217,7 +225,8 @@ export function FilterRecipesView({
       return;
     }
 
-    const existing = editingId ? recipes.find((r) => r.id === editingId) : null;
+    const isUpdatingExisting = mode === 'update' && Boolean(editingId);
+    const existing = isUpdatingExisting ? recipes.find((r) => r.id === editingId) : null;
     const parsedPoints = Math.min(10, Math.max(1, parseFloat(formPoints) || 9.0));
     const trimmedTitle = formTitle.trim();
     const trimmedTag = formTag.trim() || (lang === 'tr' ? t.custom : 'Custom');
@@ -231,7 +240,7 @@ export function FilterRecipesView({
     const matchedPreset = findMatchingBuiltInPreset(formSequence);
 
     const payload: Recipe = {
-      id: editingId || `r_custom_${Date.now()}`,
+      id: isUpdatingExisting && editingId ? editingId : `r_custom_${Date.now()}`,
       method: formMethod,
       tag: lang === 'tr' && existing ? existing.tag : trimmedTag,
       tagTr: lang === 'tr' ? trimmedTag : existing?.tagTr,
@@ -254,10 +263,15 @@ export function FilterRecipesView({
       pourSequence: formSequence,
     };
 
-    onSaveRecipe(payload, Boolean(editingId));
-    if (!editingId && didEditSequenceInEditor && !matchedPreset) onCustomRecipeBuilt?.();
+    onSaveRecipe(payload, isUpdatingExisting);
+    if (!isUpdatingExisting && didEditSequenceInEditor && !matchedPreset) onCustomRecipeBuilt?.();
     setModalOpen(false);
     setEditingId(null);
+  };
+
+  const handleSubmitRecipe = (e: React.SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    saveRecipeForm(editingId ? 'update' : 'saveAsNew');
   };
 
   return (
@@ -1013,32 +1027,76 @@ export function FilterRecipesView({
                 />
               </div>
 
-              <div className="flex items-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="flex-1 h-11 rounded-xl bg-surface-container text-on-surface text-[14px] font-medium hover:bg-surface-container-high transition-colors"
-                >
-                  {t.cancel}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-[2] h-11 rounded-xl bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 transition-opacity"
-                >
-                  {t.saveRecipe}
-                </button>
-              </div>
+              {editingId ? (
+                <div className="flex flex-col gap-2 pt-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="submit"
+                      data-testid="recipe-modal-update-btn"
+                      className="h-11 px-4 rounded-xl bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 transition-opacity"
+                    >
+                      {t.updateRecipeBtn}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="recipe-modal-save-as-new-btn"
+                      onClick={() => saveRecipeForm('saveAsNew')}
+                      className="h-11 px-4 rounded-xl bg-secondary text-on-secondary text-[14px] font-semibold hover:opacity-90 transition-opacity"
+                    >
+                      {t.saveAsNewRecipeBtn}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="w-full h-10 rounded-xl bg-surface-container text-on-surface text-[13px] font-medium hover:bg-surface-container-high transition-colors"
+                  >
+                    {t.cancel}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="flex-1 h-11 rounded-xl bg-surface-container text-on-surface text-[14px] font-medium hover:bg-surface-container-high transition-colors"
+                  >
+                    {t.cancel}
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-[2] h-11 rounded-xl bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 transition-opacity"
+                  >
+                    {t.saveRecipe}
+                  </button>
+                </div>
+              )}
             </form>
           </div>
         </div>
       )}
 
-      {/* 1:1 Notebook Sticker Export Studio Modal */}
+      {/* Printable Notebook Sticker Export Studio Modal */}
       {stickerRecipe && (
         <StickerStudioModal
           onStickerDownloaded={onStickerDownloaded}
           recipe={stickerRecipe}
           methodLabel={methodLabels[stickerRecipe.method] || stickerRecipe.method}
+          defaultOrigin={
+            activeRoast
+              ? [activeRoast.name, activeRoast.process].filter(Boolean).join(', ')
+              : undefined
+          }
+          defaultNotes={
+            activeRoast
+              ? (
+                  (lang === 'tr' && activeRoast.tastingNotesTr?.length
+                    ? activeRoast.tastingNotesTr
+                    : activeRoast.tastingNotes) || []
+                ).join(', ') || undefined
+              : undefined
+          }
+          defaultPhoto={activeRoast?.photoUrl}
           lang={lang}
           t={t}
           onClose={() => setStickerRecipe(null)}

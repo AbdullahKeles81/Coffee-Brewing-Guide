@@ -25,7 +25,9 @@ export interface StickerExportPayload {
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (!src.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
     img.src = src;
@@ -160,17 +162,19 @@ function parseNoteTags(notes: string): { tags: string[]; hasShortTags: boolean }
   return { tags, hasShortTags };
 }
 
-export async function exportStickerToImage(payload: StickerExportPayload): Promise<boolean> {
-  const size = 880; // 2x retina of 440x440 Stitch sample
+export async function renderStickerToCanvas(
+  payload: StickerExportPayload
+): Promise<HTMLCanvasElement | null> {
+  const width = 880; // 2x retina width; height scales dynamically to content
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = width;
+  canvas.height = width;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return false;
+  if (!ctx) return null;
 
   const photoImg = await loadImage(payload.photoSrc);
 
-  const { recipe, methodLabel, origin, notes, pourSummary, template, format, labels } = payload;
+  const { recipe, methodLabel, origin, notes, pourSummary, template, labels } = payload;
   const specLabels = {
     ratio: (labels?.ratio || 'RATIO').toUpperCase(),
     grind: (labels?.grind || 'GRIND').toUpperCase(),
@@ -180,62 +184,14 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
   };
 
   if (template === 'roaster') {
-    ctx.fillStyle = '#fcf9f4';
-    ctx.fillRect(0, 0, size, size);
-    ctx.strokeStyle = 'rgba(28, 25, 23, 0.16)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(1.5, 1.5, size - 3, size - 3);
-
     const pad = 44;
 
-    // Top bar: Origin on left, Method + Score badges on right (no Drip & Ratio · Brew Record)
-    ctx.font = '600 18px "Space Grotesk", sans-serif';
-    const methodText = methodLabel.toUpperCase();
-    const methodW = ctx.measureText(methodText).width + 34;
-    const scoreStr = `★ ${recipe.points.toFixed(1)}`;
-    const scoreW = ctx.measureText(scoreStr).width + 28;
-    const rightBadgesW = methodW + 10 + scoreW;
+    // --- Measure dynamic layout ---
+    const midY = pad + 72; // 116
+    const photoSize = 168;
+    const textX = pad + photoSize + 26;
+    const maxTextW = width - pad - textX;
 
-    const originMaxW = size - pad * 2 - rightBadgesW - 18;
-    ctx.fillStyle = '#8e4e0c';
-    ctx.font = '600 18px "Space Grotesk", sans-serif';
-    ctx.fillText(truncateText(ctx, origin.toUpperCase(), originMaxW), pad, pad + 24);
-
-    const methodX = size - pad - rightBadgesW;
-    drawRoundedRect(ctx, methodX, pad, methodW, 36, 18);
-    ctx.fillStyle = '#000000';
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '600 18px "Space Grotesk", sans-serif';
-    ctx.fillText(methodText, methodX + 17, pad + 24);
-
-    const scoreX = size - pad - scoreW;
-    drawRoundedRect(ctx, scoreX, pad, scoreW, 36, 18);
-    ctx.fillStyle = 'rgba(142, 78, 12, 0.14)';
-    ctx.fill();
-    ctx.fillStyle = '#8e4e0c';
-    ctx.fillText(scoreStr, scoreX + 14, pad + 24);
-
-    // Hairline
-    ctx.strokeStyle = 'rgba(208, 196, 190, 0.7)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(pad, pad + 52);
-    ctx.lineTo(size - pad, pad + 52);
-    ctx.stroke();
-
-    // Photo + Title + Tasting Note Chips / Meta
-    const midY = 116;
-    if (photoImg) {
-      drawCoverImage(ctx, photoImg, pad, midY, 168, 168, 20);
-    } else {
-      drawRoundedRect(ctx, pad, midY, 168, 168, 20);
-      ctx.fillStyle = '#ebe8e3';
-      ctx.fill();
-    }
-
-    const textX = pad + 194;
-    const maxTextW = size - pad - textX;
     const titleSize = fitCanvasFontSize(
       ctx,
       recipe.title,
@@ -248,31 +204,133 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
     ctx.font = `700 ${titleSize}px "Plus Jakarta Sans", sans-serif`;
     const titleLines = wrapCanvasText(ctx, recipe.title, maxTextW, 2);
     const titleLineH = titleSize + 8;
-    ctx.fillStyle = '#1c1917';
-    titleLines.forEach((line, idx) => {
-      ctx.fillText(line, textX, midY + 34 + idx * titleLineH);
-    });
+    const titleBlockH = Math.max(1, titleLines.length) * titleLineH;
 
     const { tags, hasShortTags } = parseNoteTags(notes);
-    let afterTitleY = midY + 34 + Math.max(1, titleLines.length) * titleLineH + 10;
+    interface MeasuredChip {
+      text: string;
+      x: number;
+      relY: number;
+      w: number;
+    }
+    const measuredChips: MeasuredChip[] = [];
+    let subBlockH = 26;
 
     if (hasShortTags) {
       ctx.font = '600 18px "Space Grotesk", sans-serif';
       let chipX = textX;
-      let chipY = afterTitleY;
+      let chipRelY = 0;
       tags.forEach((tag) => {
         const chipText = truncateText(ctx, tag, maxTextW - 24);
         const chipW = ctx.measureText(chipText).width + 24;
-        if (chipX + chipW > size - pad && chipX > textX) {
+        if (chipX + chipW > width - pad && chipX > textX) {
           chipX = textX;
-          chipY += 40;
+          chipRelY += 40;
         }
-        drawRoundedRect(ctx, chipX, chipY, chipW, 32, 16);
+        measuredChips.push({ text: chipText, x: chipX, relY: chipRelY, w: chipW });
+        chipX += chipW + 8;
+      });
+      subBlockH = chipRelY + 32;
+    }
+
+    const rightBlockH = titleBlockH + 14 + subBlockH;
+    const rightTopY = midY + Math.max(0, Math.round((photoSize - rightBlockH) / 2));
+    const midBottom = Math.max(midY + photoSize, rightTopY + rightBlockH);
+
+    const boxY = midBottom + 28;
+    ctx.font = '600 20px "Space Grotesk", sans-serif';
+    const pourLines = pourSummary
+      ? wrapCanvasText(ctx, pourSummary, width - pad * 2 - 64, 3)
+      : [];
+    const boxH =
+      pourLines.length > 0 ? 186 + 34 + (pourLines.length - 1) * 28 + 26 : 190;
+
+    const footerRaw = (!hasShortTags ? notes : recipe.desc || notes).trim();
+    const footerLineH = 34;
+    ctx.font = 'italic 23px "Plus Jakarta Sans", sans-serif';
+    const footerLines = footerRaw
+      ? wrapCanvasText(ctx, `“${footerRaw}”`, width - pad * 2, 14)
+      : [];
+
+    const footerLineY = boxY + boxH + 30;
+    const footerFirstBaseline = footerLineY + 44;
+    const contentBottom =
+      footerLines.length > 0
+        ? footerFirstBaseline + (footerLines.length - 1) * footerLineH + 10
+        : boxY + boxH;
+    const height = Math.round(contentBottom + pad);
+
+    // Resize canvas before drawing
+    canvas.height = height;
+
+    // --- Draw Roaster Card ---
+    ctx.fillStyle = '#fcf9f4';
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(28, 25, 23, 0.14)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(1.5, 1.5, width - 3, height - 3);
+
+    // Top bar: Origin on left, Method + Score badges on right
+    ctx.font = '600 18px "Space Grotesk", sans-serif';
+    const methodText = methodLabel.toUpperCase();
+    const methodW = ctx.measureText(methodText).width + 34;
+    const scoreStr = `★ ${recipe.points.toFixed(1)}`;
+    const scoreW = ctx.measureText(scoreStr).width + 28;
+    const rightBadgesW = methodW + 10 + scoreW;
+
+    const originMaxW = width - pad * 2 - rightBadgesW - 18;
+    ctx.fillStyle = '#8e4e0c';
+    ctx.font = '600 18px "Space Grotesk", sans-serif';
+    ctx.fillText(truncateText(ctx, origin.toUpperCase(), originMaxW), pad, pad + 24);
+
+    const methodX = width - pad - rightBadgesW;
+    drawRoundedRect(ctx, methodX, pad, methodW, 36, 18);
+    ctx.fillStyle = '#000000';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 18px "Space Grotesk", sans-serif';
+    ctx.fillText(methodText, methodX + 17, pad + 24);
+
+    const scoreX = width - pad - scoreW;
+    drawRoundedRect(ctx, scoreX, pad, scoreW, 36, 18);
+    ctx.fillStyle = 'rgba(142, 78, 12, 0.14)';
+    ctx.fill();
+    ctx.fillStyle = '#8e4e0c';
+    ctx.fillText(scoreStr, scoreX + 14, pad + 24);
+
+    // Hairline
+    ctx.strokeStyle = 'rgba(208, 196, 190, 0.7)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pad, pad + 52);
+    ctx.lineTo(width - pad, pad + 52);
+    ctx.stroke();
+
+    // Photo + Title + Tasting Note Chips / Meta
+    if (photoImg) {
+      drawCoverImage(ctx, photoImg, pad, midY, photoSize, photoSize, 20);
+    } else {
+      drawRoundedRect(ctx, pad, midY, photoSize, photoSize, 20);
+      ctx.fillStyle = '#ebe8e3';
+      ctx.fill();
+    }
+
+    ctx.font = `700 ${titleSize}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillStyle = '#1c1917';
+    titleLines.forEach((line, idx) => {
+      ctx.fillText(line, textX, rightTopY + titleSize + idx * titleLineH);
+    });
+
+    const subTopY = rightTopY + titleBlockH + 14;
+    if (hasShortTags) {
+      ctx.font = '600 18px "Space Grotesk", sans-serif';
+      measuredChips.forEach((chip) => {
+        const cy = subTopY + chip.relY;
+        drawRoundedRect(ctx, chip.x, cy, chip.w, 32, 16);
         ctx.fillStyle = '#ebe8e3';
         ctx.fill();
         ctx.fillStyle = '#1c1917';
-        ctx.fillText(chipText, chipX + 12, chipY + 22);
-        chipX += chipW + 8;
+        ctx.fillText(chip.text, chip.x + 12, cy + 22);
       });
     } else {
       ctx.fillStyle = '#8e4e0c';
@@ -280,18 +338,12 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
       ctx.fillText(
         truncateText(ctx, `${recipe.tag} · ${recipe.dose}`, maxTextW),
         textX,
-        afterTitleY + 20
+        subTopY + 18
       );
     }
 
     // Spec grid card
-    const boxY = 312;
-    const pourLines = pourSummary
-      ? wrapCanvasText(ctx, pourSummary, size - pad * 2 - 64, 2)
-      : [];
-    const boxH = pourLines.length > 1 ? 276 : pourLines.length === 1 ? 244 : 196;
-
-    drawRoundedRect(ctx, pad, boxY, size - pad * 2, boxH, 24);
+    drawRoundedRect(ctx, pad, boxY, width - pad * 2, boxH, 24);
     ctx.fillStyle = '#f6f3ee';
     ctx.fill();
     ctx.strokeStyle = 'rgba(208, 196, 190, 0.5)';
@@ -301,16 +353,16 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
     ctx.fillStyle = '#8e4e0c';
     ctx.font = '600 22px "Space Grotesk", sans-serif';
     const doseW = ctx.measureText(recipe.dose).width;
-    ctx.fillText(recipe.dose, size - pad - 32 - doseW, boxY + 46);
+    ctx.fillText(recipe.dose, width - pad - 32 - doseW, boxY + 46);
 
     ctx.fillStyle = '#1c1917';
     ctx.font = '600 24px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(truncateText(ctx, recipe.tag, size - pad * 2 - 80 - doseW), pad + 32, boxY + 46);
+    ctx.fillText(truncateText(ctx, recipe.tag, width - pad * 2 - 80 - doseW), pad + 32, boxY + 46);
 
     ctx.strokeStyle = 'rgba(208, 196, 190, 0.5)';
     ctx.beginPath();
     ctx.moveTo(pad + 32, boxY + 70);
-    ctx.lineTo(size - pad - 32, boxY + 70);
+    ctx.lineTo(width - pad - 32, boxY + 70);
     ctx.stroke();
 
     const cols = [
@@ -319,7 +371,7 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
       { k: specLabels.temp, v: recipe.temp.split(' ')[0] || recipe.temp },
       { k: specLabels.time, v: recipe.time },
     ];
-    const colW = (size - pad * 2 - 64) / 4;
+    const colW = (width - pad * 2 - 64) / 4;
     cols.forEach((c, idx) => {
       const cx = pad + 32 + idx * colW;
       ctx.fillStyle = '#4d4540';
@@ -343,7 +395,7 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
       ctx.strokeStyle = 'rgba(208, 196, 190, 0.5)';
       ctx.beginPath();
       ctx.moveTo(pad + 32, boxY + 186);
-      ctx.lineTo(size - pad - 32, boxY + 186);
+      ctx.lineTo(width - pad - 32, boxY + 186);
       ctx.stroke();
       ctx.fillStyle = '#8e4e0c';
       ctx.font = '600 20px "Space Grotesk", sans-serif';
@@ -352,38 +404,76 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
       });
     }
 
-    // Full-width dashed footer (no 1:1 PNG/JPG label — reclaimed space for 3 wrapped lines)
-    const footerLineY = boxY + boxH + 34;
-    ctx.save();
-    ctx.setLineDash([8, 8]);
-    ctx.strokeStyle = '#d0c4be';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(pad, footerLineY);
-    ctx.lineTo(size - pad, footerLineY);
-    ctx.stroke();
-    ctx.restore();
+    // Dynamic full-width dashed footer
+    if (footerLines.length > 0) {
+      ctx.save();
+      ctx.setLineDash([8, 8]);
+      ctx.strokeStyle = '#d0c4be';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(pad, footerLineY);
+      ctx.lineTo(width - pad, footerLineY);
+      ctx.stroke();
+      ctx.restore();
 
-    const footerRaw = !hasShortTags ? notes : recipe.desc || notes;
-    ctx.fillStyle = '#4d4540';
-    ctx.font = 'italic 22px "Plus Jakarta Sans", sans-serif';
-    const footerLines = wrapCanvasText(ctx, `"${footerRaw}"`, size - pad * 2, 3);
-    footerLines.forEach((line, idx) => {
-      ctx.fillText(line, pad, footerLineY + 46 + idx * 32);
-    });
+      ctx.fillStyle = '#4d4540';
+      ctx.font = 'italic 23px "Plus Jakarta Sans", sans-serif';
+      footerLines.forEach((line, idx) => {
+        ctx.fillText(line, pad, footerFirstBaseline + idx * footerLineH);
+      });
+    }
   } else if (template === 'polaroid') {
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, size, size);
-    ctx.strokeStyle = 'rgba(208, 196, 190, 0.8)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(1.5, 1.5, size - 3, size - 3);
-
     const pad = 44;
     const photoH = 408;
+
+    // --- Measure dynamic layout ---
+    const originSize = fitCanvasFontSize(
+      ctx,
+      origin,
+      width - pad * 2,
+      '700',
+      36,
+      24,
+      '"Plus Jakarta Sans", sans-serif'
+    );
+    const originY = pad + photoH + 54;
+
+    const originLead = origin.split(/[,·•]/)[0].trim().toLowerCase();
+    const bodyText =
+      originLead && recipe.title.toLowerCase().startsWith(originLead)
+        ? notes
+        : `${recipe.title} · ${notes}`;
+    ctx.font = '400 23px "Plus Jakarta Sans", sans-serif';
+    const bodyLines = wrapCanvasText(ctx, bodyText, width - pad * 2, 12);
+    const bodyStartY = originY + 42;
+    let cursorY =
+      bodyLines.length > 0 ? bodyStartY + (bodyLines.length - 1) * 32 + 10 : originY + 12;
+
+    ctx.font = '600 20px "Space Grotesk", sans-serif';
+    const pourLines = pourSummary ? wrapCanvasText(ctx, pourSummary, width - pad * 2, 3) : [];
+    const pourStartY = cursorY + 28;
+    if (pourLines.length > 0) {
+      cursorY = pourStartY + (pourLines.length - 1) * 28 + 10;
+    }
+
+    const dividerY = cursorY + 26;
+    const bottomRowY = dividerY + 48;
+    const height = Math.round(bottomRowY + pad);
+
+    // Resize canvas before drawing
+    canvas.height = height;
+
+    // --- Draw Polaroid Card ---
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(208, 196, 190, 0.8)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(1.5, 1.5, width - 3, height - 3);
+
     if (photoImg) {
-      drawCoverImage(ctx, photoImg, pad, pad, size - pad * 2, photoH, 14);
+      drawCoverImage(ctx, photoImg, pad, pad, width - pad * 2, photoH, 14);
     } else {
-      drawRoundedRect(ctx, pad, pad, size - pad * 2, photoH, 14);
+      drawRoundedRect(ctx, pad, pad, width - pad * 2, photoH, 14);
       ctx.fillStyle = '#f0ede9';
       ctx.fill();
     }
@@ -399,93 +489,54 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
 
     const sc = `★ ${recipe.points.toFixed(1)}/10`;
     const scW = ctx.measureText(sc).width + 38;
-    drawRoundedRect(ctx, size - pad - 24 - scW, pad + photoH - 62, scW, 42, 21);
+    drawRoundedRect(ctx, width - pad - 24 - scW, pad + photoH - 62, scW, 42, 21);
     ctx.fillStyle = '#000000';
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(sc, size - pad - 24 - scW + 19, pad + photoH - 34);
+    ctx.fillText(sc, width - pad - 24 - scW + 19, pad + photoH - 34);
 
     // Origin / headline
-    const originSize = fitCanvasFontSize(
-      ctx,
-      origin,
-      size - pad * 2,
-      '700',
-      36,
-      24,
-      '"Plus Jakarta Sans", sans-serif'
-    );
     ctx.fillStyle = '#1c1917';
     ctx.font = `700 ${originSize}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(truncateText(ctx, origin, size - pad * 2), pad, 506);
+    ctx.fillText(truncateText(ctx, origin, width - pad * 2), pad, originY);
 
-    // Notes / body (avoid duplicate coffee name prefix, wrap up to 2 lines)
-    const originLead = origin.split(/[,·•]/)[0].trim().toLowerCase();
-    const bodyText =
-      originLead && recipe.title.toLowerCase().startsWith(originLead)
-        ? notes
-        : `${recipe.title} · ${notes}`;
+    // Notes / body
     ctx.fillStyle = '#4d4540';
     ctx.font = '400 23px "Plus Jakarta Sans", sans-serif';
-    const bodyLines = wrapCanvasText(ctx, bodyText, size - pad * 2, 2);
     bodyLines.forEach((line, idx) => {
-      ctx.fillText(line, pad, 552 + idx * 31);
+      ctx.fillText(line, pad, bodyStartY + idx * 32);
     });
 
-    if (pourSummary) {
+    if (pourLines.length > 0) {
       ctx.fillStyle = '#6f655f';
       ctx.font = '600 20px "Space Grotesk", sans-serif';
-      const pourLines = wrapCanvasText(ctx, pourSummary, size - pad * 2, 2);
-      const pourStartY = bodyLines.length > 1 ? 640 : 614;
       pourLines.forEach((line, idx) => {
-        ctx.fillText(line, pad, pourStartY + idx * 27);
+        ctx.fillText(line, pad, pourStartY + idx * 28);
       });
     }
 
     ctx.strokeStyle = 'rgba(208, 196, 190, 0.6)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(pad, 742);
-    ctx.lineTo(size - pad, 742);
+    ctx.moveTo(pad, dividerY);
+    ctx.lineTo(width - pad, dividerY);
     ctx.stroke();
 
-    // Bottom spec row (no PNG/JPG format label)
+    // Bottom spec row
     ctx.fillStyle = '#8e4e0c';
     ctx.font = '600 24px "Space Grotesk", sans-serif';
-    ctx.fillText(`${recipe.ratio} · ${recipe.dose}`, pad, 800);
+    ctx.fillText(`${recipe.ratio} · ${recipe.dose}`, pad, bottomRowY);
     const tW = ctx.measureText(recipe.time).width;
-    ctx.fillText(recipe.time, size - pad - tW, 800);
+    ctx.fillText(recipe.time, width - pad - tW, bottomRowY);
   } else {
-    // Espresso Stamp dark editorial card (no 1:1 STAMP / PNG 1:1 labels)
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, size, size);
-
+    // Espresso Stamp dark editorial card
     const pad = 52;
-    ctx.fillStyle = '#fca962';
-    ctx.font = '600 20px "Space Grotesk", sans-serif';
-    ctx.fillText(methodLabel.toUpperCase(), pad, pad + 26);
+    const photoY = 138;
+    const photoSize = 172;
+    const tx = pad + photoSize + 32;
+    const maxW = width - pad - tx;
 
-    const sc = `★ ${recipe.points.toFixed(1)}/10`;
-    ctx.fillText(sc, size - pad - ctx.measureText(sc).width, pad + 26);
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(pad, pad + 54);
-    ctx.lineTo(size - pad, pad + 54);
-    ctx.stroke();
-
-    if (photoImg) {
-      drawCoverImage(ctx, photoImg, pad, 142, 172, 172, 86);
-    }
-    ctx.strokeStyle = 'rgba(252, 169, 98, 0.7)';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(pad + 86, 142 + 86, 86, 0, Math.PI * 2);
-    ctx.stroke();
-
-    const tx = pad + 204;
-    const maxW = size - pad - tx;
+    // --- Measure dynamic layout ---
     const originSize = fitCanvasFontSize(
       ctx,
       origin,
@@ -495,30 +546,83 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
       26,
       '"Plus Jakarta Sans", sans-serif'
     );
-    ctx.fillStyle = '#ffffff';
     ctx.font = `700 ${originSize}px "Plus Jakarta Sans", sans-serif`;
     const originLines = wrapCanvasText(ctx, origin, maxW, 2);
     const originLineH = originSize + 6;
-    originLines.forEach((line, idx) => {
-      ctx.fillText(line, tx, 188 + idx * originLineH);
-    });
+    const originBlockH = Math.max(1, originLines.length) * originLineH;
 
-    const notesStartY = 188 + Math.max(1, originLines.length) * originLineH + 14;
-    ctx.fillStyle = 'rgba(255,255,255,0.78)';
     ctx.font = '400 22px "Plus Jakarta Sans", sans-serif';
-    const noteLines = wrapCanvasText(ctx, notes, maxW, 3);
-    noteLines.forEach((line, idx) => {
-      ctx.fillText(line, tx, notesStartY + idx * 30);
-    });
+    const noteLines = wrapCanvasText(ctx, notes, maxW, 10);
+    const noteLineH = 30;
+    const notesBlockH = noteLines.length > 0 ? noteLines.length * noteLineH : 0;
 
-    const stampBoxY = 398;
+    const rightBlockH = originBlockH + (notesBlockH > 0 ? 14 + notesBlockH : 0);
+    const rightTopY = photoY + Math.max(0, Math.round((photoSize - rightBlockH) / 2));
+    const midBottom = Math.max(photoY + photoSize, rightTopY + rightBlockH);
+
+    const stampBoxY = midBottom + 34;
+    ctx.font = '600 20px "Space Grotesk", sans-serif';
     const stampPourLines = pourSummary
-      ? wrapCanvasText(ctx, pourSummary, size - pad * 2 - 64, 2)
+      ? wrapCanvasText(ctx, pourSummary, width - pad * 2 - 64, 3)
       : [];
     const stampBoxH =
-      stampPourLines.length > 1 ? 268 : stampPourLines.length === 1 ? 238 : 186;
+      stampPourLines.length > 0
+        ? 144 + 42 + (stampPourLines.length - 1) * 28 + 26
+        : 146;
 
-    drawRoundedRect(ctx, pad, stampBoxY, size - pad * 2, stampBoxH, 22);
+    ctx.font = '500 23px "Plus Jakarta Sans", sans-serif';
+    const footerTitleLines = wrapCanvasText(ctx, recipe.title, width - pad * 2, 3);
+    const footerStartY = stampBoxY + stampBoxH + 46;
+    const contentBottom =
+      footerTitleLines.length > 0
+        ? footerStartY + (footerTitleLines.length - 1) * 32 + 10
+        : stampBoxY + stampBoxH;
+    const height = Math.round(contentBottom + pad);
+
+    // Resize canvas before drawing
+    canvas.height = height;
+
+    // --- Draw Stamp Card ---
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.fillStyle = '#fca962';
+    ctx.font = '600 20px "Space Grotesk", sans-serif';
+    ctx.fillText(methodLabel.toUpperCase(), pad, pad + 26);
+
+    const sc = `★ ${recipe.points.toFixed(1)}/10`;
+    ctx.fillText(sc, width - pad - ctx.measureText(sc).width, pad + 26);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pad, pad + 54);
+    ctx.lineTo(width - pad, pad + 54);
+    ctx.stroke();
+
+    if (photoImg) {
+      drawCoverImage(ctx, photoImg, pad, photoY, photoSize, photoSize, photoSize / 2);
+    }
+    ctx.strokeStyle = 'rgba(252, 169, 98, 0.7)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(pad + photoSize / 2, photoY + photoSize / 2, photoSize / 2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 ${originSize}px "Plus Jakarta Sans", sans-serif`;
+    originLines.forEach((line, idx) => {
+      ctx.fillText(line, tx, rightTopY + originSize + idx * originLineH);
+    });
+
+    const notesStartY = rightTopY + originBlockH + 14 + 20;
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    ctx.font = '400 22px "Plus Jakarta Sans", sans-serif';
+    noteLines.forEach((line, idx) => {
+      ctx.fillText(line, tx, notesStartY + idx * noteLineH);
+    });
+
+    drawRoundedRect(ctx, pad, stampBoxY, width - pad * 2, stampBoxH, 22);
     ctx.fillStyle = 'rgba(255,255,255,0.10)';
     ctx.fill();
 
@@ -527,7 +631,7 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
       { k: specLabels.dose, v: recipe.dose, accent: false },
       { k: specLabels.time, v: recipe.time, accent: true },
     ];
-    const sW = (size - pad * 2 - 64) / 3;
+    const sW = (width - pad * 2 - 64) / 3;
     stats.forEach((s, i) => {
       const sx = pad + 32 + i * sW;
       ctx.fillStyle = 'rgba(255,255,255,0.58)';
@@ -552,7 +656,7 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(pad + 32, stampBoxY + 144);
-      ctx.lineTo(size - pad - 32, stampBoxY + 144);
+      ctx.lineTo(width - pad - 32, stampBoxY + 144);
       ctx.stroke();
       ctx.fillStyle = '#fca962';
       ctx.font = '600 20px "Space Grotesk", sans-serif';
@@ -561,14 +665,21 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
       });
     }
 
-    // Full-width footer title (no PNG 1:1 / JPG 1:1)
+    // Full-width footer title
     ctx.fillStyle = 'rgba(255,255,255,0.72)';
     ctx.font = '500 23px "Plus Jakarta Sans", sans-serif';
-    const footerTitleLines = wrapCanvasText(ctx, recipe.title, size - pad * 2, 2);
     footerTitleLines.forEach((line, idx) => {
-      ctx.fillText(line, pad, 744 + idx * 32);
+      ctx.fillText(line, pad, footerStartY + idx * 32);
     });
   }
+
+  return canvas;
+}
+
+export async function exportStickerToImage(payload: StickerExportPayload): Promise<boolean> {
+  const canvas = await renderStickerToCanvas(payload);
+  if (!canvas) return false;
+  const { recipe, format } = payload;
 
   try {
     const mime = format === 'JPG' ? 'image/jpeg' : 'image/png';
@@ -576,7 +687,7 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '');
-    const filename = `drip-ratio-${slug || 'recipe'}-1x1.${format.toLowerCase()}`;
+    const filename = `drip-ratio-${slug || 'recipe'}.${format.toLowerCase()}`;
 
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob((b) => resolve(b), mime, 0.94)

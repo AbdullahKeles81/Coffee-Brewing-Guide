@@ -11,7 +11,14 @@ import { AchievementsShowcase } from './AchievementsShowcase.tsx';
 import { isDemoBrewLog } from '../lib/dialInAssistant.ts';
 import type { AchievementState } from '../types/brew.ts';
 import { Icon } from './Icon.tsx';
-import type { BrewLogEntry, BrewStrengthTag, BrewTasteTag, Language, Recipe } from '../types/brew.ts';
+import type {
+  BrewLogEntry,
+  BrewStrengthTag,
+  BrewTasteTag,
+  Language,
+  Recipe,
+  RoastProfile,
+} from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
 interface BrewLogViewProps {
@@ -19,6 +26,8 @@ interface BrewLogViewProps {
   t: Translations;
   tempUnit: 'C' | 'F';
   logs: BrewLogEntry[];
+  roasts?: RoastProfile[];
+  activeRoast?: RoastProfile;
   achievements: AchievementState;
   onStickerDownloaded?: (meta: { usedCustomPhoto: boolean }) => void;
   onAddLog: (entry: BrewLogEntry) => void;
@@ -32,6 +41,8 @@ export function BrewLogView({
   t,
   tempUnit,
   logs,
+  roasts = [],
+  activeRoast,
   achievements,
   onStickerDownloaded,
   onAddLog,
@@ -122,6 +133,20 @@ export function BrewLogView({
     setStrengthTag(undefined);
     setFormError('');
     setAddOpen(false);
+  };
+
+  const resolvePhotoForLog = (entry: BrewLogEntry): string | undefined => {
+    const targetName = entry.coffeeName.trim().toLowerCase();
+    if (targetName && roasts.length > 0) {
+      const exactMatch = roasts.find((r) => r.name.trim().toLowerCase() === targetName);
+      if (exactMatch?.photoUrl) return exactMatch.photoUrl;
+      const partialMatch = roasts.find((r) => {
+        const candidate = r.name.trim().toLowerCase();
+        return candidate && (candidate.includes(targetName) || targetName.includes(candidate));
+      });
+      if (partialMatch?.photoUrl) return partialMatch.photoUrl;
+    }
+    return activeRoast?.photoUrl;
   };
 
   const toRecipeForSticker = (entry: BrewLogEntry): Recipe => {
@@ -564,7 +589,7 @@ export function BrewLogView({
           methodLabel={stickerLog.methodLabel}
           defaultOrigin={`${stickerLog.coffeeName}, ${stickerLog.ratio}`}
           defaultNotes={getLocalizedLogFields(stickerLog, lang).notes}
-          defaultPhoto={stickerLog.photoUrl}
+          defaultPhoto={resolvePhotoForLog(stickerLog)}
           lang={lang}
           t={t}
           onClose={() => setStickerLog(null)}

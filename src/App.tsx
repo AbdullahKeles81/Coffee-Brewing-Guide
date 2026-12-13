@@ -1107,6 +1107,7 @@ export default function App() {
           t={t}
           recipes={recipes}
           drippers={drippers}
+          activeRoast={activeRoast}
           curatorTips={recipesCuratorTips}
           tasteTips={recipesTasteTips}
           onSaveRecipe={handleSaveRecipe}
@@ -1141,6 +1142,8 @@ export default function App() {
           t={t}
           tempUnit={tempUnit}
           logs={logs}
+          roasts={roasts}
+          activeRoast={activeRoast}
           achievements={achievements}
           onStickerDownloaded={handleStickerDownloaded}
           onSaveDerivedRecipe={(recipe) => handleSaveRecipe(recipe, false)}

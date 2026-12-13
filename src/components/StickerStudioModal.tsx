@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DESIGN_ASSETS } from '../data/assets.ts';
 import { normalizeEquipmentKind, parseDosePair } from '../lib/brewMath.ts';
 import { resolvePourSequence, summarizePourSequenceCompact } from '../lib/pourSequences.ts';
@@ -50,9 +50,20 @@ export function StickerStudioModal({
   const [format, setFormat] = useState<StickerFormat>('PNG');
   const [origin, setOrigin] = useState(() => normalizeEditableSeparator(fallbackOrigin));
   const [notes, setNotes] = useState(() => normalizeEditableSeparator(fallbackNotes));
-  const [photoSrc, setPhotoSrc] = useState<string>(defaultPhoto || DESIGN_ASSETS.beansCupping);
+  const initialPhoto = defaultPhoto || DESIGN_ASSETS.beansCupping;
+  const [photoSrc, setPhotoSrc] = useState<string>(initialPhoto);
   const [hasUploadedCustomPhoto, setHasUploadedCustomPhoto] = useState(false);
   const [exportedState, setExportedState] = useState<boolean>(false);
+
+  useEffect(() => {
+    setPhotoSrc(defaultPhoto || DESIGN_ASSETS.beansCupping);
+    setHasUploadedCustomPhoto(false);
+  }, [defaultPhoto]);
+
+  const hasCustomDefaultPhoto =
+    Boolean(defaultPhoto) &&
+    defaultPhoto !== DESIGN_ASSETS.beansCupping &&
+    defaultPhoto !== DESIGN_ASSETS.kettlePour;
 
   const safeOrigin = origin.trim() || fallbackOrigin;
   const safeNotes = notes.trim() || fallbackNotes;
@@ -153,12 +164,12 @@ export function StickerStudioModal({
           </button>
         </div>
 
-        {/* Live 1:1 Printable Notebook Sticker Preview */}
+        {/* Live Printable Notebook Sticker Preview (dynamic height matching export) */}
         <div className="py-2">
           {template === 'roaster' && (
             <div
               data-testid="sticker-preview-roaster"
-              className="aspect-square w-full max-w-[320px] mx-auto bg-surface text-on-surface p-3.5 rounded-xl border-[1.5px] border-primary/15 shadow-md flex flex-col justify-between overflow-hidden"
+              className="w-full max-w-[320px] mx-auto bg-surface text-on-surface p-3.5 rounded-xl border-[1.5px] border-primary/15 shadow-md flex flex-col gap-2.5"
             >
               {/* Top Origin & Method/Score Badges */}
               <div className="flex items-center justify-between border-b border-outline-variant/60 pb-1.5 gap-1.5">
@@ -261,18 +272,20 @@ export function StickerStudioModal({
               </div>
 
               {/* Full-Width Notebook Dashed Footer */}
-              <div className="pt-1.5 border-t border-dashed border-outline-variant text-[9.5px] leading-snug text-on-surface-variant">
-                <p className="italic line-clamp-3">&ldquo;{roasterFooterText}&rdquo;</p>
-              </div>
+              {roasterFooterText.trim() && (
+                <div className="pt-2 border-t border-dashed border-outline-variant text-[9.5px] leading-snug text-on-surface-variant">
+                  <p className="italic break-words">&ldquo;{roasterFooterText}&rdquo;</p>
+                </div>
+              )}
             </div>
           )}
 
           {template === 'polaroid' && (
             <div
               data-testid="sticker-preview-polaroid"
-              className="aspect-square w-full max-w-[320px] mx-auto bg-white text-primary p-3.5 rounded-md border border-outline-variant/60 shadow-md flex flex-col justify-between overflow-hidden"
+              className="w-full max-w-[320px] mx-auto bg-white text-primary p-3.5 rounded-md border border-outline-variant/60 shadow-md flex flex-col gap-2"
             >
-              <div className="relative w-full h-[126px] rounded-sm overflow-hidden bg-surface-container shrink-0">
+              <div className="relative w-full h-[142px] rounded-sm overflow-hidden bg-surface-container shrink-0">
                 <img
                   src={photoSrc}
                   alt={safeOrigin}
@@ -290,7 +303,7 @@ export function StickerStudioModal({
                 <div className="text-[14px] font-semibold leading-tight truncate text-on-surface">
                   {safeOrigin}
                 </div>
-                <div className="text-[10.5px] leading-snug text-on-surface-variant line-clamp-2">
+                <div className="text-[10.5px] leading-snug text-on-surface-variant break-words">
                   {polaroidBodyText}
                 </div>
                 {pourSummary && (
@@ -314,7 +327,7 @@ export function StickerStudioModal({
           {template === 'stamp' && (
             <div
               data-testid="sticker-preview-stamp"
-              className="aspect-square w-full max-w-[320px] mx-auto bg-primary text-white p-4 rounded-xl shadow-md flex flex-col justify-between overflow-hidden"
+              className="w-full max-w-[320px] mx-auto bg-primary text-white p-4 rounded-xl shadow-md flex flex-col gap-3"
             >
               <div className="flex items-center justify-between border-b border-white/15 pb-1.5 gap-2">
                 <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-secondary-container font-semibold truncate">
@@ -335,7 +348,7 @@ export function StickerStudioModal({
                   <div className="text-[14.5px] font-semibold leading-tight text-white line-clamp-2">
                     {safeOrigin}
                   </div>
-                  <div className="text-[10.5px] leading-snug text-white/75 mt-1 line-clamp-3">
+                  <div className="text-[10.5px] leading-snug text-white/75 mt-1 break-words">
                     {safeNotes}
                   </div>
                 </div>
@@ -442,6 +455,26 @@ export function StickerStudioModal({
                 className="hidden"
                 onChange={handlePhotoUpload}
               />
+              {hasCustomDefaultPhoto && defaultPhoto && (
+                <button
+                  type="button"
+                  data-testid="sticker-coffee-photo-preset"
+                  aria-label="Use selected coffee photo"
+                  onClick={() => setPhotoSrc(defaultPhoto)}
+                  className={`w-8 h-8 rounded-md overflow-hidden border ${
+                    photoSrc === defaultPhoto
+                      ? 'border-secondary ring-2 ring-secondary/30'
+                      : 'border-outline-variant'
+                  }`}
+                >
+                  <img
+                    src={defaultPhoto}
+                    alt={safeOrigin}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Use cupping beans photo"
