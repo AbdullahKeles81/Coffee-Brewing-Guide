@@ -1,4 +1,4 @@
-import type { Recipe, StickerFormat, StickerTemplate } from '../types/brew.ts';
+import type { Recipe, StickerFormat, StickerLayout, StickerTemplate } from '../types/brew.ts';
 
 export interface StickerExportPayload {
   recipe: Recipe;
@@ -10,6 +10,7 @@ export interface StickerExportPayload {
   logoSrc?: string;
   template: StickerTemplate;
   format: StickerFormat;
+  layout?: StickerLayout;
   brandSubtitle?: string;
   badgeText?: string;
   labels?: {
@@ -673,7 +674,122 @@ export async function renderStickerToCanvas(
     });
   }
 
+  if (payload.layout === 'story') {
+    return composeInstagramStoryCanvas(canvas, template, payload.brandSubtitle);
+  }
+
   return canvas;
+}
+
+function composeInstagramStoryCanvas(
+  cardCanvas: HTMLCanvasElement,
+  template: StickerTemplate,
+  brandSubtitle?: string
+): HTMLCanvasElement {
+  const storyW = 1080;
+  const storyH = 1920;
+  const storyCanvas = document.createElement('canvas');
+  storyCanvas.width = storyW;
+  storyCanvas.height = storyH;
+  const ctx = storyCanvas.getContext('2d');
+  if (!ctx) return cardCanvas;
+
+  const isDark = template === 'stamp';
+
+  // Editorial 9:16 backdrop matched to selected sticker template
+  const bgGrad = ctx.createLinearGradient(0, 0, storyW, storyH);
+  if (isDark) {
+    bgGrad.addColorStop(0, '#1e1612');
+    bgGrad.addColorStop(0.52, '#100d0b');
+    bgGrad.addColorStop(1, '#060505');
+  } else if (template === 'polaroid') {
+    bgGrad.addColorStop(0, '#f3eee6');
+    bgGrad.addColorStop(0.55, '#e6ded2');
+    bgGrad.addColorStop(1, '#d9cfc1');
+  } else {
+    bgGrad.addColorStop(0, '#f5efe6');
+    bgGrad.addColorStop(0.52, '#e9dfd1');
+    bgGrad.addColorStop(1, '#ddd0be');
+  }
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, storyW, storyH);
+
+  // Subtle radial ambient glow (100% iOS Safari safe — no ctx.filter dependency)
+  const topGlow = ctx.createRadialGradient(storyW * 0.25, storyH * 0.18, 40, storyW * 0.25, storyH * 0.18, 680);
+  if (isDark) {
+    topGlow.addColorStop(0, 'rgba(252, 169, 98, 0.16)');
+    topGlow.addColorStop(1, 'rgba(252, 169, 98, 0)');
+  } else {
+    topGlow.addColorStop(0, 'rgba(255, 252, 247, 0.72)');
+    topGlow.addColorStop(1, 'rgba(255, 252, 247, 0)');
+  }
+  ctx.fillStyle = topGlow;
+  ctx.fillRect(0, 0, storyW, storyH);
+
+  const bottomGlow = ctx.createRadialGradient(storyW * 0.82, storyH * 0.84, 40, storyW * 0.82, storyH * 0.84, 620);
+  if (isDark) {
+    bottomGlow.addColorStop(0, 'rgba(142, 78, 12, 0.14)');
+    bottomGlow.addColorStop(1, 'rgba(142, 78, 12, 0)');
+  } else {
+    bottomGlow.addColorStop(0, 'rgba(142, 78, 12, 0.10)');
+    bottomGlow.addColorStop(1, 'rgba(142, 78, 12, 0)');
+  }
+  ctx.fillStyle = bottomGlow;
+  ctx.fillRect(0, 0, storyW, storyH);
+
+  // Instagram Story Safe Zones (leave space for top profile bar & bottom reply bar)
+  const safeTop = 250;
+  const safeBottom = 270;
+  const sidePad = 68;
+  const maxCardW = storyW - sidePad * 2;
+  const maxCardH = storyH - safeTop - safeBottom;
+
+  const scale = Math.min(maxCardW / cardCanvas.width, maxCardH / cardCanvas.height);
+  const drawW = Math.round(cardCanvas.width * scale);
+  const drawH = Math.round(cardCanvas.height * scale);
+  const drawX = Math.round((storyW - drawW) / 2);
+  const drawY = Math.round(safeTop + (maxCardH - drawH) / 2);
+  const cardRadius = template === 'polaroid' ? 18 : 34;
+
+  // Soft drop shadow behind card
+  ctx.save();
+  ctx.shadowColor = isDark ? 'rgba(0, 0, 0, 0.65)' : 'rgba(28, 25, 23, 0.18)';
+  ctx.shadowBlur = 54;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 22;
+  drawRoundedRect(ctx, drawX, drawY, drawW, drawH, cardRadius);
+  ctx.fillStyle = isDark ? '#000000' : '#fcf9f4';
+  ctx.fill();
+  ctx.restore();
+
+  // Clip card to rounded corners and draw high-res sticker card
+  ctx.save();
+  drawRoundedRect(ctx, drawX, drawY, drawW, drawH, cardRadius);
+  ctx.clip();
+  ctx.drawImage(cardCanvas, drawX, drawY, drawW, drawH);
+  ctx.restore();
+
+  // Crisp subtle outer rim for separation
+  ctx.save();
+  drawRoundedRect(ctx, drawX, drawY, drawW, drawH, cardRadius);
+  ctx.strokeStyle = isDark ? 'rgba(252, 169, 98, 0.24)' : 'rgba(28, 25, 23, 0.10)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+
+  // Minimal editorial footer label inside safe zone
+  const labelText = (brandSubtitle || 'DRIP & RATIO · BREW JOURNAL').toUpperCase();
+  const labelY = Math.min(storyH - safeBottom + 44, drawY + drawH + 74);
+  if (labelY <= storyH - 170) {
+    ctx.save();
+    ctx.font = '600 22px "Space Grotesk", sans-serif';
+    ctx.fillStyle = isDark ? 'rgba(252, 169, 98, 0.62)' : 'rgba(77, 69, 64, 0.62)';
+    const textW = ctx.measureText(labelText).width;
+    ctx.fillText(labelText, Math.round((storyW - textW) / 2), labelY);
+    ctx.restore();
+  }
+
+  return storyCanvas;
 }
 
 export async function exportStickerToImage(payload: StickerExportPayload): Promise<boolean> {
@@ -687,7 +803,8 @@ export async function exportStickerToImage(payload: StickerExportPayload): Promi
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '');
-    const filename = `drip-ratio-${slug || 'recipe'}.${format.toLowerCase()}`;
+    const suffix = payload.layout === 'story' ? '-story' : '';
+    const filename = `drip-ratio-${slug || 'recipe'}${suffix}.${format.toLowerCase()}`;
 
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob((b) => resolve(b), mime, 0.94)

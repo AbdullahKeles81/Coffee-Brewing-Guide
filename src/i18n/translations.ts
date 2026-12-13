@@ -174,6 +174,10 @@ export interface Translations {
   stickerNotesPlaceholder: string;
   prepareSticker: string;
   stickerReady: (fmt: string) => string;
+  stickerLayoutCard: string;
+  stickerLayoutStory: string;
+  prepareStorySticker: string;
+  storyStickerReady: (fmt: string) => string;
   stickerRecordSub: string;
   stickerBadge11: string;
   // Active Session
@@ -570,6 +574,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     stickerNotesPlaceholder: 'Tasting Notes (e.g. Bergamot, Jasmine, Peach)',
     prepareSticker: 'Download 1:1 Sticker',
     stickerReady: (fmt) => `1:1 ${fmt} Sticker Saved`,
+    stickerLayoutCard: 'Card',
+    stickerLayoutStory: 'IG Story 9:16',
+    prepareStorySticker: 'Download IG Story (9:16)',
+    storyStickerReady: (fmt) => `9:16 ${fmt} Story Saved`,
     stickerRecordSub: 'Drip & Ratio · Brew Record',
     stickerBadge11: '1:1 Sticker',
     activeRitual: 'Active Ritual',
@@ -976,6 +984,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     stickerNotesPlaceholder: 'Tadım Notaları (ör. Bergamot, Yasemin, Şeftali)',
     prepareSticker: '1:1 Çıkartmayı İndir',
     stickerReady: (fmt) => `1:1 ${fmt} Çıkartma Kaydedildi`,
+    stickerLayoutCard: 'Kart',
+    stickerLayoutStory: 'IG Story 9:16',
+    prepareStorySticker: 'IG Story (9:16) İndir',
+    storyStickerReady: (fmt) => `9:16 ${fmt} Story Kaydedildi`,
     stickerRecordSub: 'Drip & Ratio · Demleme Kaydı',
     stickerBadge11: '1:1 Çıkartma',
     activeRitual: 'Aktif Demleme',

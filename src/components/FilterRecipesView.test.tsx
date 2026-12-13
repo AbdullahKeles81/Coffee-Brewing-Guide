@@ -198,5 +198,14 @@ describe('FilterRecipesView editing & sticker photo', () => {
       '[data-testid="sticker-preview-roaster"] img'
     ) as HTMLImageElement;
     expect(previewImg?.getAttribute('src')).toBe(CUSTOM_COFFEE_PHOTO);
+
+    // Defaults to Card mode without Story wrapper, and switches cleanly to IG Story 9:16
+    expect(container.querySelector('[data-testid="sticker-preview-story"]')).toBeNull();
+    const storyToggle = container.querySelector(
+      '[data-testid="sticker-layout-story"]'
+    ) as HTMLButtonElement;
+    expect(storyToggle).toBeTruthy();
+    await act(async () => storyToggle.click());
+    expect(container.querySelector('[data-testid="sticker-preview-story"]')).not.toBeNull();
   });
 });

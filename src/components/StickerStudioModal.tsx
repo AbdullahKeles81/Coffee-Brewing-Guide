@@ -5,7 +5,13 @@ import { resolvePourSequence, summarizePourSequenceCompact } from '../lib/pourSe
 import { exportStickerToImage } from '../lib/stickerCanvas.ts';
 import { getLocalizedRecipeFields } from '../lib/baristaGuides.ts';
 import { Icon } from './Icon.tsx';
-import type { Language, Recipe, StickerFormat, StickerTemplate } from '../types/brew.ts';
+import type {
+  Language,
+  Recipe,
+  StickerFormat,
+  StickerLayout,
+  StickerTemplate,
+} from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
 interface StickerStudioModalProps {
@@ -47,6 +53,7 @@ export function StickerStudioModal({
   const loc = getLocalizedRecipeFields(recipe, lang);
 
   const [template, setTemplate] = useState<StickerTemplate>('roaster');
+  const [layout, setLayout] = useState<StickerLayout>('card');
   const [format, setFormat] = useState<StickerFormat>('PNG');
   const [origin, setOrigin] = useState(() => normalizeEditableSeparator(fallbackOrigin));
   const [notes, setNotes] = useState(() => normalizeEditableSeparator(fallbackNotes));
@@ -120,6 +127,8 @@ export function StickerStudioModal({
       photoSrc,
       template,
       format,
+      layout,
+      brandSubtitle: t.stickerRecordSub,
       labels: {
         ratio: t.ratioLabel,
         grind: t.grind,
@@ -134,43 +143,29 @@ export function StickerStudioModal({
     window.setTimeout(() => setExportedState(false), 2000);
   };
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="stickerModalTitle"
-      className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-primary/40 backdrop-blur-sm p-0 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-md max-h-[94dvh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl p-5 sm:p-6">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-secondary font-semibold block">
-              {t.notebookPrint}
-            </span>
-            <h3 id="stickerModalTitle" className="text-[18px] text-on-surface font-semibold">
-              {t.recipeStickerStudio}
-            </h3>
-          </div>
-          <button
-            type="button"
-            aria-label={t.closeLabel}
-            onClick={onClose}
-            className="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors"
-          >
-            <Icon name="close" size={18} />
-          </button>
-        </div>
+  const storyBackdropStyle: React.CSSProperties =
+    template === 'stamp'
+      ? {
+          background:
+            'radial-gradient(circle at 25% 18%, rgba(252,169,98,0.16), transparent 55%), linear-gradient(155deg, #1e1612 0%, #100d0b 52%, #060505 100%)',
+        }
+      : template === 'polaroid'
+        ? {
+            background:
+              'radial-gradient(circle at 25% 18%, rgba(255,252,247,0.75), transparent 55%), linear-gradient(155deg, #f3eee6 0%, #e6ded2 55%, #d9cfc1 100%)',
+          }
+        : {
+            background:
+              'radial-gradient(circle at 25% 18%, rgba(255,252,247,0.72), transparent 55%), linear-gradient(155deg, #f5efe6 0%, #e9dfd1 52%, #ddd0be 100%)',
+          };
 
-        {/* Live Printable Notebook Sticker Preview (dynamic height matching export) */}
-        <div className="py-2">
-          {template === 'roaster' && (
-            <div
-              data-testid="sticker-preview-roaster"
-              className="w-full max-w-[320px] mx-auto bg-surface text-on-surface p-3.5 rounded-xl border-[1.5px] border-primary/15 shadow-md flex flex-col gap-2.5"
-            >
+  const cardPreview = (
+    <>
+      {template === 'roaster' && (
+        <div
+          data-testid="sticker-preview-roaster"
+          className={`${layout === 'story' ? 'w-[310px] shadow-xl' : 'w-full max-w-[320px] shadow-md'} mx-auto bg-surface text-on-surface p-3.5 rounded-xl border-[1.5px] border-primary/15 flex flex-col gap-2.5`}
+        >
               {/* Top Origin & Method/Score Badges */}
               <div className="flex items-center justify-between border-b border-outline-variant/60 pb-1.5 gap-1.5">
                 <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-secondary font-semibold truncate min-w-0">
@@ -283,7 +278,7 @@ export function StickerStudioModal({
           {template === 'polaroid' && (
             <div
               data-testid="sticker-preview-polaroid"
-              className="w-full max-w-[320px] mx-auto bg-white text-primary p-3.5 rounded-md border border-outline-variant/60 shadow-md flex flex-col gap-2"
+              className={`${layout === 'story' ? 'w-[310px] shadow-xl' : 'w-full max-w-[320px] shadow-md'} mx-auto bg-white text-primary p-3.5 rounded-md border border-outline-variant/60 flex flex-col gap-2`}
             >
               <div className="relative w-full h-[142px] rounded-sm overflow-hidden bg-surface-container shrink-0">
                 <img
@@ -327,7 +322,7 @@ export function StickerStudioModal({
           {template === 'stamp' && (
             <div
               data-testid="sticker-preview-stamp"
-              className="w-full max-w-[320px] mx-auto bg-primary text-white p-4 rounded-xl shadow-md flex flex-col gap-3"
+              className={`${layout === 'story' ? 'w-[310px] shadow-xl border border-secondary-container/25' : 'w-full max-w-[320px] shadow-md'} mx-auto bg-primary text-white p-4 rounded-xl flex flex-col gap-3`}
             >
               <div className="flex items-center justify-between border-b border-white/15 pb-1.5 gap-2">
                 <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-secondary-container font-semibold truncate">
@@ -390,6 +385,61 @@ export function StickerStudioModal({
               </div>
             </div>
           )}
+    </>
+  );
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="stickerModalTitle"
+      className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-primary/40 backdrop-blur-sm p-0 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-md max-h-[94dvh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl p-5 sm:p-6">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-secondary font-semibold block">
+              {t.notebookPrint}
+            </span>
+            <h3 id="stickerModalTitle" className="text-[18px] text-on-surface font-semibold">
+              {t.recipeStickerStudio}
+            </h3>
+          </div>
+          <button
+            type="button"
+            aria-label={t.closeLabel}
+            onClick={onClose}
+            className="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+
+        {/* Live Sticker Preview (Dynamic Card or 9:16 Instagram Story) */}
+        <div className="py-2">
+          {layout === 'story' ? (
+            <div
+              data-testid="sticker-preview-story"
+              style={storyBackdropStyle}
+              className="relative aspect-[9/16] w-full max-w-[232px] mx-auto rounded-2xl shadow-lg border border-outline-variant/40 overflow-hidden flex flex-col items-center justify-center"
+            >
+              <div className="scale-[0.65] origin-center shrink-0 pointer-events-none">
+                {cardPreview}
+              </div>
+              <span
+                className={`absolute bottom-5 inset-x-3 text-center font-mono text-[7px] uppercase tracking-[0.14em] font-semibold truncate ${
+                  template === 'stamp' ? 'text-secondary-container/65' : 'text-on-surface-variant/65'
+                }`}
+              >
+                {t.stickerRecordSub}
+              </span>
+            </div>
+          ) : (
+            cardPreview
+          )}
         </div>
 
         {/* Template Selector & Controls */}
@@ -415,6 +465,34 @@ export function StickerStudioModal({
                   }`}
                 >
                   {tpl.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Extra Layout Switcher: Dynamic Card vs Instagram Story 9:16 */}
+          <div className="flex items-center justify-center gap-1.5">
+            {(
+              [
+                { id: 'card', label: t.stickerLayoutCard },
+                { id: 'story', label: t.stickerLayoutStory },
+              ] as const
+            ).map((opt) => {
+              const active = layout === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`sticker-layout-${opt.id}`}
+                  aria-pressed={active}
+                  onClick={() => setLayout(opt.id)}
+                  className={`px-3 py-1.5 rounded-lg font-mono text-[11px] uppercase tracking-[0.06em] transition-colors ${
+                    active
+                      ? 'bg-secondary text-on-secondary font-semibold shadow-sm'
+                      : 'bg-surface-container-low border border-outline-variant/50 text-on-surface-variant font-medium hover:text-on-surface'
+                  }`}
+                >
+                  {opt.label}
                 </button>
               );
             })}
@@ -535,7 +613,15 @@ export function StickerStudioModal({
             className="w-full h-11 rounded-xl bg-primary text-on-primary text-[14px] font-semibold flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.99] transition-all"
           >
             <Icon name={exportedState ? 'check_circle' : 'style'} size={18} />
-            <span>{exportedState ? t.stickerReady(format) : t.prepareSticker}</span>
+            <span>
+              {exportedState
+                ? layout === 'story'
+                  ? t.storyStickerReady(format)
+                  : t.stickerReady(format)
+                : layout === 'story'
+                  ? t.prepareStorySticker
+                  : t.prepareSticker}
+            </span>
           </button>
         </div>
       </div>

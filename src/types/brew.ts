@@ -278,3 +278,4 @@ export interface CupVisualState {
 
 export type StickerTemplate = 'roaster' | 'polaroid' | 'stamp';
 export type StickerFormat = 'PNG' | 'JPG';
+export type StickerLayout = 'card' | 'story';

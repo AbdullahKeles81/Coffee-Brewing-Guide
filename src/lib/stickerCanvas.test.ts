@@ -42,6 +42,12 @@ function stubCanvasAndImage() {
     fillText: vi.fn(),
     drawImage: vi.fn(),
     setLineDash: vi.fn(),
+    createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+    createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+    shadowColor: '',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
     measureText: vi.fn((text: string) => {
       const match = String(ctxMock.font).match(/(\d+(?:\.\d+)?)px/);
       const px = match ? parseFloat(match[1]) : 20;
@@ -138,6 +144,29 @@ describe('renderStickerToCanvas dynamic height', () => {
       expect(shortCanvas).not.toBeNull();
       expect(longCanvas).not.toBeNull();
       expect(longCanvas!.height).toBeGreaterThan(shortCanvas!.height);
+    }
+  });
+
+  test('Instagram Story layout outputs exact 1080x1920 (9:16) canvas for all templates', async () => {
+    stubCanvasAndImage();
+
+    for (const template of ['roaster', 'polaroid', 'stamp'] as const) {
+      const storyCanvas = await renderStickerToCanvas({
+        recipe: SAMPLE_RECIPE,
+        methodLabel: 'Hario V60',
+        origin: 'GUATAMALA ARABICA SHP EP, 1:15.0',
+        notes: 'Hafif tatlı biraz seyreltik; Çamurlu bir kahve yatağı Sonraki 35 klik olur',
+        pourSummary: '3 Döküş · 60→180→300g',
+        photoSrc: 'data:image/jpeg;base64,abc',
+        template,
+        format: 'PNG',
+        layout: 'story',
+        brandSubtitle: 'Drip & Ratio · Demleme Kaydı',
+      });
+
+      expect(storyCanvas).not.toBeNull();
+      expect(storyCanvas!.width).toBe(1080);
+      expect(storyCanvas!.height).toBe(1920);
     }
   });
 });
