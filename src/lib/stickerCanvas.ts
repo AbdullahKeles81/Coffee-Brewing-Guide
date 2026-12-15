@@ -7,6 +7,7 @@ export interface StickerExportPayload {
   notes: string;
   pourSummary?: string;
   photoSrc: string;
+  previewPhoto?: HTMLImageElement | null;
   logoSrc?: string;
   template: StickerTemplate;
   format: StickerFormat;
@@ -65,7 +66,7 @@ function drawCoverImage(
   ctx.save();
   drawRoundedRect(ctx, x, y, w, h, r);
   ctx.clip();
-  const imgRatio = img.width / img.height;
+  const imgRatio = (img.naturalWidth || img.width) / (img.naturalHeight || img.height);
   const boxRatio = w / h;
   let dw = w;
   let dh = h;
@@ -173,7 +174,10 @@ export async function renderStickerToCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const photoImg = await loadImage(payload.photoSrc);
+  const preview = payload.previewPhoto;
+  const photoImg = preview?.complete && preview.naturalWidth && preview.src === payload.photoSrc
+    ? preview
+    : await loadImage(payload.photoSrc);
 
   const { recipe, methodLabel, origin, notes, pourSummary, template, labels } = payload;
   const specLabels = {

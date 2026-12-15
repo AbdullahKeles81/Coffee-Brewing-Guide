@@ -3,6 +3,11 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { FilterRecipesView } from './FilterRecipesView.tsx';
+import { StickerStudioModal } from './StickerStudioModal.tsx';
+import * as imageCompress from '../lib/imageCompress.ts';
+import * as stickerCanvas from '../lib/stickerCanvas.ts';
+import * as dialIn from '../lib/dialInAssistant.ts';
+import { INITIAL_LOGS } from '../data/initialData.ts';
 import { BrewLogView } from './BrewLogView.tsx';
 import { INITIAL_DRIPPERS, INITIAL_RECIPES, INITIAL_ROASTS } from '../data/initialData.ts';
 import { TRANSLATIONS } from '../i18n/translations.ts';
@@ -208,4 +213,62 @@ describe('FilterRecipesView editing & sticker photo', () => {
     await act(async () => storyToggle.click());
     expect(container.querySelector('[data-testid="sticker-preview-story"]')).not.toBeNull();
   });
+});
+
+test('manual log typing rerenders only the form and preserves its draft across cancel', async () => {
+  const history = vi.spyOn(dialIn, 'buildPreviousLogIndex');
+  const analyze = vi.spyOn(dialIn, 'analyzeBrewDelta');
+  onTestFinished(() => { vi.restoreAllMocks(); });
+  const t = TRANSLATIONS.en;
+  const container = await mountElement(<BrewLogView t={t} lang="en" tempUnit="C" logs={INITIAL_LOGS}
+    achievements={createEmptyAchievementState()} onAddLog={vi.fn()} onDeleteLog={vi.fn()} onReplayLog={vi.fn()} />);
+  const open = () => act(async () => {
+    Array.from(container.querySelectorAll('button')).find(b => b.textContent === t.logNewBrew)!.click();
+  });
+  await open();
+  expect(history).toHaveBeenCalledTimes(1);
+  analyze.mockClear();
+  const input = container.querySelector<HTMLInputElement>('#logCoffeeInput')!;
+  for (const value of ['K', 'Ke', 'Kenya']) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  expect(analyze).not.toHaveBeenCalled();
+  await act(async () => Array.from(container.querySelectorAll('button')).find(b => b.textContent === t.cancel)!.click());
+  await open();
+  expect(container.querySelector<HTMLInputElement>('#logCoffeeInput')?.value).toBe('Kenya');
+  expect(history).toHaveBeenCalledTimes(1);
+});
+
+test('Sticker Studio bounds camera uploads once and ignores a slow upload after choosing a preset', async () => {
+  const compress = vi.spyOn(imageCompress, 'compressImageFileToDataUrl').mockResolvedValue(CUSTOM_COFFEE_PHOTO);
+  const download = vi.spyOn(stickerCanvas, 'exportStickerToImage').mockResolvedValue(true);
+  onTestFinished(() => { vi.restoreAllMocks(); });
+  const t = TRANSLATIONS.en;
+  const container = await mountElement(<StickerStudioModal recipe={INITIAL_RECIPES[0]} methodLabel="V60"
+    t={t} onClose={vi.fn()} />);
+  const input = container.querySelector<HTMLInputElement>('#stickerPhotoInput')!;
+  const file = new File(['camera'], 'photo.jpg', { type: 'image/jpeg' });
+  Object.defineProperty(input, 'files', { value: [file] });
+  const upload = () => act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  await upload();
+  expect(compress).toHaveBeenCalledWith(file, expect.objectContaining({ maxEdge: 1000 }));
+  const button = Array.from(container.querySelectorAll('button')).find(b => b.textContent === t.prepareSticker)!;
+  await act(async () => button.click());
+  expect(download.mock.calls[0][0].photoSrc).toBe(CUSTOM_COFFEE_PHOTO);
+  expect(download.mock.calls[0][0].previewPhoto?.src).toBe(CUSTOM_COFFEE_PHOTO);
+  expect(compress).toHaveBeenCalledTimes(1);
+  let finish!: (src: string) => void;
+  compress.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await upload();
+  expect(button.disabled).toBe(true);
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Use cupping beans photo"]')!.click());
+  await act(async () => finish(CUSTOM_COFFEE_PHOTO));
+  expect(button.disabled).toBe(false);
+  expect(container.querySelector('img[src="' + CUSTOM_COFFEE_PHOTO + '"]')).toBeNull();
+  compress.mockRejectedValueOnce(new Error('image_too_large'));
+  await upload();
+  expect(container.textContent).toContain(t.stickerPhotoError);
 });

@@ -170,3 +170,21 @@ describe('renderStickerToCanvas dynamic height', () => {
     }
   });
 });
+
+test('the selected image preview can be exported without another image decode', async () => {
+  stubCanvasAndImage();
+  const previewPhoto = document.createElement('img');
+  previewPhoto.src = 'data:image/jpeg;base64,abc';
+  Object.defineProperties(previewPhoto, {
+    complete: { value: true }, naturalWidth: { value: 1000 }, naturalHeight: { value: 750 },
+  });
+  const decode = vi.fn();
+  vi.stubGlobal('Image', decode);
+  const canvas = await renderStickerToCanvas({
+    recipe: SAMPLE_RECIPE, methodLabel: 'V60', origin: 'Brazil', notes: 'Coffee',
+    photoSrc: previewPhoto.src, previewPhoto, template: 'roaster', format: 'PNG',
+  });
+  expect(decode).not.toHaveBeenCalled();
+  expect(canvas?.getContext('2d')?.drawImage).toHaveBeenCalledWith(previewPhoto,
+    expect.any(Number), expect.any(Number), expect.any(Number), expect.any(Number));
+});

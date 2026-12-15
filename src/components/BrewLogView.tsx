@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { BrewFeedbackTags } from './DialInBrewFeedback.tsx';
 import {
-  analyzeBrewDelta, deriveRecipeFromBrewLog, findPreviousRealLogForEntry,
+  analyzeBrewDelta, deriveRecipeFromBrewLog, buildPreviousLogIndex,
   getLogTargetDurationSec, shouldSuggestRecipeDerivation,
 } from '../lib/dialInAssistant.ts';
 import { celsiusToFahrenheit, formatBrewDateTime, formatTime, formatWaterAmount, parseDurationToSeconds } from '../lib/brewMath.ts';
@@ -52,88 +52,21 @@ export function BrewLogView({
 }: BrewLogViewProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [stickerLog, setStickerLog] = useState<BrewLogEntry | null>(null);
-
-  const [coffeeName, setCoffeeName] = useState('Ethiopia Yirgacheffe');
-  const [methodId, setMethodId] = useState('v60');
-  const [coffeeGrams, setCoffeeGrams] = useState('15.5');
-  const [waterGrams, setWaterGrams] = useState('250');
-  const [tempC, setTempC] = useState('93');
-  const [durationLabel, setDurationLabel] = useState('');
-  const [score, setScore] = useState('9.2');
-  const [tasteTag, setTasteTag] = useState<BrewTasteTag>();
-  const [strengthTag, setStrengthTag] = useState<BrewStrengthTag>();
   const [derivedLogIds, setDerivedLogIds] = useState<Set<string>>(() => new Set());
-  const [notes, setNotes] = useState('');
-  const [formError, setFormError] = useState('');
-  const targetDurationSec = methodId === 'frenchpress' ? 240 : 180;
-
-  const avgScore =
+  const prevLogById = useMemo(() => buildPreviousLogIndex(logs), [logs]);
+  const avgScore = useMemo(() =>
     logs.length > 0
       ? (logs.reduce((acc, l) => acc + l.score, 0) / logs.length).toFixed(1)
-      : '—';
+      : '—', [logs]);
 
-  const topMethod = (() => {
+  const topMethod = useMemo(() => {
     if (logs.length === 0) return '—';
     const counts: Record<string, number> = {};
     logs.forEach((l) => {
       counts[l.methodLabel] = (counts[l.methodLabel] || 0) + 1;
     });
     return Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
-  })();
-
-  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!coffeeName.trim()) {
-      setFormError(
-        t.navBrew === 'Demle' ? 'Lütfen kahve adını girin.' : 'Please enter the coffee name.'
-      );
-      return;
-    }
-    const cGrams = Math.max(5, parseFloat(coffeeGrams) || 15);
-    const wGrams = Math.max(50, parseFloat(waterGrams) || 250);
-    const tC = Math.min(100, Math.max(75, parseInt(tempC, 10) || 93));
-    const sc = Math.min(10, Math.max(1, parseFloat(score) || 9.0));
-    const labelMap: Record<string, string> = {
-      v60: 'V60',
-      clever: 'Clever Dripper',
-      frenchpress: 'French Press',
-    };
-
-    const trimmedNotes = notes.trim();
-    const now = new Date();
-    const formattedDate = formatBrewDateTime(now);
-    const durationSec = parseDurationToSeconds(durationLabel.trim() || formatTime(targetDurationSec), 1);
-    const entry: BrewLogEntry = {
-      id: `log_${Date.now()}`,
-      score: sc,
-      coffeeName: coffeeName.trim(),
-      methodId,
-      methodLabel: labelMap[methodId] || methodId,
-      brewedAt: now.toISOString(),
-      dateLabel: formattedDate,
-      dateLabelTr: formattedDate,
-      durationSec,
-      durationLabel: formatTime(durationSec),
-      targetDurationSec,
-      tasteTag,
-      strengthTag,
-      isDemo: false,
-      coffeeGrams: cGrams,
-      waterGrams: wGrams,
-      tempC: tC,
-      tds: '1.38%',
-      notes: trimmedNotes || 'Balanced morning extraction.',
-      notesTr: trimmedNotes || 'Dengeli sabah demlemesi.',
-      grind: methodId === 'frenchpress' ? 'Coarse' : methodId === 'clever' ? 'Medium' : 'Med-Fine',
-      ratio: `1:${(wGrams / cGrams).toFixed(1)}`,
-    };
-    onAddLog(entry);
-    setNotes('');
-    setTasteTag(undefined);
-    setStrengthTag(undefined);
-    setFormError('');
-    setAddOpen(false);
-  };
+  }, [logs]);
 
   const resolvePhotoForLog = (entry: BrewLogEntry): string | undefined => {
     const targetName = entry.coffeeName.trim().toLowerCase();
@@ -228,7 +161,7 @@ export function BrewLogView({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {logs.map((entry) => {
             const loc = getLocalizedLogFields(entry, lang);
-            const delta = analyzeBrewDelta(entry, findPreviousRealLogForEntry(logs, entry), lang);
+            const delta = analyzeBrewDelta(entry, prevLogById.get(entry.id) ?? null, lang);
             const target = getLogTargetDurationSec(entry);
             const deviation = entry.durationSec - target;
             const derived = derivedLogIds.has(entry.id);
@@ -354,232 +287,7 @@ export function BrewLogView({
         </div>
       )}
 
-      {/* Manual Log Modal */}
-      {addOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="logModalTitle"
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-primary/40 backdrop-blur-sm p-0 sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setAddOpen(false);
-          }}
-        >
-          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl p-6">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-secondary font-semibold block">
-                  {t.journalKicker}
-                </span>
-                <h3 id="logModalTitle" className="text-[18px] text-on-surface font-semibold">
-                  {t.logNewBrew}
-                </h3>
-              </div>
-              <button
-                type="button"
-                aria-label={t.closeLabel}
-                onClick={() => setAddOpen(false)}
-                className="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant"
-              >
-                <Icon name="close" size={18} />
-              </button>
-            </div>
-
-            <form className="flex flex-col gap-3.5" onSubmit={handleSubmit} noValidate>
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="logCoffeeInput"
-                  className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold"
-                >
-                  {t.coffeeBeanLabel}
-                </label>
-                <input
-                  id="logCoffeeInput"
-                  type="text"
-                  required
-                  value={coffeeName}
-                  onChange={(e) => {
-                    setCoffeeName(e.target.value);
-                    if (formError) setFormError('');
-                  }}
-                  className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface text-[14px] focus:outline-none focus:border-primary"
-                />
-                {formError && <span className="text-[12px] text-error font-medium">{formError}</span>}
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { id: 'v60', label: 'V60' },
-                  { id: 'clever', label: 'Clever Dripper' },
-                  { id: 'frenchpress', label: 'French Press' },
-                ].map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setMethodId(m.id)}
-                    className={`px-3 py-1.5 rounded-full font-mono text-[11px] uppercase tracking-[0.08em] transition-colors ${
-                      methodId === m.id
-                        ? 'bg-primary text-on-primary font-semibold'
-                        : 'bg-surface-container text-on-surface-variant font-medium'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5">
-                <div className="flex flex-col gap-1">
-                  <label
-                    htmlFor="logCoffeeGrams"
-                    className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
-                  >
-                    {t.doseGramsLabel}
-                  </label>
-                  <input
-                    id="logCoffeeGrams"
-                    type="number"
-                    inputMode="decimal"
-                    min="0.1"
-                    step="0.1"
-                    value={coffeeGrams}
-                    onChange={(e) => setCoffeeGrams(e.target.value)}
-                    onBlur={() => {
-                      const n = parseFloat(coffeeGrams);
-                      if (!Number.isFinite(n) || n < 0.1) setCoffeeGrams('0.1');
-                    }}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label
-                    htmlFor="logWaterGrams"
-                    className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
-                  >
-                    {t.waterGramsLabel}
-                  </label>
-                  <input
-                    id="logWaterGrams"
-                    type="number"
-                    inputMode="decimal"
-                    min="1"
-                    step="0.1"
-                    value={waterGrams}
-                    onChange={(e) => setWaterGrams(e.target.value)}
-                    onBlur={() => {
-                      const n = parseFloat(waterGrams);
-                      if (!Number.isFinite(n) || n < 1) setWaterGrams('1');
-                    }}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label
-                    htmlFor="logScoreInput"
-                    className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
-                  >
-                    {t.scoreLabel}
-                    {parseFloat(score) >= 9 && <span className="ml-2 text-secondary">{t.dialIn.greatScore}</span>}
-                  </label>
-                  <input
-                    id="logScoreInput"
-                    type="number"
-                    inputMode="decimal"
-                    min="1"
-                    max="10"
-                    step="0.1"
-                    value={score}
-                    onChange={(e) => setScore(e.target.value)}
-                    onBlur={() => {
-                      const n = parseFloat(score);
-                      if (!Number.isFinite(n)) setScore('9.0');
-                      else if (n < 1) setScore('1');
-                      else if (n > 10) setScore('10');
-                    }}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="flex flex-col gap-1">
-                  <label
-                    htmlFor="logTempInput"
-                    className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
-                  >
-                    {t.tempCelsiusLabel}
-                  </label>
-                  <input
-                    id="logTempInput"
-                    type="number"
-                    inputMode="numeric"
-                    min="1"
-                    step="1"
-                    value={tempC}
-                    onChange={(e) => setTempC(e.target.value)}
-                    onBlur={() => {
-                      const n = parseInt(tempC, 10);
-                      if (!Number.isFinite(n) || n < 1) setTempC('93');
-                    }}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label
-                    htmlFor="logDurationInput"
-                    className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
-                  >
-                    {t.timeLabel}
-                  </label>
-                  <input
-                    id="logDurationInput"
-                    placeholder={formatTime(targetDurationSec)}
-                    type="text"
-                    value={durationLabel}
-                    onChange={(e) => setDurationLabel(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px]"
-                  />
-                </div>
-              </div>
-
-              <BrewFeedbackTags t={t} taste={tasteTag} strength={strengthTag} onTaste={setTasteTag} onStrength={setStrengthTag} />
-
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="logNotesInput"
-                  className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
-                >
-                  {t.tastingNotesLabel}
-                </label>
-                <textarea
-                  id="logNotesInput"
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder={t.logNotesPlaceholder}
-                  className="w-full p-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-[13px]"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setAddOpen(false)}
-                  className="flex-1 h-11 rounded-xl bg-surface-container text-on-surface text-[14px] font-medium"
-                >
-                  {t.cancel}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-[2] h-11 rounded-xl bg-primary text-on-primary text-[14px] font-semibold"
-                >
-                  {t.saveLogEntry}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ManualLogModal open={addOpen} onClose={() => setAddOpen(false)} t={t} onAddLog={onAddLog} />
 
       {/* 1:1 Sticker preview for logged brew */}
       {stickerLog && (
@@ -595,6 +303,305 @@ export function BrewLogView({
           onClose={() => setStickerLog(null)}
         />
       )}
+    </div>
+  );
+}
+
+function ManualLogModal({ open, onClose, t, onAddLog }: Pick<BrewLogViewProps, 't' | 'onAddLog'> & {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const [coffeeName, setCoffeeName] = useState('Ethiopia Yirgacheffe');
+  const [methodId, setMethodId] = useState('v60');
+  const [coffeeGrams, setCoffeeGrams] = useState('15.5');
+  const [waterGrams, setWaterGrams] = useState('250');
+  const [tempC, setTempC] = useState('93');
+  const [durationLabel, setDurationLabel] = useState('');
+  const [score, setScore] = useState('9.2');
+  const [tasteTag, setTasteTag] = useState<BrewTasteTag>();
+  const [strengthTag, setStrengthTag] = useState<BrewStrengthTag>();
+  const [notes, setNotes] = useState('');
+  const [formError, setFormError] = useState('');
+  const targetDurationSec = methodId === 'frenchpress' ? 240 : 180;
+
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!coffeeName.trim()) {
+      setFormError(
+        t.navBrew === 'Demle' ? 'Lütfen kahve adını girin.' : 'Please enter the coffee name.'
+      );
+      return;
+    }
+    const cGrams = Math.max(5, parseFloat(coffeeGrams) || 15);
+    const wGrams = Math.max(50, parseFloat(waterGrams) || 250);
+    const tC = Math.min(100, Math.max(75, parseInt(tempC, 10) || 93));
+    const sc = Math.min(10, Math.max(1, parseFloat(score) || 9.0));
+    const labelMap: Record<string, string> = {
+      v60: 'V60',
+      clever: 'Clever Dripper',
+      frenchpress: 'French Press',
+    };
+
+    const trimmedNotes = notes.trim();
+    const now = new Date();
+    const formattedDate = formatBrewDateTime(now);
+    const durationSec = parseDurationToSeconds(durationLabel.trim() || formatTime(targetDurationSec), 1);
+    const entry: BrewLogEntry = {
+      id: `log_${Date.now()}`,
+      score: sc,
+      coffeeName: coffeeName.trim(),
+      methodId,
+      methodLabel: labelMap[methodId] || methodId,
+      brewedAt: now.toISOString(),
+      dateLabel: formattedDate,
+      dateLabelTr: formattedDate,
+      durationSec,
+      durationLabel: formatTime(durationSec),
+      targetDurationSec,
+      tasteTag,
+      strengthTag,
+      isDemo: false,
+      coffeeGrams: cGrams,
+      waterGrams: wGrams,
+      tempC: tC,
+      tds: '1.38%',
+      notes: trimmedNotes || 'Balanced morning extraction.',
+      notesTr: trimmedNotes || 'Dengeli sabah demlemesi.',
+      grind: methodId === 'frenchpress' ? 'Coarse' : methodId === 'clever' ? 'Medium' : 'Med-Fine',
+      ratio: `1:${(wGrams / cGrams).toFixed(1)}`,
+    };
+    onAddLog(entry);
+    setNotes('');
+    setTasteTag(undefined);
+    setStrengthTag(undefined);
+    setFormError('');
+    onClose();
+  };
+
+  if (!open) return null;
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="logModalTitle"
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-primary/40 backdrop-blur-sm p-0 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl p-6">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-secondary font-semibold block">
+              {t.journalKicker}
+            </span>
+            <h3 id="logModalTitle" className="text-[18px] text-on-surface font-semibold">
+              {t.logNewBrew}
+            </h3>
+          </div>
+          <button
+            type="button"
+            aria-label={t.closeLabel}
+            onClick={onClose}
+            className="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+
+        <form className="flex flex-col gap-3.5" onSubmit={handleSubmit} noValidate>
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="logCoffeeInput"
+              className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold"
+            >
+              {t.coffeeBeanLabel}
+            </label>
+            <input
+              id="logCoffeeInput"
+              type="text"
+              required
+              value={coffeeName}
+              onChange={(e) => {
+                setCoffeeName(e.target.value);
+                if (formError) setFormError('');
+              }}
+              className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface text-[14px] focus:outline-none focus:border-primary"
+            />
+            {formError && <span className="text-[12px] text-error font-medium">{formError}</span>}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'v60', label: 'V60' },
+              { id: 'clever', label: 'Clever Dripper' },
+              { id: 'frenchpress', label: 'French Press' },
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setMethodId(m.id)}
+                className={`px-3 py-1.5 rounded-full font-mono text-[11px] uppercase tracking-[0.08em] transition-colors ${
+                  methodId === m.id
+                    ? 'bg-primary text-on-primary font-semibold'
+                    : 'bg-surface-container text-on-surface-variant font-medium'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="logCoffeeGrams"
+                className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
+              >
+                {t.doseGramsLabel}
+              </label>
+              <input
+                id="logCoffeeGrams"
+                type="number"
+                inputMode="decimal"
+                min="0.1"
+                step="0.1"
+                value={coffeeGrams}
+                onChange={(e) => setCoffeeGrams(e.target.value)}
+                onBlur={() => {
+                  const n = parseFloat(coffeeGrams);
+                  if (!Number.isFinite(n) || n < 0.1) setCoffeeGrams('0.1');
+                }}
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="logWaterGrams"
+                className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
+              >
+                {t.waterGramsLabel}
+              </label>
+              <input
+                id="logWaterGrams"
+                type="number"
+                inputMode="decimal"
+                min="1"
+                step="0.1"
+                value={waterGrams}
+                onChange={(e) => setWaterGrams(e.target.value)}
+                onBlur={() => {
+                  const n = parseFloat(waterGrams);
+                  if (!Number.isFinite(n) || n < 1) setWaterGrams('1');
+                }}
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="logScoreInput"
+                className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
+              >
+                {t.scoreLabel}
+                {parseFloat(score) >= 9 && <span className="ml-2 text-secondary">{t.dialIn.greatScore}</span>}
+              </label>
+              <input
+                id="logScoreInput"
+                type="number"
+                inputMode="decimal"
+                min="1"
+                max="10"
+                step="0.1"
+                value={score}
+                onChange={(e) => setScore(e.target.value)}
+                onBlur={() => {
+                  const n = parseFloat(score);
+                  if (!Number.isFinite(n)) setScore('9.0');
+                  else if (n < 1) setScore('1');
+                  else if (n > 10) setScore('10');
+                }}
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="logTempInput"
+                className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
+              >
+                {t.tempCelsiusLabel}
+              </label>
+              <input
+                id="logTempInput"
+                type="number"
+                inputMode="numeric"
+                min="1"
+                step="1"
+                value={tempC}
+                onChange={(e) => setTempC(e.target.value)}
+                onBlur={() => {
+                  const n = parseInt(tempC, 10);
+                  if (!Number.isFinite(n) || n < 1) setTempC('93');
+                }}
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px] tabular-nums"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="logDurationInput"
+                className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
+              >
+                {t.timeLabel}
+              </label>
+              <input
+                id="logDurationInput"
+                placeholder={formatTime(targetDurationSec)}
+                type="text"
+                value={durationLabel}
+                onChange={(e) => setDurationLabel(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-mono text-[13px]"
+              />
+            </div>
+          </div>
+
+          <BrewFeedbackTags t={t} taste={tasteTag} strength={strengthTag} onTaste={setTasteTag} onStrength={setStrengthTag} />
+
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="logNotesInput"
+              className="font-mono text-[10px] uppercase text-on-surface-variant font-semibold"
+            >
+              {t.tastingNotesLabel}
+            </label>
+            <textarea
+              id="logNotesInput"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={t.logNotesPlaceholder}
+              className="w-full p-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-[13px]"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 h-11 rounded-xl bg-surface-container text-on-surface text-[14px] font-medium"
+            >
+              {t.cancel}
+            </button>
+            <button
+              type="submit"
+              className="flex-[2] h-11 rounded-xl bg-primary text-on-primary text-[14px] font-semibold"
+            >
+              {t.saveLogEntry}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

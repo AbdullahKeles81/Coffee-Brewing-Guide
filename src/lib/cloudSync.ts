@@ -20,6 +20,7 @@ const VAULT_KEY_BODY_REGEX = new RegExp(`^[${VAULT_KEY_ALPHABET}]{${VAULT_KEY_LE
 const VAULT_STORAGE_KEYS = {
   vaultKey: 'drip_ratio_vault_key_v1',
   lastSyncedAt: 'drip_ratio_sync_meta_v1',
+  pendingEdits: 'drip_ratio_pending_edits_v1',
   pendingDeletes: 'drip_ratio_pending_deletes_v1',
 } as const;
 
@@ -123,6 +124,11 @@ export function readStoredVaultKey(): string | null {
 
 export function saveStoredVaultKey(vaultKey: string): void {
   try {
+    // Never replay another vault's queued deletes or a confirmed reset here.
+    if (readStoredVaultKey() !== vaultKey) {
+      window.localStorage.removeItem(VAULT_STORAGE_KEYS.pendingEdits);
+      window.localStorage.removeItem(VAULT_STORAGE_KEYS.pendingDeletes);
+    }
     window.localStorage.setItem(VAULT_STORAGE_KEYS.vaultKey, vaultKey);
   } catch {
     // ignore storage errors
@@ -134,6 +140,7 @@ export function clearStoredVaultKey(): void {
     window.localStorage.removeItem(VAULT_STORAGE_KEYS.vaultKey);
     window.localStorage.removeItem(VAULT_STORAGE_KEYS.lastSyncedAt);
     window.localStorage.removeItem(VAULT_STORAGE_KEYS.pendingDeletes);
+    window.localStorage.removeItem(VAULT_STORAGE_KEYS.pendingEdits);
   } catch {
     // ignore storage errors
   }
@@ -288,6 +295,112 @@ export function buildCloudDelta(current: CloudVaultSnapshot, previous: CloudVaul
   const hasChanges = prefsChanged || !!snapshot.achievements ||
     !!(snapshot.roasts.length || snapshot.drippers.length || snapshot.recipes.length || snapshot.logs.length);
   return { snapshot, prefsChanged, hasChanges };
+}
+
+// The actual rows (including photos) already live in the app's local storage.
+// Keep only enough information to reconstruct the unsent delta after a reload.
+interface PendingEdits {
+  ids: CloudDeletedIds;
+  previousPrefs?: CloudVaultPrefs;
+  activeRoastId: string;
+  activeDripperId: string;
+  achievements: boolean;
+  replaceAll: boolean;
+  clearLegacyPourSequences: boolean;
+}
+
+export function readPendingEdits(): PendingEdits | null {
+  try {
+    const raw = window.localStorage.getItem(VAULT_STORAGE_KEYS.pendingEdits);
+    if (!raw) return null;
+    const edits: PendingEdits = JSON.parse(raw);
+    for (const key of Object.keys(emptyPendingDeletes()) as (keyof CloudDeletedIds)[]) {
+      if (!Array.isArray(edits.ids[key]) || !edits.ids[key].every(id => typeof id === 'string')) return null;
+    }
+    if (typeof edits.activeRoastId !== 'string' || typeof edits.activeDripperId !== 'string' ||
+        typeof edits.replaceAll !== 'boolean' || typeof edits.clearLegacyPourSequences !== 'boolean') return null;
+    return edits;
+  } catch {
+    return null;
+  }
+}
+
+export function savePendingEdits(
+  current: CloudVaultSnapshot, previous: CloudVaultSnapshot, replaceAll: boolean, clearLegacyPourSequences: boolean
+) {
+  const { snapshot, prefsChanged, hasChanges } = buildCloudDelta(current, previous);
+  try {
+    if (!hasChanges && !replaceAll && !clearLegacyPourSequences) {
+      window.localStorage.removeItem(VAULT_STORAGE_KEYS.pendingEdits);
+      return;
+    }
+    const ids = emptyPendingDeletes();
+    for (const key of Object.keys(ids) as (keyof CloudDeletedIds)[]) {
+      ids[key] = snapshot[key].map(row => row.id);
+    }
+    const edits: PendingEdits = {
+      ids, previousPrefs: prefsChanged ? previous.prefs : undefined,
+      activeRoastId: current.prefs.activeRoastId, activeDripperId: current.prefs.activeDripperId,
+      achievements: !!snapshot.achievements, replaceAll, clearLegacyPourSequences,
+    };
+    window.localStorage.setItem(VAULT_STORAGE_KEYS.pendingEdits, JSON.stringify(edits));
+  } catch {
+    // Keep the in-memory queue available when storage is unavailable.
+  }
+}
+
+export function restoreSyncBaseline(current: CloudVaultSnapshot, edits: PendingEdits | null): CloudVaultSnapshot {
+  if (!edits) return current;
+  const clean = <T extends { id: string }>(rows: T[], ids: string[]) => {
+    if (!ids.length) return rows;
+    const dirty = new Set(ids);
+    return rows.filter(row => !dirty.has(row.id));
+  };
+  return {
+    prefs: edits.previousPrefs ?? current.prefs,
+    roasts: clean(current.roasts, edits.ids.roasts),
+    drippers: clean(current.drippers, edits.ids.drippers),
+    recipes: clean(current.recipes, edits.ids.recipes),
+    logs: clean(current.logs, edits.ids.logs),
+    achievements: edits.achievements ? undefined : current.achievements,
+  };
+}
+
+function mergeRows<T extends { id: string }>(remote: T[], changes: T[], deletes: string[]): T[] {
+  const removed = new Set(deletes);
+  const pending = new Map(changes.filter(row => !removed.has(row.id)).map(row => [row.id, row]));
+  const rows = remote.filter(row => !removed.has(row.id)).map(row => {
+    const edit = pending.get(row.id);
+    pending.delete(row.id);
+    return edit ?? row;
+  });
+  return [...pending.values(), ...rows];
+}
+
+export function mergeCloudChanges(
+  remote: CloudVaultSnapshot, local: CloudVaultSnapshot, previous: CloudVaultSnapshot, deleted: CloudDeletedIds
+): CloudVaultSnapshot {
+  const { snapshot } = buildCloudDelta(local, previous);
+  const prefs = { ...remote.prefs };
+  for (const key of ['lang', 'tempUnit', 'activeRoastId', 'activeDripperId'] as const) {
+    if (local.prefs[key] !== previous.prefs[key]) Object.assign(prefs, { [key]: local.prefs[key] });
+  }
+  const before = previous.prefs.selectedRecipes ?? {};
+  const after = local.prefs.selectedRecipes ?? {};
+  const selected = { ...prefs.selectedRecipes };
+  for (const method of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (before[method] === after[method]) continue;
+    if (after[method]) selected[method] = after[method];
+    else delete selected[method];
+    prefs.selectedRecipes = selected;
+  }
+  return {
+    ...remote, prefs,
+    roasts: mergeRows(remote.roasts, snapshot.roasts, deleted.roasts),
+    drippers: mergeRows(remote.drippers, snapshot.drippers, deleted.drippers),
+    recipes: mergeRows(remote.recipes, snapshot.recipes, deleted.recipes),
+    logs: mergeRows(remote.logs, snapshot.logs, deleted.logs),
+  };
 }
 
 export function acknowledgeDeletes(pending: CloudDeletedIds, sent: CloudDeletedIds): CloudDeletedIds {

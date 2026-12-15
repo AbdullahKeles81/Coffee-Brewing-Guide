@@ -232,6 +232,11 @@ export interface Translations {
   temperatureUnit: string;
   openAdminPanelBtn: string;
   resetDemoDataBtn: string;
+  resetConfirmTitle: string;
+  resetConfirmBody: string;
+  resetCloudWarning: string;
+  resetConfirmBtn: string;
+  stickerPhotoError: string;
   closeLabel: string;
   // Cloud Sync (Zero-PII D1 Vault)
   cloudSyncTitle: string;
@@ -629,6 +634,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     temperatureUnit: 'Temperature Display',
     openAdminPanelBtn: 'Admin Content Panel',
     resetDemoDataBtn: 'Reset Sample Data',
+    resetConfirmTitle: 'Reset all data?',
+    resetConfirmBody: 'Your coffees, equipment, recipes, brew logs and tips will be replaced with sample data. Achievement progress will be erased. This cannot be undone.',
+    resetCloudWarning: 'Cloud sync is on. This will also reset the data in your cloud vault for all connected devices.',
+    resetConfirmBtn: 'Reset all data',
+    stickerPhotoError: 'Could not load this photo. Please choose another image.',
     closeLabel: 'Close',
     cloudSyncTitle: 'Cloud Sync (D1)',
     cloudSyncPrivacyNote:
@@ -1039,6 +1049,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     temperatureUnit: 'Sıcaklık Birimi',
     openAdminPanelBtn: 'İçerik Yönetim Paneli',
     resetDemoDataBtn: 'Örnek Verileri Sıfırla',
+    resetConfirmTitle: 'Tüm veriler sıfırlansın mı?',
+    resetConfirmBody: 'Kahveleriniz, ekipmanlarınız, tarifleriniz, demleme kayıtlarınız ve ipuçlarınız örnek verilerle değiştirilecek. Başarım ilerlemeniz silinecek. Bu işlem geri alınamaz.',
+    resetCloudWarning: 'Bulut eşitleme açık. Buluttaki verileriniz de tüm bağlı cihazlar için sıfırlanacak.',
+    resetConfirmBtn: 'Tüm verileri sıfırla',
+    stickerPhotoError: 'Fotoğraf yüklenemedi. Lütfen başka bir görsel seçin.',
     closeLabel: 'Kapat',
     cloudSyncTitle: 'Bulut Senkronizasyonu (D1)',
     cloudSyncPrivacyNote:

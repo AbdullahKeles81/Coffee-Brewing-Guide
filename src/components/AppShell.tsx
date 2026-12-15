@@ -53,6 +53,7 @@ export function AppShell({
   onExportBackup,
   children,
 }: AppShellProps) {
+  const [confirmReset, setConfirmReset] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [connectCodeInput, setConnectCodeInput] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
@@ -336,7 +337,36 @@ export function AppShell({
       )}
 
       {/* Profile & Preferences Modal */}
-      {profileOpen && (
+      {confirmReset && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="resetTitle"
+          aria-describedby="resetDescription"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-primary/40 backdrop-blur-sm p-4"
+          onKeyDown={(event) => { if (event.key === 'Escape') setConfirmReset(false); }}
+          onClick={(event) => { if (event.target === event.currentTarget) setConfirmReset(false); }}
+        >
+          <div className="w-full max-w-md bg-surface rounded-2xl shadow-xl p-6">
+            <h2 id="resetTitle" className="text-lg font-semibold">{t.resetConfirmTitle}</h2>
+            <div id="resetDescription" className="text-sm my-4 space-y-3">
+              <p>{t.resetConfirmBody}</p>
+              {vaultKey && <p className="font-semibold text-error">{t.resetCloudWarning}</p>}
+            </div>
+            <div className="flex gap-2">
+              <button type="button" autoFocus className="flex-1 rounded-xl bg-surface-container p-3"
+                onClick={() => setConfirmReset(false)}>{t.cancel}</button>
+              <button type="button" className="flex-1 rounded-xl bg-error text-on-error p-3"
+                onClick={() => {
+                  setConfirmReset(false);
+                  setProfileOpen(false);
+                  onResetData();
+                }}>{t.resetConfirmBtn}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {profileOpen && !confirmReset && (
         <div
           role="dialog"
           aria-modal="true"
@@ -610,10 +640,7 @@ export function AppShell({
 
               <button
                 type="button"
-                onClick={() => {
-                  onResetData();
-                  setProfileOpen(false);
-                }}
+                onClick={() => setConfirmReset(true)}
                 className="w-full h-11 rounded-xl bg-surface-container-low hover:bg-error-container hover:text-on-error-container text-on-surface-variant font-medium text-[14px] flex items-center justify-center gap-2 transition-colors"
               >
                 <Icon name="restart_alt" size={18} />

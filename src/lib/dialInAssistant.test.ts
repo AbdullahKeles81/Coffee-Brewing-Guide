@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { INITIAL_LOGS } from '../data/initialData.ts';
 import type { BrewLogEntry, Language } from '../types/brew.ts';
 import { createSessionConfig, parseDurationToSeconds } from './brewMath.ts';
 import {
   analyzeBrewDelta, buildPreBrewPrompt, deriveRecipeFromBrewLog, findLatestRealLogForBrew,
-  findPreviousRealLogForEntry, getLogTargetDurationSec, isDemoBrewLog,
+  buildPreviousLogIndex, findPreviousRealLogForEntry, getLogTargetDurationSec, isDemoBrewLog,
   requiresManualDrawdownCheck, shouldSuggestRecipeDerivation,
 } from './dialInAssistant.ts';
 import { getDefaultSequenceForEquipment, getSequenceTotalDurationSec } from './pourSequences.ts';
@@ -199,4 +199,18 @@ test('a heavily shortened custom sequence still has the exact representable tota
   assert.equal(getSequenceTotalDurationSec(recipe.pourSequence!), 15);
   const waterPct = recipe.pourSequence!.steps.reduce((sum, step) => sum + (step.waterPct ?? 0), 0);
   assert.ok(Math.abs(waterPct - 100) < 0.001);
+});
+
+test('indexed history matches legacy comparisons with ties, invalid dates, demo rows and mixed methods', () => {
+  const logs = Array.from({ length: 120 }, (_, i) => makeLog({
+    id: String(i), isDemo: i % 13 === 0, methodId: i % 3 ? 'v60' : 'clever',
+    coffeeName: i % 7 === 0 ? 'Other' : i % 2 ? ' Example COFFEE ' : 'example coffee',
+    brewedAt: i % 5 ? new Date((i * 11 % 17) * 1000).toISOString() : i % 2 ? undefined : 'invalid',
+  }));
+  const parse = vi.spyOn(Date, 'parse');
+  const index = buildPreviousLogIndex(logs);
+  const calls = parse.mock.calls.length;
+  parse.mockRestore();
+  assert.equal(calls, logs.filter(log => !log.isDemo).length);
+  for (const log of logs) assert.equal(index.get(log.id), findPreviousRealLogForEntry(logs, log));
 });

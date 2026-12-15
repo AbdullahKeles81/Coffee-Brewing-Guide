@@ -41,6 +41,55 @@ export function findLatestRealLogForBrew(
   return latest;
 }
 
+/** Index previous brews once, preserving list-order fallback for undated legacy logs. */
+export function buildPreviousLogIndex(logs: BrewLogEntry[]): Map<string, BrewLogEntry | null> {
+  type Row = { log: BrewLogEntry; index: number; firstEarlier: number; time: number };
+  const buckets = new Map<string, Row[]>();
+  const previous = new Map<string, BrewLogEntry | null>();
+  logs.forEach((log, index) => {
+    previous.set(log.id, null);
+    if (isDemoBrewLog(log)) return;
+    const key = JSON.stringify([log.methodId, log.coffeeName.trim().toLowerCase()]);
+    const rows = buckets.get(key) ?? [];
+    rows.push({ log, index, firstEarlier: Infinity, time: timestamp(log) });
+    buckets.set(key, rows);
+  });
+
+  for (const rows of buckets.values()) {
+    // For dated entries, equal timestamps never count as previous. Stable sorting
+    // keeps the first list entry as the winner when older timestamps tie.
+    const dated = rows.filter(row => Number.isFinite(row.time)).sort((a, b) => a.time - b.time);
+    let firstEarlier = Infinity;
+    for (let i = 0, prior: Row | undefined; i < dated.length;) {
+      const first = dated[i];
+      let nextFirst = firstEarlier;
+      while (i < dated.length && dated[i].time === first.time) {
+        const row = dated[i++];
+        previous.set(row.log.id, prior?.log ?? null);
+        nextFirst = Math.min(nextFirst, row.index);
+        // An undated candidate only wins if it precedes all eligible dated rows.
+        row.firstEarlier = firstEarlier;
+      }
+      firstEarlier = nextFirst;
+      prior = first;
+    }
+    let undated: Row | undefined;
+    let latest: Row | undefined;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i];
+      if (!Number.isFinite(row.time)) {
+        const next = rows[i + 1];
+        previous.set(row.log.id, next && !Number.isFinite(next.time) ? next.log : latest?.log ?? null);
+        undated = row;
+      } else {
+        if (undated && undated.index < row.firstEarlier) previous.set(row.log.id, undated.log);
+        if (!latest || row.time >= latest.time) latest = row;
+      }
+    }
+  }
+  return previous;
+}
+
 export function findPreviousRealLogForEntry(logs: BrewLogEntry[], entry: BrewLogEntry): BrewLogEntry | null {
   if (isDemoBrewLog(entry)) return null;
   const entryIndex = logs.findIndex((log) => log.id === entry.id);

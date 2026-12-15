@@ -8,7 +8,7 @@ export interface ServingCupRig {
   liquidMesh: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshPhysicalMaterial>;
   meniscus: THREE.Mesh;
   ripple: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
-  iceGroup: THREE.Group;
+  iceGroup: THREE.InstancedMesh;
 }
 
 export interface VinylTurntableRig {
@@ -19,56 +19,10 @@ export interface VinylTurntableRig {
   hitBox: THREE.Mesh;
 }
 
-export interface BrewSceneRig {
-  root: THREE.Group;
-  equipment: BrewEquipmentKind;
-  scaleGroup: THREE.Group;
-  // Shared Server Carafe (used by V60 & Clever)
-  carafeGroup: THREE.Group;
-  coffeeLiquidMesh: THREE.Mesh;
-  coffeeMeniscusMesh: THREE.Mesh;
-  carafeRippleRing: THREE.Mesh;
-  // V60 Dripper
-  dripperGroup: THREE.Group;
-  groundsBedMesh: THREE.Mesh;
-  bloomFoamRing: THREE.Mesh;
-  bloomBubblesInstanced: THREE.InstancedMesh;
-  // Clever Coffee Dripper
-  cleverGroup: THREE.Group;
-  cleverLidGroup: THREE.Group;
-  cleverSlurryMesh: THREE.Mesh;
-  cleverSlurrySurface: THREE.Mesh;
-  cleverGroundsCrust: THREE.Mesh;
-  // French Press
-  frenchPressGroup: THREE.Group;
-  fpLidGroup: THREE.Group;
-  fpPlungerGroup: THREE.Group;
-  fpLiquidMesh: THREE.Mesh;
-  fpMeniscusMesh: THREE.Mesh;
-  fpCrustMesh: THREE.Mesh;
-  fpBottomGrounds: THREE.Mesh;
-  // Shared Kettle & Coffee Dosing Cup
-  kettleGroup: THREE.Group;
-  spoutTipMarker: THREE.Object3D;
-  dosingCupGroup: THREE.Group;
-  dosingLipMarker: THREE.Object3D;
-  // Dynamic Effects
-  waterStreamMesh: THREE.Mesh;
-  coffeeStreamMesh: THREE.Mesh;
-  servingCups: [ServingCupRig, ServingCupRig];
-  fpRipple: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
-  carafeSpoutMarker: THREE.Object3D;
-  fpSpoutMarker: THREE.Object3D;
-  carafeIceGroup: THREE.Group;
-  fpIceGroup: THREE.Group;
-  fallingIceInstanced: THREE.InstancedMesh;
-  dripInstanced: THREE.InstancedMesh;
-  groundsInstanced: THREE.InstancedMesh;
-  steamInstanced: THREE.InstancedMesh;
-  vinyl: VinylTurntableRig;
-  dispose: () => void;
-}
+export type BrewSceneRig = ReturnType<typeof buildBrewSceneRig>;
 
+export const LIQUID_RADIAL_SEGMENTS = 44;
+export const LIQUID_HEIGHT_SEGMENTS = 12;
 export const STREAM_RADIAL_SEGMENTS = 8;
 export const STREAM_HEIGHT_SEGMENTS = 16;
 export const MAX_ICE_CUBES = 16;
@@ -119,9 +73,9 @@ export function carafeInnerRadiusAtY(y: number): number {
 
 export function buildBrewSceneRig(
   textures: BrewProceduralTextures,
-  isSoftwareGl: boolean,
+  isLowPower: boolean,
   equipment: BrewEquipmentKind
-): BrewSceneRig {
+) {
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
     disposables.push(item);
@@ -185,12 +139,12 @@ export function buildBrewSceneRig(
   );
   const borosilicateGlassMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: isSoftwareGl ? 0xe4eef7 : 0xffffff,
+      color: isLowPower ? 0xe4eef7 : 0xffffff,
       roughness: 0.06,
       metalness: 0.02,
-      transmission: isSoftwareGl ? 0 : 0.92,
+      transmission: isLowPower ? 0 : 0.92,
       transparent: true,
-      opacity: isSoftwareGl ? 0.24 : 1.0,
+      opacity: isLowPower ? 0.24 : 1.0,
       ior: 1.5,
       thickness: 0.26,
       clearcoat: 1.0,
@@ -207,37 +161,6 @@ export function buildBrewSceneRig(
       transparent: true,
       opacity: 0.62,
       clearcoat: 1.0,
-    })
-  );
-  // Smoked-Amber Tritan material for authentic Clever Coffee Dripper
-  const cleverTritanMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x8d6748,
-      roughness: 0.14,
-      metalness: 0.04,
-      transmission: isSoftwareGl ? 0 : 0.68,
-      transparent: true,
-      opacity: isSoftwareGl ? 0.42 : 0.88,
-      ior: 1.49,
-      thickness: 0.28,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.1,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  const cleverRimMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0x5c3e26,
-      roughness: 0.32,
-      metalness: 0.12,
-    })
-  );
-  const valveSiliconeMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0xb64b2a,
-      roughness: 0.62,
-      metalness: 0.05,
     })
   );
   const brewedCoffeeMat = track(
@@ -289,15 +212,6 @@ export function buildBrewSceneRig(
       bumpScale: 0.045,
       roughness: 0.88,
       metalness: 0.02,
-    })
-  );
-  const bloomFoamMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0xc27e40,
-      roughness: 0.72,
-      metalness: 0.02,
-      transparent: true,
-      opacity: 0.88,
     })
   );
   const waterStreamMat = track(
@@ -470,83 +384,6 @@ export function buildBrewSceneRig(
   // ------------------------------------------------------------------
   // 2. Shared Borosilicate Glass Server Carafe (for V60 & Clever)
   // ------------------------------------------------------------------
-  const carafeGroup = new THREE.Group();
-  carafeGroup.position.set(0, 0.305, -0.14);
-  carafeGroup.visible = equipment !== 'frenchpress';
-
-  // Open-bottom Lathe profile (no x=0 center pole!) prevents radial starburst normal pinching
-  const carafePoints = [
-    new THREE.Vector2(0.55, 0.015),
-    new THREE.Vector2(0.61, 0.045),
-    new THREE.Vector2(0.68, 0.13),
-    new THREE.Vector2(0.72, 0.34),
-    new THREE.Vector2(0.62, 0.78),
-    new THREE.Vector2(0.49, 1.15),
-    new THREE.Vector2(0.47, 1.32),
-    new THREE.Vector2(0.53, 1.4),
-  ];
-  const carafeGlass = new THREE.Mesh(
-    track(new THREE.LatheGeometry(carafePoints, 48)),
-    borosilicateGlassMat
-  );
-  carafeGlass.renderOrder = 6;
-  carafeGroup.add(carafeGlass);
-
-  // Clean flat borosilicate bottom disc (pure +Y normals, zero Z-fighting with scale pad)
-  const carafeBottomMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xdce8f4,
-      roughness: 0.08,
-      metalness: 0.02,
-      transparent: true,
-      opacity: isSoftwareGl ? 0.26 : 0.34,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      depthWrite: false,
-      side: THREE.FrontSide,
-    })
-  );
-  const carafeBottomDisc = new THREE.Mesh(
-    track(new THREE.CircleGeometry(0.55, 48)),
-    carafeBottomMat
-  );
-  carafeBottomDisc.rotation.x = -Math.PI / 2;
-  carafeBottomDisc.position.y = 0.016;
-  carafeBottomDisc.renderOrder = 5;
-  carafeGroup.add(carafeBottomDisc);
-
-  // Crisp circular thick-glass base bevel ring
-  const carafeBaseRing = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.555, 0.022, 14, 48)),
-    glassRimMat
-  );
-  carafeBaseRing.rotation.x = Math.PI / 2;
-  carafeBaseRing.position.y = 0.022;
-  carafeBaseRing.renderOrder = 6;
-  carafeGroup.add(carafeBaseRing);
-
-  const neckCollar = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.49, 0.035, 14, 36)),
-    brushedBrassMat
-  );
-  neckCollar.rotation.x = Math.PI / 2;
-  neckCollar.position.y = 1.24;
-  carafeGroup.add(neckCollar);
-
-  const carafeHandleCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.49, 1.18, 0),
-    new THREE.Vector3(-0.88, 1.12, 0),
-    new THREE.Vector3(-0.96, 0.68, 0),
-    new THREE.Vector3(-0.82, 0.32, 0),
-    new THREE.Vector3(-0.67, 0.28, 0),
-  ]);
-  const carafeHandle = new THREE.Mesh(
-    track(new THREE.TubeGeometry(carafeHandleCurve, 28, 0.048, 12, false)),
-    borosilicateGlassMat
-  );
-  carafeHandle.renderOrder = 6;
-  carafeGroup.add(carafeHandle);
-
   const markingsMat = track(
     new THREE.MeshBasicMaterial({
       map: textures.carafeScale,
@@ -558,65 +395,6 @@ export function buildBrewSceneRig(
       polygonOffsetUnits: -1,
     })
   );
-  // Conform 200-800 ml glass markings directly onto the curved carafe exterior
-  const markingsHeight = 1.152; // 0 ml @ y=0.032, 800 ml (v=0.8516) @ y=1.004
-  const markingsCenterY = 0.023 + markingsHeight / 2;
-  const markingsGeo = track(
-    new THREE.CylinderGeometry(1, 1, markingsHeight, 32, 12, true, -0.78, 1.56)
-  );
-  const mPos = markingsGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < mPos.count; i++) {
-    const vx = mPos.getX(i);
-    const vy = mPos.getY(i);
-    const vz = mPos.getZ(i);
-    const carafeY = markingsCenterY + vy;
-    const rad = carafeOuterRadiusAtY(carafeY) + 0.008;
-    mPos.setXYZ(i, vx * rad, vy, vz * rad);
-  }
-  mPos.needsUpdate = true;
-  markingsGeo.computeVertexNormals();
-
-  const markingsCyl = new THREE.Mesh(markingsGeo, markingsMat);
-  markingsCyl.position.y = markingsCenterY;
-  markingsCyl.renderOrder = 7;
-  carafeGroup.add(markingsCyl);
-
-  const carafeTopRim = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.525, 0.018, 12, 36)),
-    glassRimMat
-  );
-  carafeTopRim.rotation.x = Math.PI / 2;
-  carafeTopRim.position.y = 1.4;
-  carafeTopRim.renderOrder = 7;
-  carafeGroup.add(carafeTopRim);
-
-  const liquidPoints = [
-    new THREE.Vector2(0.53, 0.0),
-    new THREE.Vector2(0.64, 0.12),
-    new THREE.Vector2(0.67, 0.34),
-    new THREE.Vector2(0.59, 0.74),
-    new THREE.Vector2(0.49, 0.972),
-  ];
-  const coffeeLiquidMesh = new THREE.Mesh(
-    track(new THREE.LatheGeometry(liquidPoints, 44)),
-    brewedCoffeeMat
-  );
-  coffeeLiquidMesh.position.y = CARAFE_LIQUID_BASE_Y;
-  coffeeLiquidMesh.scale.set(1, 1, 1);
-  coffeeLiquidMesh.visible = false;
-  coffeeLiquidMesh.renderOrder = 2;
-  carafeGroup.add(coffeeLiquidMesh);
-
-  const coffeeMeniscusMesh = new THREE.Mesh(
-    track(new THREE.CircleGeometry(0.55, 36)),
-    coffeeMeniscusMat
-  );
-  coffeeMeniscusMesh.rotation.x = -Math.PI / 2;
-  coffeeMeniscusMesh.position.y = 0.06;
-  coffeeMeniscusMesh.visible = false;
-  coffeeMeniscusMesh.renderOrder = 3;
-  carafeGroup.add(coffeeMeniscusMesh);
-
   const rippleMat = track(
     new THREE.MeshBasicMaterial({
       color: 0xd99652,
@@ -633,455 +411,640 @@ export function buildBrewSceneRig(
   carafeRippleRing.position.y = 0.13;
   carafeRippleRing.visible = false;
   carafeRippleRing.renderOrder = 4;
-  carafeGroup.add(carafeRippleRing);
 
-  root.add(carafeGroup);
+  function buildCarafe() {
+    const carafeGroup = new THREE.Group();
+    carafeGroup.position.set(0, 0.305, -0.14);
+
+    // Open-bottom Lathe profile (no x=0 center pole!) prevents radial starburst normal pinching
+    const carafePoints = [
+      new THREE.Vector2(0.55, 0.015),
+      new THREE.Vector2(0.61, 0.045),
+      new THREE.Vector2(0.68, 0.13),
+      new THREE.Vector2(0.72, 0.34),
+      new THREE.Vector2(0.62, 0.78),
+      new THREE.Vector2(0.49, 1.15),
+      new THREE.Vector2(0.47, 1.32),
+      new THREE.Vector2(0.53, 1.4),
+    ];
+    const carafeGlass = new THREE.Mesh(
+      track(new THREE.LatheGeometry(carafePoints, 48)),
+      borosilicateGlassMat
+    );
+    carafeGlass.renderOrder = 6;
+    carafeGroup.add(carafeGlass);
+
+    // Clean flat borosilicate bottom disc (pure +Y normals, zero Z-fighting with scale pad)
+    const carafeBottomMat = track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xdce8f4,
+        roughness: 0.08,
+        metalness: 0.02,
+        transparent: true,
+        opacity: isLowPower ? 0.26 : 0.34,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+        depthWrite: false,
+        side: THREE.FrontSide,
+      })
+    );
+    const carafeBottomDisc = new THREE.Mesh(
+      track(new THREE.CircleGeometry(0.55, 48)),
+      carafeBottomMat
+    );
+    carafeBottomDisc.rotation.x = -Math.PI / 2;
+    carafeBottomDisc.position.y = 0.016;
+    carafeBottomDisc.renderOrder = 5;
+    carafeGroup.add(carafeBottomDisc);
+
+    // Crisp circular thick-glass base bevel ring
+    const carafeBaseRing = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.555, 0.022, 14, 48)),
+      glassRimMat
+    );
+    carafeBaseRing.rotation.x = Math.PI / 2;
+    carafeBaseRing.position.y = 0.022;
+    carafeBaseRing.renderOrder = 6;
+    carafeGroup.add(carafeBaseRing);
+
+    const neckCollar = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.49, 0.035, 14, 36)),
+      brushedBrassMat
+    );
+    neckCollar.rotation.x = Math.PI / 2;
+    neckCollar.position.y = 1.24;
+    carafeGroup.add(neckCollar);
+
+    const carafeHandleCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.49, 1.18, 0),
+      new THREE.Vector3(-0.88, 1.12, 0),
+      new THREE.Vector3(-0.96, 0.68, 0),
+      new THREE.Vector3(-0.82, 0.32, 0),
+      new THREE.Vector3(-0.67, 0.28, 0),
+    ]);
+    const carafeHandle = new THREE.Mesh(
+      track(new THREE.TubeGeometry(carafeHandleCurve, 28, 0.048, 12, false)),
+      borosilicateGlassMat
+    );
+    carafeHandle.renderOrder = 6;
+    carafeGroup.add(carafeHandle);
+
+    // Conform 200-800 ml glass markings directly onto the curved carafe exterior
+    const markingsHeight = 1.152; // 0 ml @ y=0.032, 800 ml (v=0.8516) @ y=1.004
+    const markingsCenterY = 0.023 + markingsHeight / 2;
+    const markingsGeo = track(
+      new THREE.CylinderGeometry(1, 1, markingsHeight, 32, 12, true, -0.78, 1.56)
+    );
+    const mPos = markingsGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < mPos.count; i++) {
+      const vx = mPos.getX(i);
+      const vy = mPos.getY(i);
+      const vz = mPos.getZ(i);
+      const carafeY = markingsCenterY + vy;
+      const rad = carafeOuterRadiusAtY(carafeY) + 0.008;
+      mPos.setXYZ(i, vx * rad, vy, vz * rad);
+    }
+    mPos.needsUpdate = true;
+    markingsGeo.computeVertexNormals();
+
+    const markingsCyl = new THREE.Mesh(markingsGeo, markingsMat);
+    markingsCyl.position.y = markingsCenterY;
+    markingsCyl.renderOrder = 7;
+    carafeGroup.add(markingsCyl);
+
+    const carafeTopRim = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.525, 0.018, 12, 36)),
+      glassRimMat
+    );
+    carafeTopRim.rotation.x = Math.PI / 2;
+    carafeTopRim.position.y = 1.4;
+    carafeTopRim.renderOrder = 7;
+    carafeGroup.add(carafeTopRim);
+
+    const coffeeLiquidMesh = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(1, 1, 1, LIQUID_RADIAL_SEGMENTS, LIQUID_HEIGHT_SEGMENTS, true)),
+      brewedCoffeeMat
+    );
+    coffeeLiquidMesh.position.y = CARAFE_LIQUID_BASE_Y;
+    coffeeLiquidMesh.scale.set(1, 1, 1);
+    coffeeLiquidMesh.visible = false;
+    coffeeLiquidMesh.renderOrder = 2;
+    carafeGroup.add(coffeeLiquidMesh);
+
+    const coffeeMeniscusMesh = new THREE.Mesh(
+      track(new THREE.CircleGeometry(0.55, 36)),
+      coffeeMeniscusMat
+    );
+    coffeeMeniscusMesh.rotation.x = -Math.PI / 2;
+    coffeeMeniscusMesh.position.y = 0.06;
+    coffeeMeniscusMesh.visible = false;
+    coffeeMeniscusMesh.renderOrder = 3;
+    carafeGroup.add(coffeeMeniscusMesh);
+
+    carafeGroup.add(carafeRippleRing);
+
+    root.add(carafeGroup);
+    const sourceSpout = addSpout(carafeGroup, carafeGlass, carafeTopRim, 0.53, 1.4, 0.03);
+    return { carafeGroup, coffeeLiquidMesh, coffeeMeniscusMesh, carafeRippleRing, sourceSpout,
+      sourceIce: addIceGroup(carafeGroup) };
+  }
 
   // ------------------------------------------------------------------
   // 3A. Composite Ceramic V60 Dripper (when equipment === 'v60')
   // ------------------------------------------------------------------
-  const dripperGroup = new THREE.Group();
-  dripperGroup.position.set(0, 1.69, -0.14);
-  dripperGroup.visible = equipment === 'v60';
+  function buildV60() {
+    const bloomFoamMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xc27e40,
+        roughness: 0.72,
+        metalness: 0.02,
+        transparent: true,
+        opacity: 0.88,
+      })
+    );
+    const dripperGroup = new THREE.Group();
+    dripperGroup.position.set(0, 1.69, -0.14);
 
-  const dripperFlange = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.6, 0.58, 0.06, 36)),
-    ceramicAlabasterMat
-  );
-  dripperFlange.position.y = 0.03;
-  dripperFlange.castShadow = true;
-  dripperFlange.receiveShadow = true;
-  dripperGroup.add(dripperFlange);
+    const dripperFlange = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.6, 0.58, 0.06, 36)),
+      ceramicAlabasterMat
+    );
+    dripperFlange.position.y = 0.03;
+    dripperFlange.castShadow = true;
+    dripperFlange.receiveShadow = true;
+    dripperGroup.add(dripperFlange);
 
-  const dripperAccentBand = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.59, 0.018, 12, 36)),
-    brushedBrassMat
-  );
-  dripperAccentBand.rotation.x = Math.PI / 2;
-  dripperAccentBand.position.y = 0.03;
-  dripperGroup.add(dripperAccentBand);
+    const dripperAccentBand = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.59, 0.018, 12, 36)),
+      brushedBrassMat
+    );
+    dripperAccentBand.rotation.x = Math.PI / 2;
+    dripperAccentBand.position.y = 0.03;
+    dripperGroup.add(dripperAccentBand);
 
-  const conePoints = [
-    new THREE.Vector2(0.14, 0.02),
-    new THREE.Vector2(0.24, 0.2),
-    new THREE.Vector2(0.45, 0.52),
-    new THREE.Vector2(0.68, 0.88),
-    new THREE.Vector2(0.74, 0.94),
-    new THREE.Vector2(0.69, 0.95),
-    new THREE.Vector2(0.41, 0.52),
-    new THREE.Vector2(0.19, 0.2),
-    new THREE.Vector2(0.11, 0.02),
-  ];
-  const dripperCone = new THREE.Mesh(
-    track(new THREE.LatheGeometry(conePoints, 40)),
-    ceramicAlabasterMat
-  );
-  dripperCone.castShadow = true;
-  dripperCone.receiveShadow = true;
-  dripperGroup.add(dripperCone);
+    const conePoints = [
+      new THREE.Vector2(0.14, 0.02),
+      new THREE.Vector2(0.24, 0.2),
+      new THREE.Vector2(0.45, 0.52),
+      new THREE.Vector2(0.68, 0.88),
+      new THREE.Vector2(0.74, 0.94),
+      new THREE.Vector2(0.69, 0.95),
+      new THREE.Vector2(0.41, 0.52),
+      new THREE.Vector2(0.19, 0.2),
+      new THREE.Vector2(0.11, 0.02),
+    ];
+    const dripperCone = new THREE.Mesh(
+      track(new THREE.LatheGeometry(conePoints, 40)),
+      ceramicAlabasterMat
+    );
+    dripperCone.castShadow = true;
+    dripperCone.receiveShadow = true;
+    dripperGroup.add(dripperCone);
 
-  const dripperTopRim = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.715, 0.015, 10, 36)),
-    brushedBrassMat
-  );
-  dripperTopRim.rotation.x = Math.PI / 2;
-  dripperTopRim.position.y = 0.945;
-  dripperGroup.add(dripperTopRim);
+    const dripperTopRim = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.715, 0.015, 10, 36)),
+      brushedBrassMat
+    );
+    dripperTopRim.rotation.x = Math.PI / 2;
+    dripperTopRim.position.y = 0.945;
+    dripperGroup.add(dripperTopRim);
 
-  const dripperHandleCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.62, 0.8, 0),
-    new THREE.Vector3(-0.92, 0.72, 0),
-    new THREE.Vector3(-0.92, 0.35, 0),
-    new THREE.Vector3(-0.48, 0.22, 0),
-  ]);
-  const dripperHandle = new THREE.Mesh(
-    track(new THREE.TubeGeometry(dripperHandleCurve, 24, 0.042, 10, false)),
-    ceramicAlabasterMat
-  );
-  dripperHandle.castShadow = true;
-  dripperGroup.add(dripperHandle);
+    const dripperHandleCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.62, 0.8, 0),
+      new THREE.Vector3(-0.92, 0.72, 0),
+      new THREE.Vector3(-0.92, 0.35, 0),
+      new THREE.Vector3(-0.48, 0.22, 0),
+    ]);
+    const dripperHandle = new THREE.Mesh(
+      track(new THREE.TubeGeometry(dripperHandleCurve, 24, 0.042, 10, false)),
+      ceramicAlabasterMat
+    );
+    dripperHandle.castShadow = true;
+    dripperGroup.add(dripperHandle);
 
-  const filterPoints = [
-    new THREE.Vector2(0.08, 0.06),
-    new THREE.Vector2(0.42, 0.55),
-    new THREE.Vector2(0.72, 1.05),
-  ];
-  const paperFilter = new THREE.Mesh(
-    track(new THREE.LatheGeometry(filterPoints, 32)),
-    paperFilterMat
-  );
-  dripperGroup.add(paperFilter);
+    const filterPoints = [
+      new THREE.Vector2(0.08, 0.06),
+      new THREE.Vector2(0.42, 0.55),
+      new THREE.Vector2(0.72, 1.05),
+    ];
+    const paperFilter = new THREE.Mesh(
+      track(new THREE.LatheGeometry(filterPoints, 32)),
+      paperFilterMat
+    );
+    dripperGroup.add(paperFilter);
 
-  const groundsBedMesh = new THREE.Mesh(
-    track(new THREE.SphereGeometry(0.43, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)),
-    groundsMat
-  );
-  groundsBedMesh.position.y = 0.53;
-  groundsBedMesh.scale.set(1, 0.04, 1);
-  groundsBedMesh.visible = false;
-  dripperGroup.add(groundsBedMesh);
+    const groundsBedMesh = new THREE.Mesh(
+      track(new THREE.SphereGeometry(0.43, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+      groundsMat
+    );
+    groundsBedMesh.position.y = 0.53;
+    groundsBedMesh.scale.set(1, 0.04, 1);
+    groundsBedMesh.visible = false;
+    dripperGroup.add(groundsBedMesh);
 
-  const bloomFoamRing = new THREE.Mesh(
-    track(new THREE.RingGeometry(0.14, 0.39, 32)),
-    bloomFoamMat
-  );
-  bloomFoamRing.rotation.x = -Math.PI / 2;
-  bloomFoamRing.position.y = 0.56;
-  bloomFoamRing.visible = false;
-  dripperGroup.add(bloomFoamRing);
+    const bloomFoamRing = new THREE.Mesh(
+      track(new THREE.RingGeometry(0.14, 0.39, 32)),
+      bloomFoamMat
+    );
+    bloomFoamRing.rotation.x = -Math.PI / 2;
+    bloomFoamRing.position.y = 0.56;
+    bloomFoamRing.visible = false;
+    dripperGroup.add(bloomFoamRing);
 
-  const bubbleGeo = track(new THREE.SphereGeometry(0.022, 8, 8));
-  const bubbleMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xd99b56,
-      emissive: 0x6b3a14,
-      emissiveIntensity: 0.22,
-      roughness: 0.28,
-      metalness: 0.05,
-      transparent: true,
-      opacity: 0.88,
-      clearcoat: 0.85,
-    })
-  );
-  const bloomBubblesInstanced = new THREE.InstancedMesh(
-    bubbleGeo,
-    bubbleMat,
-    BLOOM_BUBBLE_COUNT
-  );
-  bloomBubblesInstanced.frustumCulled = false;
-  bloomBubblesInstanced.renderOrder = 5;
-  bloomBubblesInstanced.visible = false;
-  dripperGroup.add(bloomBubblesInstanced);
+    const bubbleGeo = track(new THREE.SphereGeometry(0.022, 8, 8));
+    const bubbleMat = track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xd99b56,
+        emissive: 0x6b3a14,
+        emissiveIntensity: 0.22,
+        roughness: 0.28,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.88,
+        clearcoat: 0.85,
+      })
+    );
+    const bloomBubblesInstanced = track(new THREE.InstancedMesh(
+      bubbleGeo,
+      bubbleMat,
+      BLOOM_BUBBLE_COUNT
+    ));
+    bloomBubblesInstanced.frustumCulled = false;
+    bloomBubblesInstanced.renderOrder = 5;
+    bloomBubblesInstanced.visible = false;
+    dripperGroup.add(bloomBubblesInstanced);
 
-  root.add(dripperGroup);
+    root.add(dripperGroup);
+    return { equipment: 'v60' as const, dripperGroup, groundsBedMesh, bloomFoamRing, bloomBubblesInstanced };
+  }
 
   // ------------------------------------------------------------------
   // 3B. Composite Clever Coffee Dripper (8 parts, smoked-amber Tritan + valve + lid)
   // ------------------------------------------------------------------
-  const cleverGroup = new THREE.Group();
-  cleverGroup.position.set(-2.05, 0.06, -0.12);
-  cleverGroup.visible = equipment === 'clever';
+  function buildClever() {
+    // Smoked-Amber Tritan material for authentic Clever Coffee Dripper
+    const cleverTritanMat = track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x8d6748,
+        roughness: 0.14,
+        metalness: 0.04,
+        transmission: isLowPower ? 0 : 0.68,
+        transparent: true,
+        opacity: isLowPower ? 0.42 : 0.88,
+        ior: 1.49,
+        thickness: 0.28,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.1,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        forceSinglePass: true,
+      })
+    );
+    const cleverRimMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x5c3e26,
+        roughness: 0.32,
+        metalness: 0.12,
+      })
+    );
+    const valveSiliconeMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xb64b2a,
+        roughness: 0.62,
+        metalness: 0.05,
+      })
+    );
+    const cleverGroup = new THREE.Group();
+    cleverGroup.position.set(-2.05, 0.06, -0.12);
 
-  // Bottom skirt & seating ring that triggers the release valve when lowered onto carafe
-  const cleverBaseSkirt = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.46, 0.55, 0.24, 36, 1, true)),
-    cleverRimMat
-  );
-  cleverBaseSkirt.position.y = 0.12;
-  cleverBaseSkirt.castShadow = true;
-  cleverGroup.add(cleverBaseSkirt);
+    // Bottom skirt & seating ring that triggers the release valve when lowered onto carafe
+    const cleverBaseSkirt = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.46, 0.55, 0.24, 36, 1, true)),
+      cleverRimMat
+    );
+    cleverBaseSkirt.position.y = 0.12;
+    cleverBaseSkirt.castShadow = true;
+    cleverGroup.add(cleverBaseSkirt);
 
-  // Silicone bottom release valve ring (distinctive Clever detail)
-  const cleverValveRing = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.22, 0.24, 0.1, 24)),
-    valveSiliconeMat
-  );
-  cleverValveRing.position.y = 0.16;
-  cleverGroup.add(cleverValveRing);
+    // Silicone bottom release valve ring (distinctive Clever detail)
+    const cleverValveRing = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.22, 0.24, 0.1, 24)),
+      valveSiliconeMat
+    );
+    cleverValveRing.position.y = 0.16;
+    cleverGroup.add(cleverValveRing);
 
-  // Main Smoked-Amber Translucent Vessel (classic flat-bottomed trapezoidal Clever profile, no center pole)
-  const cleverBodyPts = [
-    new THREE.Vector2(0.22, 0.2),
-    new THREE.Vector2(0.42, 0.2),
-    new THREE.Vector2(0.56, 0.52),
-    new THREE.Vector2(0.7, 1.05),
-    new THREE.Vector2(0.74, 1.18),
-    new THREE.Vector2(0.69, 1.18),
-    new THREE.Vector2(0.64, 1.04),
-    new THREE.Vector2(0.5, 0.52),
-    new THREE.Vector2(0.36, 0.24),
-    new THREE.Vector2(0.22, 0.24),
-  ];
-  const cleverBody = new THREE.Mesh(
-    track(new THREE.LatheGeometry(cleverBodyPts, 44)),
-    cleverTritanMat
-  );
-  cleverBody.renderOrder = 6;
-  cleverGroup.add(cleverBody);
+    // Main Smoked-Amber Translucent Vessel (classic flat-bottomed trapezoidal Clever profile, no center pole)
+    const cleverBodyPts = [
+      new THREE.Vector2(0.22, 0.2),
+      new THREE.Vector2(0.42, 0.2),
+      new THREE.Vector2(0.56, 0.52),
+      new THREE.Vector2(0.7, 1.05),
+      new THREE.Vector2(0.74, 1.18),
+      new THREE.Vector2(0.69, 1.18),
+      new THREE.Vector2(0.64, 1.04),
+      new THREE.Vector2(0.5, 0.52),
+      new THREE.Vector2(0.36, 0.24),
+      new THREE.Vector2(0.22, 0.24),
+    ];
+    const cleverBody = new THREE.Mesh(
+      track(new THREE.LatheGeometry(cleverBodyPts, 44)),
+      cleverTritanMat
+    );
+    cleverBody.renderOrder = 6;
+    cleverGroup.add(cleverBody);
 
-  // Dark bronze top lip rim for crisp silhouette
-  const cleverTopLip = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.72, 0.025, 12, 36)),
-    cleverRimMat
-  );
-  cleverTopLip.rotation.x = Math.PI / 2;
-  cleverTopLip.position.y = 1.18;
-  cleverGroup.add(cleverTopLip);
+    // Dark bronze top lip rim for crisp silhouette
+    const cleverTopLip = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.72, 0.025, 12, 36)),
+      cleverRimMat
+    );
+    cleverTopLip.rotation.x = Math.PI / 2;
+    cleverTopLip.position.y = 1.18;
+    cleverGroup.add(cleverTopLip);
 
-  // Solid matte-black Clever side handle
-  const cleverHandleCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.68, 1.04, 0),
-    new THREE.Vector3(-1.02, 0.96, 0),
-    new THREE.Vector3(-1.02, 0.45, 0),
-    new THREE.Vector3(-0.56, 0.34, 0),
-  ]);
-  const cleverHandle = new THREE.Mesh(
-    track(new THREE.TubeGeometry(cleverHandleCurve, 24, 0.055, 12, false)),
-    matteBlackMat
-  );
-  cleverHandle.castShadow = true;
-  cleverGroup.add(cleverHandle);
+    // Solid matte-black Clever side handle
+    const cleverHandleCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.68, 1.04, 0),
+      new THREE.Vector3(-1.02, 0.96, 0),
+      new THREE.Vector3(-1.02, 0.45, 0),
+      new THREE.Vector3(-0.56, 0.34, 0),
+    ]);
+    const cleverHandle = new THREE.Mesh(
+      track(new THREE.TubeGeometry(cleverHandleCurve, 24, 0.055, 12, false)),
+      matteBlackMat
+    );
+    cleverHandle.castShadow = true;
+    cleverGroup.add(cleverHandle);
 
-  // Internal trapezoidal paper filter cone inside Clever
-  const cleverFilterPts = [
-    new THREE.Vector2(0.0, 0.25),
-    new THREE.Vector2(0.34, 0.25),
-    new THREE.Vector2(0.67, 1.24),
-  ];
-  const cleverPaperFilter = new THREE.Mesh(
-    track(new THREE.LatheGeometry(cleverFilterPts, 32)),
-    paperFilterMat
-  );
-  cleverGroup.add(cleverPaperFilter);
+    // Internal trapezoidal paper filter cone inside Clever
+    const cleverFilterPts = [
+      new THREE.Vector2(0.0, 0.25),
+      new THREE.Vector2(0.34, 0.25),
+      new THREE.Vector2(0.67, 1.24),
+    ];
+    const cleverPaperFilter = new THREE.Mesh(
+      track(new THREE.LatheGeometry(cleverFilterPts, 32)),
+      paperFilterMat
+    );
+    cleverGroup.add(cleverPaperFilter);
 
-  // Internal Clever Immersion Liquid Slurry (changes from hot water -> rich dark coffee!)
-  const cleverSlurryPts = [
-    new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.33, 0.0),
-    new THREE.Vector2(0.58, 0.72),
-  ];
-  const cleverSlurryMat = track(clearHotWaterMat.clone());
-  const cleverSlurryMesh = new THREE.Mesh(
-    track(new THREE.LatheGeometry(cleverSlurryPts, 32)),
-    cleverSlurryMat
-  );
-  cleverSlurryMesh.position.y = 0.26;
-  cleverSlurryMesh.scale.set(1, 0.001, 1);
-  cleverSlurryMesh.visible = false;
-  cleverSlurryMesh.renderOrder = 3;
-  cleverGroup.add(cleverSlurryMesh);
+    // Internal Clever Immersion Liquid Slurry (changes from hot water -> rich dark coffee!)
+    const cleverSlurryPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.33, 0.0),
+      new THREE.Vector2(0.58, 0.72),
+    ];
+    const cleverSlurryMat = track(clearHotWaterMat.clone());
+    const cleverSlurryMesh = new THREE.Mesh(
+      track(new THREE.LatheGeometry(cleverSlurryPts, 32)),
+      cleverSlurryMat
+    );
+    cleverSlurryMesh.position.y = 0.26;
+    cleverSlurryMesh.scale.set(1, 0.001, 1);
+    cleverSlurryMesh.visible = false;
+    cleverSlurryMesh.renderOrder = 3;
+    cleverGroup.add(cleverSlurryMesh);
 
-  const cleverSlurrySurfaceMat = track(clearHotWaterMat.clone());
-  const cleverSlurrySurface = new THREE.Mesh(
-    track(new THREE.CircleGeometry(0.57, 32)),
-    cleverSlurrySurfaceMat
-  );
-  cleverSlurrySurface.rotation.x = -Math.PI / 2;
-  cleverSlurrySurface.position.y = 0.96;
-  cleverSlurrySurface.visible = false;
-  cleverSlurrySurface.renderOrder = 4;
-  cleverGroup.add(cleverSlurrySurface);
+    const cleverSlurrySurfaceMat = track(clearHotWaterMat.clone());
+    const cleverSlurrySurface = new THREE.Mesh(
+      track(new THREE.CircleGeometry(0.57, 32)),
+      cleverSlurrySurfaceMat
+    );
+    cleverSlurrySurface.rotation.x = -Math.PI / 2;
+    cleverSlurrySurface.position.y = 0.96;
+    cleverSlurrySurface.visible = false;
+    cleverSlurrySurface.renderOrder = 4;
+    cleverGroup.add(cleverSlurrySurface);
 
-  // Floating Coffee Grounds Crust atop water in Clever
-  const cleverGroundsCrust = new THREE.Mesh(
-    track(new THREE.CircleGeometry(0.55, 32)),
-    groundsMat
-  );
-  cleverGroundsCrust.rotation.x = -Math.PI / 2;
-  cleverGroundsCrust.position.y = 0.975;
-  cleverGroundsCrust.visible = false;
-  cleverGroundsCrust.renderOrder = 5;
-  cleverGroup.add(cleverGroundsCrust);
+    // Floating Coffee Grounds Crust atop water in Clever
+    const cleverGroundsCrust = new THREE.Mesh(
+      track(new THREE.CircleGeometry(0.55, 32)),
+      groundsMat
+    );
+    cleverGroundsCrust.rotation.x = -Math.PI / 2;
+    cleverGroundsCrust.position.y = 0.975;
+    cleverGroundsCrust.visible = false;
+    cleverGroundsCrust.renderOrder = 5;
+    cleverGroup.add(cleverGroundsCrust);
 
-  // Animated Clever Immersion Lid (closes cleanly during Steep, parks to side when open)
-  const cleverLidGroup = new THREE.Group();
-  const cleverLidDisc = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.75, 0.73, 0.06, 36)),
-    cleverRimMat
-  );
-  cleverLidDisc.castShadow = true;
-  cleverLidGroup.add(cleverLidDisc);
-  const cleverLidKnob = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.11, 0.14, 0.1, 24)),
-    walnutWoodMat
-  );
-  cleverLidKnob.position.y = 0.08;
-  cleverLidGroup.add(cleverLidKnob);
-  cleverLidGroup.position.set(0, 1.24, 0);
-  cleverGroup.add(cleverLidGroup);
+    // Animated Clever Immersion Lid (closes cleanly during Steep, parks to side when open)
+    const cleverLidGroup = new THREE.Group();
+    const cleverLidDisc = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.75, 0.73, 0.06, 36)),
+      cleverRimMat
+    );
+    cleverLidDisc.castShadow = true;
+    cleverLidGroup.add(cleverLidDisc);
+    const cleverLidKnob = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.11, 0.14, 0.1, 24)),
+      walnutWoodMat
+    );
+    cleverLidKnob.position.y = 0.08;
+    cleverLidGroup.add(cleverLidKnob);
+    cleverLidGroup.position.set(0, 1.24, 0);
+    cleverGroup.add(cleverLidGroup);
 
-  root.add(cleverGroup);
+    root.add(cleverGroup);
+    return { equipment: 'clever' as const, cleverGroup, cleverLidGroup, cleverSlurryMesh, cleverSlurrySurface, cleverGroundsCrust };
+  }
 
   // ------------------------------------------------------------------
   // 3C. Composite French Press (9 parts, borosilicate beaker + frame + animated mesh plunger)
   // ------------------------------------------------------------------
-  const frenchPressGroup = new THREE.Group();
-  frenchPressGroup.position.set(0, 0.29, -0.14);
-  frenchPressGroup.visible = equipment === 'frenchpress';
+  function buildFrenchPress() {
+    const frenchPressGroup = new THREE.Group();
+    frenchPressGroup.position.set(0, 0.29, -0.14);
 
-  // Matte-black metal base cradle
-  const fpBase = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.68, 0.71, 0.18, 40)),
-    matteBlackMat
-  );
-  fpBase.position.y = 0.09;
-  fpBase.castShadow = true;
-  fpBase.receiveShadow = true;
-  frenchPressGroup.add(fpBase);
+    // Matte-black metal base cradle
+    const fpBase = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.68, 0.71, 0.18, 40)),
+      matteBlackMat
+    );
+    fpBase.position.y = 0.09;
+    fpBase.castShadow = true;
+    fpBase.receiveShadow = true;
+    frenchPressGroup.add(fpBase);
 
-  // Brass lower accent ring
-  const fpBrassBase = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.69, 0.018, 12, 36)),
-    brushedBrassMat
-  );
-  fpBrassBase.rotation.x = Math.PI / 2;
-  fpBrassBase.position.y = 0.18;
-  frenchPressGroup.add(fpBrassBase);
+    // Brass lower accent ring
+    const fpBrassBase = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.69, 0.018, 12, 36)),
+      brushedBrassMat
+    );
+    fpBrassBase.rotation.x = Math.PI / 2;
+    fpBrassBase.position.y = 0.18;
+    frenchPressGroup.add(fpBrassBase);
 
-  // Tall Cylindrical Borosilicate Glass Beaker
-  const fpGlass = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.64, 0.64, 1.82, 40, 12, true)),
-    borosilicateGlassMat
-  );
-  fpGlass.position.y = 1.08;
-  fpGlass.renderOrder = 6;
-  frenchPressGroup.add(fpGlass);
+    // Tall Cylindrical Borosilicate Glass Beaker
+    const fpGlass = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.64, 0.64, 1.82, 40, 12, true)),
+      borosilicateGlassMat
+    );
+    fpGlass.position.y = 1.08;
+    fpGlass.renderOrder = 6;
+    frenchPressGroup.add(fpGlass);
 
-  // Crisp top glass rim & pouring spout collar
-  const fpTopGlassRim = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.645, 0.018, 12, 36)),
-    glassRimMat
-  );
-  fpTopGlassRim.rotation.x = Math.PI / 2;
-  fpTopGlassRim.position.y = 1.99;
-  fpTopGlassRim.renderOrder = 7;
-  frenchPressGroup.add(fpTopGlassRim);
+    // Crisp top glass rim & pouring spout collar
+    const fpTopGlassRim = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.645, 0.018, 12, 36)),
+      glassRimMat
+    );
+    fpTopGlassRim.rotation.x = Math.PI / 2;
+    fpTopGlassRim.position.y = 1.99;
+    fpTopGlassRim.renderOrder = 7;
+    frenchPressGroup.add(fpTopGlassRim);
 
-  // Matte-black frame vertical struts & upper collar ring
-  const fpTopCollar = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.665, 0.032, 12, 36)),
-    matteBlackMat
-  );
-  fpTopCollar.rotation.x = Math.PI / 2;
-  fpTopCollar.position.y = 1.72;
-  frenchPressGroup.add(fpTopCollar);
+    // Matte-black frame vertical struts & upper collar ring
+    const fpTopCollar = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.665, 0.032, 12, 36)),
+      matteBlackMat
+    );
+    fpTopCollar.rotation.x = Math.PI / 2;
+    fpTopCollar.position.y = 1.72;
+    frenchPressGroup.add(fpTopCollar);
 
-  const fpStrutGeo = track(new THREE.BoxGeometry(0.05, 1.56, 0.04));
-  [-0.66, 0.66].forEach((sx) => {
-    const strut = new THREE.Mesh(fpStrutGeo, matteBlackMat);
-    strut.position.set(sx, 0.95, 0);
-    frenchPressGroup.add(strut);
-  });
+    const fpStrutGeo = track(new THREE.BoxGeometry(0.05, 1.56, 0.04));
+    [-0.66, 0.66].forEach((sx) => {
+      const strut = new THREE.Mesh(fpStrutGeo, matteBlackMat);
+      strut.position.set(sx, 0.95, 0);
+      frenchPressGroup.add(strut);
+    });
 
-  // Ergonomic curved French Press handle (-X side)
-  const fpHandleCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.67, 1.66, 0),
-    new THREE.Vector3(-1.12, 1.6, 0),
-    new THREE.Vector3(-1.16, 1.0, 0),
-    new THREE.Vector3(-1.06, 0.44, 0),
-    new THREE.Vector3(-0.68, 0.34, 0),
-  ]);
-  const fpHandle = new THREE.Mesh(
-    track(new THREE.TubeGeometry(fpHandleCurve, 28, 0.06, 12, false)),
-    rubberMat
-  );
-  fpHandle.castShadow = true;
-  frenchPressGroup.add(fpHandle);
+    // Ergonomic curved French Press handle (-X side)
+    const fpHandleCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.67, 1.66, 0),
+      new THREE.Vector3(-1.12, 1.6, 0),
+      new THREE.Vector3(-1.16, 1.0, 0),
+      new THREE.Vector3(-1.06, 0.44, 0),
+      new THREE.Vector3(-0.68, 0.34, 0),
+    ]);
+    const fpHandle = new THREE.Mesh(
+      track(new THREE.TubeGeometry(fpHandleCurve, 28, 0.06, 12, false)),
+      rubberMat
+    );
+    fpHandle.castShadow = true;
+    frenchPressGroup.add(fpHandle);
 
-  // Measurement ticks on French Press glass (200–800 ml, exact match to liquid y=0.19..1.61)
-  const fpMarkings = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.65, 0.65, 1.683, 32, 1, true, -0.75, 1.5)),
-    markingsMat
-  );
-  fpMarkings.position.y = 1.018;
-  fpMarkings.renderOrder = 7;
-  frenchPressGroup.add(fpMarkings);
+    // Measurement ticks on French Press glass (200–800 ml, exact match to liquid y=0.19..1.61)
+    const fpMarkings = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.65, 0.65, 1.683, 32, 1, true, -0.75, 1.5)),
+      markingsMat
+    );
+    fpMarkings.position.y = 1.018;
+    fpMarkings.renderOrder = 7;
+    frenchPressGroup.add(fpMarkings);
 
-  // Internal French Press Liquid (clear hot water -> dark rich coffee once grounds added)
-  const fpLiquidMat = track(clearHotWaterMat.clone());
-  const fpLiquidGeo = track(new THREE.CylinderGeometry(0.59, 0.59, 1.42, 36));
-  fpLiquidGeo.translate(0, 0.71, 0); // pivot at bottom y=0
-  const fpLiquidMesh = new THREE.Mesh(fpLiquidGeo, fpLiquidMat);
-  fpLiquidMesh.position.y = 0.19;
-  fpLiquidMesh.scale.set(1, 0.001, 1);
-  fpLiquidMesh.visible = false;
-  fpLiquidMesh.renderOrder = 2;
-  frenchPressGroup.add(fpLiquidMesh);
+    // Internal French Press Liquid (clear hot water -> dark rich coffee once grounds added)
+    const fpLiquidMat = track(clearHotWaterMat.clone());
+    const fpLiquidGeo = track(new THREE.CylinderGeometry(0.59, 0.59, 1.42, 36));
+    fpLiquidGeo.translate(0, 0.71, 0); // pivot at bottom y=0
+    const fpLiquidMesh = new THREE.Mesh(fpLiquidGeo, fpLiquidMat);
+    fpLiquidMesh.position.y = 0.19;
+    fpLiquidMesh.scale.set(1, 0.001, 1);
+    fpLiquidMesh.visible = false;
+    fpLiquidMesh.renderOrder = 2;
+    frenchPressGroup.add(fpLiquidMesh);
 
-  const fpMeniscusMat = track(clearHotWaterMat.clone());
-  const fpMeniscusMesh = new THREE.Mesh(
-    track(new THREE.CircleGeometry(0.59, 36)),
-    fpMeniscusMat
-  );
-  fpMeniscusMesh.rotation.x = -Math.PI / 2;
-  fpMeniscusMesh.position.y = 0.2;
-  fpMeniscusMesh.visible = false;
-  fpMeniscusMesh.renderOrder = 3;
-  frenchPressGroup.add(fpMeniscusMesh);
+    const fpMeniscusMat = track(clearHotWaterMat.clone());
+    const fpMeniscusMesh = new THREE.Mesh(
+      track(new THREE.CircleGeometry(0.59, 36)),
+      fpMeniscusMat
+    );
+    fpMeniscusMesh.rotation.x = -Math.PI / 2;
+    fpMeniscusMesh.position.y = 0.2;
+    fpMeniscusMesh.visible = false;
+    fpMeniscusMesh.renderOrder = 3;
+    frenchPressGroup.add(fpMeniscusMesh);
 
-  // Floating Coarse Coffee Grounds Crust (top during dosing/steep)
-  const fpCrustMesh = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.585, 0.585, 0.06, 36)),
-    groundsMat
-  );
-  fpCrustMesh.position.y = 1.58;
-  fpCrustMesh.visible = false;
-  fpCrustMesh.renderOrder = 4;
-  frenchPressGroup.add(fpCrustMesh);
+    // Floating Coarse Coffee Grounds Crust (top during dosing/steep)
+    const fpCrustMesh = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.585, 0.585, 0.06, 36)),
+      groundsMat
+    );
+    fpCrustMesh.position.y = 1.58;
+    fpCrustMesh.visible = false;
+    fpCrustMesh.renderOrder = 4;
+    frenchPressGroup.add(fpCrustMesh);
 
-  // Compressed Coffee Grounds Bed at bottom (visible after plunger presses down)
-  const fpBottomGrounds = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.585, 0.585, 0.14, 36)),
-    groundsMat
-  );
-  fpBottomGrounds.position.y = 0.26;
-  fpBottomGrounds.visible = false;
-  fpBottomGrounds.renderOrder = 3;
-  frenchPressGroup.add(fpBottomGrounds);
+    // Compressed Coffee Grounds Bed at bottom (visible after plunger presses down)
+    const fpBottomGrounds = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.585, 0.585, 0.14, 36)),
+      groundsMat
+    );
+    fpBottomGrounds.position.y = 0.26;
+    fpBottomGrounds.visible = false;
+    fpBottomGrounds.renderOrder = 3;
+    frenchPressGroup.add(fpBottomGrounds);
 
-  // French Press Dome Lid + Animated Stainless Plunger Rod & Mesh Screen
-  const fpLidGroup = new THREE.Group();
-  fpLidGroup.position.set(0, 2.02, 0);
+    // French Press Dome Lid + Animated Stainless Plunger Rod & Mesh Screen
+    const fpLidGroup = new THREE.Group();
+    fpLidGroup.position.set(0, 2.02, 0);
 
-  const fpLidDome = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.62, 0.67, 0.14, 36)),
-    matteBlackMat
-  );
-  fpLidDome.castShadow = true;
-  fpLidGroup.add(fpLidDome);
+    const fpLidDome = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.62, 0.67, 0.14, 36)),
+      matteBlackMat
+    );
+    fpLidDome.castShadow = true;
+    fpLidGroup.add(fpLidDome);
 
-  const fpLidBrassCollar = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.11, 0.13, 0.08, 20)),
-    brushedBrassMat
-  );
-  fpLidBrassCollar.position.y = 0.1;
-  fpLidGroup.add(fpLidBrassCollar);
+    const fpLidBrassCollar = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.11, 0.13, 0.08, 20)),
+      brushedBrassMat
+    );
+    fpLidBrassCollar.position.y = 0.1;
+    fpLidGroup.add(fpLidBrassCollar);
 
-  // Sliding Plunger Sub-Group (moves along local Y: 0 = UP, -1.24 = PLUNGED DOWN)
-  const fpPlungerGroup = new THREE.Group();
-  const fpRod = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.028, 0.028, 1.78, 16)),
-    brushedSteelMat
-  );
-  fpRod.position.y = 0.05;
-  fpPlungerGroup.add(fpRod);
+    // Sliding Plunger Sub-Group (moves along local Y: 0 = UP, -1.24 = PLUNGED DOWN)
+    const fpPlungerGroup = new THREE.Group();
+    const fpRod = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.028, 0.028, 1.78, 16)),
+      brushedSteelMat
+    );
+    fpRod.position.y = 0.05;
+    fpPlungerGroup.add(fpRod);
 
-  const fpKnobStem = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.05, 0.06, 0.08, 18)),
-    brushedBrassMat
-  );
-  fpKnobStem.position.y = 0.94;
-  fpPlungerGroup.add(fpKnobStem);
+    const fpKnobStem = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.05, 0.06, 0.08, 18)),
+      brushedBrassMat
+    );
+    fpKnobStem.position.y = 0.94;
+    fpPlungerGroup.add(fpKnobStem);
 
-  const fpPlungerKnob = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.15, 0.12, 0.13, 24)),
-    walnutWoodMat
-  );
-  fpPlungerKnob.position.y = 1.03;
-  fpPlungerKnob.castShadow = true;
-  fpPlungerGroup.add(fpPlungerKnob);
+    const fpPlungerKnob = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.15, 0.12, 0.13, 24)),
+      walnutWoodMat
+    );
+    fpPlungerKnob.position.y = 1.03;
+    fpPlungerKnob.castShadow = true;
+    fpPlungerGroup.add(fpPlungerKnob);
 
-  // Fine Metal Mesh Plunger Disc + Spiral Retainer Plate inside glass cylinder
-  const fpMeshScreen = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.57, 0.57, 0.035, 36)),
-    brushedSteelMat
-  );
-  fpMeshScreen.position.y = -0.82;
-  fpMeshScreen.renderOrder = 4;
-  fpPlungerGroup.add(fpMeshScreen);
+    // Fine Metal Mesh Plunger Disc + Spiral Retainer Plate inside glass cylinder
+    const fpMeshScreen = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.57, 0.57, 0.035, 36)),
+      brushedSteelMat
+    );
+    fpMeshScreen.position.y = -0.82;
+    fpMeshScreen.renderOrder = 4;
+    fpPlungerGroup.add(fpMeshScreen);
 
-  const fpMeshRing = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.56, 0.025, 10, 36)),
-    brushedBrassMat
-  );
-  fpMeshRing.rotation.x = Math.PI / 2;
-  fpMeshRing.position.y = -0.82;
-  fpPlungerGroup.add(fpMeshRing);
+    const fpMeshRing = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.56, 0.025, 10, 36)),
+      brushedBrassMat
+    );
+    fpMeshRing.rotation.x = Math.PI / 2;
+    fpMeshRing.position.y = -0.82;
+    fpPlungerGroup.add(fpMeshRing);
 
-  fpLidGroup.add(fpPlungerGroup);
-  frenchPressGroup.add(fpLidGroup);
+    fpLidGroup.add(fpPlungerGroup);
+    frenchPressGroup.add(fpLidGroup);
 
-  root.add(frenchPressGroup);
+    root.add(frenchPressGroup);
+    const sourceSpout = addSpout(frenchPressGroup, fpGlass, fpTopGlassRim, 0.645, 1.99, 0.16);
+    frenchPressGroup.add(carafeRippleRing);
+    return { equipment: 'frenchpress' as const, frenchPressGroup, fpLidGroup, fpPlungerGroup,
+      fpLiquidMesh, fpMeniscusMesh, fpCrustMesh, fpBottomGrounds, fpRipple: carafeRippleRing,
+      sourceSpout, sourceIce: addIceGroup(frenchPressGroup) };
+  }
 
   // ------------------------------------------------------------------
   // 4. Composite Matte-Black Gooseneck Kettle (8 parts)
@@ -1262,9 +1225,6 @@ export function buildBrewSceneRig(
     group.add(marker);
     return marker;
   }
-  const carafeSpoutMarker = addSpout(carafeGroup, carafeGlass, carafeTopRim, 0.53, 1.4, 0.03);
-  const fpSpoutMarker = addSpout(frenchPressGroup, fpGlass, fpTopGlassRim, 0.645, 1.99, 0.16);
-
   const iceGeo = track(new RoundedBoxGeometry(0.185, 0.17, 0.185, 1, 0.03));
   const cupIceGeo = track(new RoundedBoxGeometry(0.165, 0.165, 0.165, 1, 0.026));
   const iceMat = track(new THREE.MeshPhysicalMaterial({
@@ -1280,12 +1240,8 @@ export function buildBrewSceneRig(
     flatShading: true,
   }));
   function addIceGroup(parent: THREE.Group, geo: THREE.BufferGeometry = iceGeo) {
-    const group = new THREE.Group();
-    for (let i = 0; i < MAX_ICE_CUBES; i++) {
-      const cube = new THREE.Mesh(geo, iceMat);
-      cube.rotation.set(0.14 * Math.sin(i), i * 2.4, 0.18 * Math.cos(i));
-      group.add(cube);
-    }
+    const group = track(new THREE.InstancedMesh(geo, iceMat, MAX_ICE_CUBES));
+    group.frustumCulled = false;
     group.visible = false;
     parent.add(group);
     return group;
@@ -1405,12 +1361,6 @@ export function buildBrewSceneRig(
   cup1.group.position.set(CUP_PAIR_POS[1].x, 0, CUP_PAIR_POS[1].z);
   const servingCups: [ServingCupRig, ServingCupRig] = [cup0, cup1];
 
-  const fpRipple = carafeRippleRing.clone();
-  fpRipple.material = track(rippleMat.clone());
-  frenchPressGroup.add(fpRipple);
-
-  const carafeIceGroup = addIceGroup(carafeGroup, iceGeo);
-  const fpIceGroup = addIceGroup(frenchPressGroup, iceGeo);
   const fallingIceInstanced = track(new THREE.InstancedMesh(iceGeo, iceMat, MAX_ICE_CUBES));
   fallingIceInstanced.visible = false;
   fallingIceInstanced.frustumCulled = false;
@@ -1429,9 +1379,10 @@ export function buildBrewSceneRig(
       clearcoat: 1.0,
     })
   );
-  const dripInstanced = new THREE.InstancedMesh(dropGeo, dropMat, DROPLET_COUNT);
+  const dripInstanced = track(new THREE.InstancedMesh(dropGeo, dropMat, DROPLET_COUNT));
   dripInstanced.frustumCulled = false;
   dripInstanced.renderOrder = 4;
+  dripInstanced.visible = false;
   root.add(dripInstanced);
 
   // ------------------------------------------------------------------
@@ -1445,13 +1396,14 @@ export function buildBrewSceneRig(
       metalness: 0.02,
     })
   );
-  const groundsInstanced = new THREE.InstancedMesh(
+  const groundsInstanced = track(new THREE.InstancedMesh(
     grainGeo,
     grainMat,
     GROUNDS_PARTICLE_COUNT
-  );
+  ));
   groundsInstanced.frustumCulled = false;
   groundsInstanced.renderOrder = 8;
+  groundsInstanced.visible = false;
   root.add(groundsInstanced);
 
   // ------------------------------------------------------------------
@@ -1464,12 +1416,13 @@ export function buildBrewSceneRig(
       transparent: true,
       opacity: 0.62,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     })
   );
-  const steamInstanced = new THREE.InstancedMesh(steamGeo, steamMat, STEAM_COUNT);
+  const steamInstanced = track(new THREE.InstancedMesh(steamGeo, steamMat, STEAM_COUNT));
   steamInstanced.frustumCulled = false;
   steamInstanced.renderOrder = 9;
+  steamInstanced.visible = false;
   root.add(steamInstanced);
 
   // ------------------------------------------------------------------
@@ -1667,37 +1620,19 @@ export function buildBrewSceneRig(
 
   root.add(vinylGroup);
 
+  const brewer = equipment === 'frenchpress' ? buildFrenchPress()
+    : equipment === 'clever' ? { ...buildCarafe(), ...buildClever() }
+    : { ...buildCarafe(), ...buildV60() };
   return {
     root,
-    equipment,
+    ...brewer,
     scaleGroup,
-    carafeGroup,
-    coffeeLiquidMesh,
-    coffeeMeniscusMesh,
-    carafeRippleRing,
-    dripperGroup,
-    groundsBedMesh,
-    bloomFoamRing,
-    bloomBubblesInstanced,
-    cleverGroup,
-    cleverLidGroup,
-    cleverSlurryMesh,
-    cleverSlurrySurface,
-    cleverGroundsCrust,
-    frenchPressGroup,
-    fpLidGroup,
-    fpPlungerGroup,
-    fpLiquidMesh,
-    fpMeniscusMesh,
-    fpCrustMesh,
-    fpBottomGrounds,
     kettleGroup,
     spoutTipMarker,
     dosingCupGroup,
     dosingLipMarker,
     waterStreamMesh, coffeeStreamMesh,
-    servingCups, fpRipple,
-    carafeSpoutMarker, fpSpoutMarker, carafeIceGroup, fpIceGroup, fallingIceInstanced,
+    servingCups, fallingIceInstanced,
     dripInstanced,
     groundsInstanced,
     steamInstanced,

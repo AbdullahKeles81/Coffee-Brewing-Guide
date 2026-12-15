@@ -1,6 +1,6 @@
-import { MAX_BODY_BYTES, parseVaultAchievements, type PartialPourSequenceMap, type VaultSyncPayload, validateSyncPayload } from './validation.ts';
+import { MAX_BODY_BYTES, parseVaultAchievements, type VaultSyncPayload, validateSyncPayload } from './validation.ts';
 import { hashVaultKey, normalizeVaultKey } from './vaultCrypto.ts';
-import type { AchievementState, BrewEquipmentKind, BrewLogEntry, DripperMethod, PourSequence, Recipe, RoastProfile } from '../src/types/brew.ts';
+import type { AchievementState } from '../src/types/brew.ts';
 import { evaluateAchievements, mergeAchievementStates } from '../src/lib/achievements.ts';
 
 interface VaultRow {
@@ -24,7 +24,11 @@ interface SequenceRow {
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
+  return jsonTextResponse(JSON.stringify(body), status);
+}
+
+function jsonTextResponse(body: string, status = 200): Response {
+  return new Response(body, {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
@@ -259,16 +263,10 @@ function buildUpsertStatements(
   return stmts;
 }
 
-function parseJsonRows<T>(rows: PayloadRow[]): T[] {
-  const items: T[] = [];
-  for (const row of rows) {
-    try {
-      items.push(JSON.parse(row.payload_json) as T);
-    } catch {
-      // Skip malformed row gracefully
-    }
-  }
-  return items;
+// D1 filters malformed rows with json_valid before we splice stored JSON into
+// the response. In particular, never materialize large photo strings as JS objects.
+function jsonArray(rows: PayloadRow[]): string {
+  return '[' + rows.map(row => row.payload_json).join(',') + ']';
 }
 
 function readVaultAchievements(json: string): AchievementState | undefined {
@@ -278,6 +276,9 @@ function readVaultAchievements(json: string): AchievementState | undefined {
     return undefined;
   }
 }
+
+const ACHIEVEMENT_CAS =
+  'UPDATE vaults SET achievements_json = ?, updated_at = ? WHERE id = ? AND achievements_json = ? RETURNING id';
 
 async function mergeVaultAchievements(
   db: Env['DB'], vaultId: string, incoming: AchievementState, now: Date,
@@ -290,9 +291,9 @@ async function mergeVaultAchievements(
     const remote = readVaultAchievements(row.achievements_json);
     const { state, changedComparedToRemote } = mergeAchievementStates(incoming, remote, now);
     if (remote && !changedComparedToRemote) return state;
-    const updated = await db.prepare(
-      'UPDATE vaults SET achievements_json = ?, updated_at = ? WHERE id = ? AND achievements_json = ? RETURNING id',
-    ).bind(JSON.stringify(state), now.toISOString(), vaultId, row.achievements_json).first<{ id: string }>();
+    const updated = await db.prepare(ACHIEVEMENT_CAS)
+      .bind(JSON.stringify(state), now.toISOString(), vaultId, row.achievements_json)
+      .first<{ id: string }>();
     if (updated) return state;
   }
   throw new Error('achievement_sync_conflict');
@@ -371,13 +372,13 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       env.DB.prepare(
         'SELECT id, lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, achievements_json, updated_at FROM vaults WHERE id = ?'
       ).bind(vaultId),
-      env.DB.prepare('SELECT payload_json FROM roasts WHERE vault_id = ? AND deleted_at IS NULL').bind(vaultId),
-      env.DB.prepare('SELECT payload_json FROM drippers WHERE vault_id = ? AND deleted_at IS NULL').bind(vaultId),
-      env.DB.prepare('SELECT payload_json FROM recipes WHERE vault_id = ? AND deleted_at IS NULL').bind(vaultId),
+      env.DB.prepare('SELECT payload_json FROM roasts WHERE vault_id = ? AND deleted_at IS NULL AND json_valid(payload_json)').bind(vaultId),
+      env.DB.prepare('SELECT payload_json FROM drippers WHERE vault_id = ? AND deleted_at IS NULL AND json_valid(payload_json)').bind(vaultId),
+      env.DB.prepare('SELECT payload_json FROM recipes WHERE vault_id = ? AND deleted_at IS NULL AND json_valid(payload_json)').bind(vaultId),
       env.DB.prepare(
-        'SELECT payload_json FROM brew_logs WHERE vault_id = ? AND deleted_at IS NULL ORDER BY created_at DESC'
+        'SELECT payload_json FROM brew_logs WHERE vault_id = ? AND deleted_at IS NULL AND json_valid(payload_json) ORDER BY created_at DESC'
       ).bind(vaultId),
-      env.DB.prepare('SELECT equipment, payload_json FROM pour_sequences WHERE vault_id = ?').bind(vaultId),
+      env.DB.prepare('SELECT equipment, payload_json FROM pour_sequences WHERE vault_id = ? AND json_valid(payload_json)').bind(vaultId),
     ]);
 
     const vaultRow = (results[0].results[0] as unknown as VaultRow | undefined) ?? null;
@@ -385,14 +386,8 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       return jsonResponse({ error: 'vault_not_found' }, 404);
     }
 
-    const pourSequences: PartialPourSequenceMap = {};
-    for (const row of results[5].results as unknown as SequenceRow[]) {
-      try {
-        pourSequences[row.equipment as BrewEquipmentKind] = JSON.parse(row.payload_json) as PourSequence;
-      } catch {
-        // Skip malformed sequence
-      }
-    }
+    const sequences = (results[5].results as unknown as SequenceRow[])
+      .map(row => `${JSON.stringify(row.equipment)}:${row.payload_json}`);
 
     let selectedRecipes: Record<string, string> | undefined;
     if (vaultRow.selected_recipes_json) {
@@ -407,7 +402,7 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     }
 
     const achievements = readVaultAchievements(vaultRow.achievements_json);
-    return jsonResponse({
+    const metadata = JSON.stringify({
       ok: true,
       updatedAt: vaultRow.updated_at,
       ...(achievements ? { achievements } : {}),
@@ -418,17 +413,17 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
         activeDripperId: vaultRow.active_dripper_id || 'v60',
         ...(selectedRecipes ? { selectedRecipes } : {}),
       },
-      roasts: parseJsonRows<RoastProfile>(results[1].results as unknown as PayloadRow[]),
-      drippers: parseJsonRows<DripperMethod>(results[2].results as unknown as PayloadRow[]),
-      recipes: parseJsonRows<Recipe>(results[3].results as unknown as PayloadRow[]),
-      logs: parseJsonRows<BrewLogEntry>(results[4].results as unknown as PayloadRow[]),
-      pourSequences,
     });
+    const collections = ['roasts', 'drippers', 'recipes', 'logs'].map((name, i) =>
+      `"${name}":${jsonArray(results[i + 1].results as unknown as PayloadRow[])}`
+    );
+    collections.push(`"pourSequences":{${sequences.join(',')}}`);
+    return jsonTextResponse(`${metadata.slice(0, -1)},${collections.join(',')}}`);
   }
 
   if (pathname === '/api/sync' && method === 'PUT') {
     const existing = await env.DB.prepare(
-      'SELECT lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json FROM vaults WHERE id = ?'
+      'SELECT lang, temp_unit, active_roast_id, active_dripper_id, selected_recipes_json, achievements_json FROM vaults WHERE id = ?'
     ).bind(vaultId).first<VaultRow>();
     if (!existing) return jsonResponse({ error: 'vault_not_found' }, 404);
 
@@ -444,7 +439,8 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
     const now = new Date().toISOString();
     const { prefs, achievements, replaceAll } = validated.data;
     const resetAchievements = replaceAll && achievements !== undefined;
-    const initialAchievements = resetAchievements ? evaluateAchievements(achievements, new Date(now)).state : undefined;
+    let mergedAchievements: AchievementState | undefined;
+    let casIndex = -1;
     const stmts = buildUpsertStatements(env.DB, vaultId, validated.data, now);
     const selected = JSON.stringify(prefs.selectedRecipes ?? {});
     const writePrefs = replaceAll || (validated.data.prefsChanged !== false && (
@@ -459,13 +455,27 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       ).bind(prefs.lang, prefs.tempUnit, prefs.activeRoastId, prefs.activeDripperId, selected, now, vaultId));
     }
     if (resetAchievements) {
+      mergedAchievements = evaluateAchievements(achievements, new Date(now)).state;
       stmts.push(env.DB.prepare('UPDATE vaults SET achievements_json = ? WHERE id = ?')
-        .bind(JSON.stringify(initialAchievements), vaultId));
+        .bind(JSON.stringify(mergedAchievements), vaultId));
+    } else if (achievements) {
+      const remote = readVaultAchievements(existing.achievements_json);
+      const merged = mergeAchievementStates(achievements, remote, new Date(now));
+      mergedAchievements = merged.state;
+      if (!remote || merged.changedComparedToRemote) {
+        casIndex = stmts.length;
+        stmts.push(env.DB.prepare(ACHIEVEMENT_CAS)
+          .bind(JSON.stringify(merged.state), now, vaultId, existing.achievements_json));
+      }
     }
     if (stmts.length) {
       const results = await env.DB.batch(stmts);
-      // Identical retries should not even touch the vault metadata.
-      if (!writePrefs && results.some(({ meta }) => meta.changes > 0)) {
+      const casUpdated = casIndex >= 0 && results[casIndex].results.length > 0;
+      if (casIndex >= 0 && !casUpdated && achievements) {
+        mergedAchievements = await mergeVaultAchievements(env.DB, vaultId, achievements, new Date(now));
+      }
+      // Prefs and successful achievement writes already update the timestamp.
+      if (!writePrefs && !casUpdated && results.some(({ meta }) => meta.changes > 0)) {
         await env.DB.prepare('UPDATE vaults SET updated_at = ? WHERE id = ? AND updated_at < ?')
           .bind(now, vaultId, now).run();
       }
@@ -475,9 +485,6 @@ async function handleApiRequest(request: Request, env: Env): Promise<Response> {
       recipes: validated.data.recipes.length,
       logs: validated.data.logs.length,
     });
-    const mergedAchievements = achievements && !resetAchievements
-      ? await mergeVaultAchievements(env.DB, vaultId, achievements, new Date(now))
-      : initialAchievements;
     return jsonResponse({
       ok: true,
       updatedAt: now,

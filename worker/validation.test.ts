@@ -1,4 +1,4 @@
-import { test, onTestFinished } from 'vitest';
+import { test, onTestFinished, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
@@ -380,4 +380,55 @@ test('resending an identical snapshot writes zero D1 rows, including vault metad
   const before = changes();
   assert.equal((await request('sync', 'PUT', payload)).status, 200);
   assert.equal(changes(), before);
+});
+
+test('GET preserves raw stored JSON and skips malformed rows, including broken objects', async () => {
+  const { request, sqlite } = setupVault();
+  const roasts = ['raw', 'broken', 'missing'].map(id => ({ id, name: id }));
+  assert.equal((await request('vault', 'POST', { ...emptyVaultPayload, roasts })).status, 201);
+  const update = sqlite.prepare('UPDATE roasts SET payload_json = ? WHERE id = ?');
+  const raw = '{ "id" : "raw", "photoUrl": "data:image/jpeg;base64,' + 'A'.repeat(100_000) + '" }';
+  update.run(raw, 'raw');
+  update.run('{"id":}', 'broken');
+  update.run('not JSON', 'missing');
+  const addSequence = sqlite.prepare(
+    "INSERT INTO pour_sequences (vault_id, equipment, payload_json, updated_at) SELECT id, ?, ?, updated_at FROM vaults"
+  );
+  addSequence.run('v60', '{ "steps" : [] }');
+  addSequence.run('clever', '{invalid}');
+  const response = await request('sync', 'GET');
+  const text = await response.text();
+  assert.ok(text.includes(raw));
+  assert.ok(text.includes('{ "steps" : [] }'));
+  assert.deepEqual(JSON.parse(text).pourSequences, { v60: { steps: [] } });
+  assert.deepEqual(JSON.parse(text).roasts, [JSON.parse(raw)]);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+});
+
+test('PUT batches the achievement CAS with row writes and only retries a real miss', async () => {
+  const { request, env, sqlite } = setupVault();
+  const achievements = createEmptyAchievementState();
+  await request('vault', 'POST', { ...emptyVaultPayload, achievements });
+  const prepare = vi.spyOn(env.DB, 'prepare');
+  const batch = vi.spyOn(env.DB, 'batch');
+  achievements.counters.stickerDownloads = 2;
+  const payload = { ...emptyVaultPayload, achievements, roasts: [{ id: 'a', name: 'A' }] };
+  assert.equal((await request('sync', 'PUT', payload)).status, 200);
+  assert.equal(batch.mock.calls.length, 1);
+  assert.equal(batch.mock.calls[0][0].length, 2);
+  assert.match(prepare.mock.calls[0][0], /selected_recipes_json, achievements_json FROM vaults/);
+  assert.ok(!prepare.mock.calls.some(([sql]) => sql.startsWith('SELECT achievements_json')));
+  const other = createEmptyAchievementState();
+  other.counters.customRecipesBuilt = 3;
+  const runBatch = env.DB.batch.bind(env.DB);
+  batch.mockImplementationOnce(statements => {
+    sqlite.prepare('UPDATE vaults SET achievements_json = ?').run(JSON.stringify(other));
+    return runBatch(statements);
+  });
+  achievements.counters.stickerDownloads++;
+  const response = await request('sync', 'PUT', payload);
+  const { counters } = (await response.json<{ achievements: AchievementState }>()).achievements;
+  assert.equal(counters.customRecipesBuilt, 3);
+  assert.equal(counters.stickerDownloads, 3);
+  assert.equal(prepare.mock.calls.filter(([sql]) => sql.startsWith('SELECT achievements_json')).length, 1);
 });

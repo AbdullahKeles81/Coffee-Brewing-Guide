@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { DESIGN_ASSETS } from '../data/assets.ts';
 import { normalizeEquipmentKind, parseDosePair } from '../lib/brewMath.ts';
 import { resolvePourSequence, summarizePourSequenceCompact } from '../lib/pourSequences.ts';
+import { compressImageFileToDataUrl } from '../lib/imageCompress.ts';
 import { exportStickerToImage } from '../lib/stickerCanvas.ts';
 import { getLocalizedRecipeFields } from '../lib/baristaGuides.ts';
 import { Icon } from './Icon.tsx';
@@ -60,11 +61,23 @@ export function StickerStudioModal({
   const initialPhoto = defaultPhoto || DESIGN_ASSETS.beansCupping;
   const [photoSrc, setPhotoSrc] = useState<string>(initialPhoto);
   const [hasUploadedCustomPhoto, setHasUploadedCustomPhoto] = useState(false);
+  const photoVersion = useRef(0);
+  const previewPhoto = useRef<HTMLImageElement>(null);
+  const [processingPhoto, setProcessingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState(false);
   const [exportedState, setExportedState] = useState<boolean>(false);
 
-  useEffect(() => {
-    setPhotoSrc(defaultPhoto || DESIGN_ASSETS.beansCupping);
+  const selectPreset = (src: string) => {
+    photoVersion.current++;
+    setPhotoSrc(src);
     setHasUploadedCustomPhoto(false);
+    setProcessingPhoto(false);
+    setPhotoError(false);
+  };
+
+  useEffect(() => {
+    selectPreset(defaultPhoto || DESIGN_ASSETS.beansCupping);
+    return () => { photoVersion.current++; };
   }, [defaultPhoto]);
 
   const hasCustomDefaultPhoto =
@@ -97,17 +110,25 @@ export function StickerStudioModal({
   const targetWater = parsedDose?.water ?? (equipKind === 'v60' ? 300 : 266.66);
   const pourSummary = summarizePourSequenceCompact(resolvedSequence, targetWater, lang);
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      if (typeof ev.target?.result === 'string') {
-        setPhotoSrc(ev.target.result);
-        setHasUploadedCustomPhoto(true);
-      }
-    };
-    reader.readAsDataURL(file);
+    e.target.value = '';
+    const version = ++photoVersion.current;
+    setProcessingPhoto(true);
+    setPhotoError(false);
+    try {
+      const src = await compressImageFileToDataUrl(file, {
+        maxEdge: 1000, quality: 0.86, maxDataUrlLength: 800_000,
+      });
+      if (version !== photoVersion.current) return;
+      setPhotoSrc(src);
+      setHasUploadedCustomPhoto(true);
+    } catch {
+      if (version === photoVersion.current) setPhotoError(true);
+    } finally {
+      if (version === photoVersion.current) setProcessingPhoto(false);
+    }
   };
 
   const handleDownload = async () => {
@@ -125,6 +146,7 @@ export function StickerStudioModal({
       notes: safeNotes,
       pourSummary,
       photoSrc,
+      previewPhoto: hasUploadedCustomPhoto ? previewPhoto.current : null,
       template,
       format,
       layout,
@@ -184,6 +206,7 @@ export function StickerStudioModal({
               {/* Coffee Photo + Title & Tasting Notes */}
               <div className="flex items-center gap-2.5 my-1">
                 <img
+                  ref={previewPhoto}
                   src={photoSrc}
                   alt={safeOrigin}
                   referrerPolicy="no-referrer"
@@ -282,6 +305,7 @@ export function StickerStudioModal({
             >
               <div className="relative w-full h-[142px] rounded-sm overflow-hidden bg-surface-container shrink-0">
                 <img
+                  ref={previewPhoto}
                   src={photoSrc}
                   alt={safeOrigin}
                   referrerPolicy="no-referrer"
@@ -334,6 +358,7 @@ export function StickerStudioModal({
               </div>
               <div className="flex items-center gap-3 my-1">
                 <img
+                  ref={previewPhoto}
                   src={photoSrc}
                   alt={safeOrigin}
                   referrerPolicy="no-referrer"
@@ -533,12 +558,13 @@ export function StickerStudioModal({
                 className="hidden"
                 onChange={handlePhotoUpload}
               />
+              {photoError && <span role="alert" className="text-sm text-error">{t.stickerPhotoError}</span>}
               {hasCustomDefaultPhoto && defaultPhoto && (
                 <button
                   type="button"
                   data-testid="sticker-coffee-photo-preset"
                   aria-label="Use selected coffee photo"
-                  onClick={() => setPhotoSrc(defaultPhoto)}
+                  onClick={() => selectPreset(defaultPhoto)}
                   className={`w-8 h-8 rounded-md overflow-hidden border ${
                     photoSrc === defaultPhoto
                       ? 'border-secondary ring-2 ring-secondary/30'
@@ -556,7 +582,7 @@ export function StickerStudioModal({
               <button
                 type="button"
                 aria-label="Use cupping beans photo"
-                onClick={() => setPhotoSrc(DESIGN_ASSETS.beansCupping)}
+                onClick={() => selectPreset(DESIGN_ASSETS.beansCupping)}
                 className={`w-8 h-8 rounded-md overflow-hidden border ${
                   photoSrc === DESIGN_ASSETS.beansCupping
                     ? 'border-secondary ring-2 ring-secondary/30'
@@ -573,7 +599,7 @@ export function StickerStudioModal({
               <button
                 type="button"
                 aria-label="Use gooseneck pour photo"
-                onClick={() => setPhotoSrc(DESIGN_ASSETS.kettlePour)}
+                onClick={() => selectPreset(DESIGN_ASSETS.kettlePour)}
                 className={`w-8 h-8 rounded-md overflow-hidden border ${
                   photoSrc === DESIGN_ASSETS.kettlePour
                     ? 'border-secondary ring-2 ring-secondary/30'
@@ -609,6 +635,7 @@ export function StickerStudioModal({
 
           <button
             type="button"
+            disabled={processingPhoto}
             onClick={handleDownload}
             className="w-full h-11 rounded-xl bg-primary text-on-primary text-[14px] font-semibold flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.99] transition-all"
           >

@@ -954,6 +954,7 @@ export function ActiveBrewSessionView({
                 onUnavailable={fallbackTo2D}
                 equipment={equipment}
                 visualPhase={visualPhase}
+                paused={hasStarted && !isRunning && !isComplete}
                 activeStageKind={activeStep?.stageKind}
                 vesselState={vesselState}
                 milestones={milestones}

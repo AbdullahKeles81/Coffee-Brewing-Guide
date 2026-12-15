@@ -5,25 +5,31 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { BrewMusicController } from './lib/brewMusicPlayer.ts';
 import App from './App.tsx';
 import { INITIAL_DRIPPERS, INITIAL_LOGS, INITIAL_RECIPES, INITIAL_ROASTS } from './data/initialData.ts';
-import { generateVaultKey, saveStoredVaultKey } from './lib/cloudSync.ts';
+import { generateVaultKey, readPendingEdits, readPendingDeletes, saveStoredVaultKey } from './lib/cloudSync.ts';
 import { createEmptyAchievementState } from './lib/achievements.ts';
 import { TRANSLATIONS } from './i18n/translations.ts';
 
-async function mountApp(delayPull?: Promise<void>) {
+async function mountApp(delayPull?: Promise<void>, acceptWrites = false) {
   vi.useFakeTimers();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('scrollTo', () => {});
   const requests: RequestInit[] = [];
+  const remote = {
+    prefs: { lang: 'en', tempUnit: 'C', activeRoastId: INITIAL_ROASTS[0].id, activeDripperId: 'v60', selectedRecipes: {} },
+    roasts: INITIAL_ROASTS, drippers: INITIAL_DRIPPERS, recipes: INITIAL_RECIPES, logs: INITIAL_LOGS,
+    achievements: createEmptyAchievementState(),
+  };
   vi.stubGlobal('fetch', async (_path: string, init: RequestInit) => {
     requests.push(init);
     if (init.method === 'GET') await delayPull;
-    if (init.method === 'PUT') return Response.json({ error: 'vault_not_found' }, { status: 404 });
+    if (!acceptWrites && init.method === 'PUT') return Response.json({ error: 'vault_not_found' }, { status: 404 });
+    if (init.method === 'PUT') return Response.json({
+      ok: true, updatedAt: new Date().toISOString(), achievements: JSON.parse(String(init.body)).achievements,
+    });
     return Response.json({
       ok: true,
       updatedAt: new Date().toISOString(),
-      prefs: { lang: 'en', tempUnit: 'C', activeRoastId: INITIAL_ROASTS[0].id, activeDripperId: 'v60', selectedRecipes: {} },
-      roasts: INITIAL_ROASTS, drippers: INITIAL_DRIPPERS, recipes: INITIAL_RECIPES, logs: INITIAL_LOGS,
-      achievements: createEmptyAchievementState(),
+      ...remote,
     });
   });
   const container = document.createElement('div');
@@ -44,7 +50,11 @@ async function mountApp(delayPull?: Promise<void>) {
     await act(async () => button.click());
   };
   const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-  return { container, requests, click, flush };
+  const reload = async () => {
+    await act(async () => root.render(null));
+    await act(async () => root.render(<StrictMode><App /></StrictMode>));
+  };
+  return { container, requests, click, flush, reload, remote };
 }
 
 test('StrictMode loads a stored vault once, omits hydration writes and displays a PUT 404', async () => {
@@ -114,4 +124,170 @@ test('a late initial pull cannot overwrite an edit made before the first debounc
   await flush();
   expect(requests.map((request) => request.method)).toEqual(['GET', 'PUT']);
   expect(JSON.parse(String(requests[1].body)).prefs.lang).toBe('tr');
+});
+
+function setOnline(initial: boolean) {
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(initial);
+  onTestFinished(() => { online.mockRestore(); });
+  return (value: boolean) => online.mockReturnValue(value);
+}
+
+test.each(['en', 'tr'] as const)('reset requires explicit confirmation and warns connected users (%s)', async lang => {
+  saveStoredVaultKey(generateVaultKey());
+  const { container, requests, click, flush } = await mountApp(undefined, true);
+  if (lang === 'tr') await click('TR');
+  await flush();
+  requests.length = 0;
+  const t = TRANSLATIONS[lang];
+  await click(t.baristaProfile);
+  await click(t.resetDemoDataBtn);
+  const dialog = container.querySelector('[role="alertdialog"]')!;
+  expect(dialog.textContent).toContain(t.resetConfirmBody);
+  expect(dialog.textContent).toContain(t.resetCloudWarning);
+  await click(t.cancel);
+  await flush();
+  expect(requests).toHaveLength(0);
+  await click(t.resetDemoDataBtn);
+  await click(t.resetConfirmBtn);
+  await flush();
+  expect(requests.map(r => r.method)).toEqual(['PUT']);
+  expect(JSON.parse(String(requests[0].body))).toMatchObject({ replaceAll: true, achievements: createEmptyAchievementState() });
+  expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+});
+
+test('local reset omits the cloud warning and Escape preserves personal data', async () => {
+  localStorage.setItem('drip_ratio_logs_v1', '[]');
+  const { container, click } = await mountApp();
+  const t = TRANSLATIONS.en;
+  await click(t.baristaProfile);
+  await click(t.resetDemoDataBtn);
+  const dialog = container.querySelector('[role="alertdialog"]')!;
+  expect(dialog.textContent).not.toContain(t.resetCloudWarning);
+  await act(async () => { dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  expect(localStorage.getItem('drip_ratio_logs_v1')).toBe('[]');
+  await click(t.resetDemoDataBtn);
+  await click(t.resetConfirmBtn);
+  expect(JSON.parse(localStorage.getItem('drip_ratio_logs_v1')!)).toHaveLength(INITIAL_LOGS.length);
+});
+
+test('an offline log, deletion and preference survive a reload before debounce and merge with another device', async () => {
+  const online = setOnline(false);
+  saveStoredVaultKey(generateVaultKey());
+  const { requests, click, flush, reload, remote } = await mountApp(undefined, true);
+  const t = TRANSLATIONS.en;
+  await click(t.navLog);
+  await click(t.deleteEntry + ' ' + INITIAL_LOGS[0].coffeeName);
+  await click(t.logNewBrew);
+  await click(t.saveLogEntry);
+  await click('TR');
+  expect(requests).toHaveLength(0);
+  const dirty = readPendingEdits()!;
+  expect(dirty.ids.logs).toHaveLength(1);
+  expect(readPendingDeletes().logs).toEqual([INITIAL_LOGS[0].id]);
+  remote.logs = [{ ...INITIAL_LOGS[1], id: 'remote' }, INITIAL_LOGS[0]];
+  remote.prefs.tempUnit = 'F';
+  online(true);
+  await reload();
+  await flush();
+  expect(requests.map(r => r.method)).toEqual(['GET', 'PUT']);
+  const body = JSON.parse(String(requests[1].body));
+  expect(body.prefs).toMatchObject({ lang: 'tr', tempUnit: 'F' });
+  expect(body.logs).toHaveLength(1);
+  expect(body.logs[0].id).toBe(dirty.ids.logs[0]);
+  expect(body.deletedIds.logs).toEqual([INITIAL_LOGS[0].id]);
+  expect(JSON.parse(localStorage.getItem('drip_ratio_logs_v1')!).map((l: { id: string }) => l.id))
+    .toEqual([dirty.ids.logs[0], 'remote']);
+  expect(readPendingEdits()).toBeNull();
+  expect(readPendingDeletes().logs).toEqual([]);
+});
+
+test('Sync Now pulls without echoing clean rows and merges unsent edits before PUT', async () => {
+  saveStoredVaultKey(generateVaultKey());
+  const { requests, click, flush, remote } = await mountApp(undefined, true);
+  remote.logs = [{ ...INITIAL_LOGS[1], id: 'otherDevice' }];
+  await click(TRANSLATIONS.en.baristaProfile);
+  await click(TRANSLATIONS.en.cloudSyncSyncNowBtn);
+  await flush();
+  expect(requests.map(r => r.method)).toEqual(['GET', 'GET']);
+  expect(localStorage.getItem('drip_ratio_logs_v1')).toContain('otherDevice');
+  await click('TR');
+  remote.prefs.tempUnit = 'F';
+  remote.logs = [];
+  await click(TRANSLATIONS.tr.cloudSyncSyncNowBtn);
+  await flush();
+  expect(requests.map(r => r.method)).toEqual(['GET', 'GET', 'GET', 'PUT']);
+  expect(JSON.parse(String(requests[3].body))).toMatchObject({
+    logs: [], recipes: [], drippers: [], roasts: [], prefs: { lang: 'tr', tempUnit: 'F' },
+  });
+  expect(localStorage.getItem('drip_ratio_logs_v1')).toBe('[]');
+});
+
+test('a confirmed offline reset survives restart and a rejected write until reconnect', async () => {
+  const online = setOnline(false);
+  saveStoredVaultKey(generateVaultKey());
+  const { requests, click, reload, remote } = await mountApp();
+  await click(TRANSLATIONS.en.baristaProfile);
+  await click(TRANSLATIONS.en.resetDemoDataBtn);
+  await click(TRANSLATIONS.en.resetConfirmBtn);
+  await reload();
+  remote.logs = [{ ...INITIAL_LOGS[0], id: 'stale' }];
+  remote.achievements.counters.totalRealBrews = 99;
+  online(true);
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(requests.map(r => r.method)).toEqual(['GET', 'PUT']);
+  const body = JSON.parse(String(requests[1].body));
+  expect(body.replaceAll).toBe(true);
+  expect(body.achievements.counters.totalRealBrews).toBe(0);
+  expect(body.logs).toHaveLength(INITIAL_LOGS.length);
+  expect(readPendingEdits()?.replaceAll).toBe(true);
+  await click(TRANSLATIONS.en.baristaProfile);
+  await click(TRANSLATIONS.en.cloudSyncDisconnectBtn);
+  expect(readPendingEdits()).toBeNull();
+});
+
+test('a failed offline recipe upload stays queued across restarts and only pushes the edited row', async () => {
+  const online = setOnline(false);
+  saveStoredVaultKey(generateVaultKey());
+  const { requests, container, click, reload, remote } = await mountApp();
+  await click(TRANSLATIONS.en.navRecipes);
+  const adjust = container.querySelector<HTMLButtonElement>('[aria-label^="Decrease score for"]')!;
+  await act(async () => adjust.click());
+  const [id] = readPendingEdits()!.ids.recipes;
+  const edited = INITIAL_RECIPES.find(row => row.id === id)!;
+  const other = INITIAL_RECIPES.find(row => row.id !== id)!;
+  remote.recipes = remote.recipes.map(row => row.id === other.id ? { ...row, title: 'Remote change' } : row);
+  online(true);
+  await reload();
+  expect(requests.map(r => r.method)).toEqual(['GET', 'PUT']);
+  const body = JSON.parse(String(requests[1].body));
+  expect(body.recipes).toHaveLength(1);
+  expect(body.recipes[0]).toMatchObject({ id: edited.id, points: edited.points - 0.5 });
+  expect(localStorage.getItem('drip_ratio_recipes_v2')).toContain('Remote change');
+  expect(readPendingEdits()?.ids.recipes).toEqual([id]);
+  await reload();
+  expect(JSON.parse(String(requests[3].body)).recipes).toEqual(body.recipes);
+});
+
+test('an acknowledgement cannot clear a newer edit that arrived during a PUT', async () => {
+  saveStoredVaultKey(generateVaultKey());
+  const { click, flush } = await mountApp(undefined, true);
+  let finish!: () => void;
+  const delayed = new Promise<void>(resolve => { finish = resolve; });
+  const writes: RequestInit[] = [];
+  vi.stubGlobal('fetch', async (_path: string, init: RequestInit) => {
+    writes.push(init);
+    await delayed;
+    return Response.json({ ok: true, updatedAt: new Date().toISOString() });
+  });
+  await click('TR');
+  await flush();
+  await click(TRANSLATIONS.tr.navLog);
+  await click(TRANSLATIONS.tr.logNewBrew);
+  await click(TRANSLATIONS.tr.saveLogEntry);
+  await act(async () => finish());
+  expect(readPendingEdits()?.ids.logs).toHaveLength(1);
+  await flush();
+  expect(writes).toHaveLength(2);
+  expect(JSON.parse(String(writes[1].body)).logs).toHaveLength(1);
+  expect(readPendingEdits()).toBeNull();
 });

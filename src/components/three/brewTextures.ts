@@ -16,7 +16,7 @@ export interface BrewProceduralTextures {
   dispose: () => void;
 }
 
-export function createBrewProceduralTextures(maxAnisotropy: number): BrewProceduralTextures {
+function drawStaticCanvases() {
   // 1. Warm Oak Countertop Albedo & Bump
   const woodCanvas = document.createElement('canvas');
   woodCanvas.width = 512;
@@ -51,32 +51,25 @@ export function createBrewProceduralTextures(maxAnisotropy: number): BrewProcedu
     wbCtx.stroke();
   }
 
-  const woodAlbedo = new THREE.CanvasTexture(woodCanvas);
-  woodAlbedo.colorSpace = THREE.SRGBColorSpace;
-  woodAlbedo.wrapS = THREE.RepeatWrapping;
-  woodAlbedo.wrapT = THREE.RepeatWrapping;
-  woodAlbedo.repeat.set(3, 3);
-  woodAlbedo.anisotropy = maxAnisotropy;
-
-  const woodBump = new THREE.CanvasTexture(woodBumpCanvas);
-  woodBump.wrapS = THREE.RepeatWrapping;
-  woodBump.wrapT = THREE.RepeatWrapping;
-  woodBump.repeat.set(3, 3);
-
   // 2. Coffee Grounds Texture & Bump
   const gCanvas = document.createElement('canvas');
   gCanvas.width = 256;
   gCanvas.height = 256;
   const gCtx = gCanvas.getContext('2d')!;
-  gCtx.fillStyle = '#3b2416';
-  gCtx.fillRect(0, 0, 256, 256);
-
+  const color = gCtx.createImageData(256, 256);
   const gbCanvas = document.createElement('canvas');
   gbCanvas.width = 256;
   gbCanvas.height = 256;
   const gbCtx = gbCanvas.getContext('2d')!;
-  gbCtx.fillStyle = '#808080';
-  gbCtx.fillRect(0, 0, 256, 256);
+  const bump = gbCtx.createImageData(256, 256);
+  const paint = (index: number, rgb: number, height: number) => {
+    color.data[index] = rgb >> 16;
+    color.data[index + 1] = (rgb >> 8) & 255;
+    color.data[index + 2] = rgb & 255;
+    bump.data[index] = bump.data[index + 1] = bump.data[index + 2] = height;
+    color.data[index + 3] = bump.data[index + 3] = 255;
+  };
+  for (let i = 0; i < color.data.length; i += 4) paint(i, 0x3b2416, 128);
 
   // Deterministic pseudo-random specks for realistic coffee bed
   let seed = 1337;
@@ -89,24 +82,16 @@ export function createBrewProceduralTextures(maxAnisotropy: number): BrewProcedu
     const y = rand() * 256;
     const r = 0.8 + rand() * 2.2;
     const shade = rand();
-    gCtx.fillStyle =
-      shade > 0.72 ? '#6e4223' : shade > 0.35 ? '#4a2b19' : '#26150c';
-    gCtx.beginPath();
-    gCtx.arc(x, y, r, 0, Math.PI * 2);
-    gCtx.fill();
-
-    const bv = Math.floor(85 + shade * 130);
-    gbCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
-    gbCtx.beginPath();
-    gbCtx.arc(x, y, r, 0, Math.PI * 2);
-    gbCtx.fill();
+    const rgb = shade > 0.72 ? 0x6e4223 : shade > 0.35 ? 0x4a2b19 : 0x26150c;
+    const height = Math.floor(85 + shade * 130);
+    for (let py = Math.max(0, Math.ceil(y - r)); py <= Math.min(255, y + r); py++) {
+      for (let px = Math.max(0, Math.ceil(x - r)); px <= Math.min(255, x + r); px++) {
+        if ((px - x) ** 2 + (py - y) ** 2 <= r * r) paint((py * 256 + px) * 4, rgb, height);
+      }
+    }
   }
-
-  const groundsAlbedo = new THREE.CanvasTexture(gCanvas);
-  groundsAlbedo.colorSpace = THREE.SRGBColorSpace;
-  groundsAlbedo.anisotropy = maxAnisotropy;
-
-  const groundsBump = new THREE.CanvasTexture(gbCanvas);
+  gCtx.putImageData(color, 0, 0);
+  gbCtx.putImageData(bump, 0, 0);
 
   // 3. Carafe & French Press 800 ml Measurement Markings
   const scaleCanvas = document.createElement('canvas');
@@ -143,10 +128,6 @@ export function createBrewProceduralTextures(maxAnisotropy: number): BrewProcedu
     sCtx.stroke();
   });
 
-  const carafeScale = new THREE.CanvasTexture(scaleCanvas);
-  carafeScale.colorSpace = THREE.SRGBColorSpace;
-  carafeScale.anisotropy = maxAnisotropy;
-
   // 4. Soft Radial Contact Shadow
   const shCanvas = document.createElement('canvas');
   shCanvas.width = 256;
@@ -158,7 +139,6 @@ export function createBrewProceduralTextures(maxAnisotropy: number): BrewProcedu
   grad.addColorStop(1, 'rgba(28, 22, 16, 0)');
   shCtx.fillStyle = grad;
   shCtx.fillRect(0, 0, 256, 256);
-  const contactShadow = new THREE.CanvasTexture(shCanvas);
 
   // 5. Soft Procedural Steam Puff
   const stCanvas = document.createElement('canvas');
@@ -171,6 +151,41 @@ export function createBrewProceduralTextures(maxAnisotropy: number): BrewProcedu
   stGrad.addColorStop(1, 'rgba(255, 250, 242, 0)');
   stCtx.fillStyle = stGrad;
   stCtx.fillRect(0, 0, 128, 128);
+
+  return { woodCanvas, woodBumpCanvas, gCanvas, gbCanvas, scaleCanvas, shCanvas, stCanvas };
+}
+
+// Share pixels across mounts. GPU objects and mutable displays belong to each renderer.
+let staticCanvases: ReturnType<typeof drawStaticCanvases> | undefined;
+
+export function createBrewProceduralTextures(maxAnisotropy: number): BrewProceduralTextures {
+  staticCanvases ??= drawStaticCanvases();
+  const { woodCanvas, woodBumpCanvas, gCanvas, gbCanvas, scaleCanvas, shCanvas, stCanvas } = staticCanvases;
+
+  const woodAlbedo = new THREE.CanvasTexture(woodCanvas);
+  woodAlbedo.colorSpace = THREE.SRGBColorSpace;
+  woodAlbedo.wrapS = THREE.RepeatWrapping;
+  woodAlbedo.wrapT = THREE.RepeatWrapping;
+  woodAlbedo.repeat.set(3, 3);
+  woodAlbedo.anisotropy = maxAnisotropy;
+
+  const woodBump = new THREE.CanvasTexture(woodBumpCanvas);
+  woodBump.wrapS = THREE.RepeatWrapping;
+  woodBump.wrapT = THREE.RepeatWrapping;
+  woodBump.repeat.set(3, 3);
+
+  const groundsAlbedo = new THREE.CanvasTexture(gCanvas);
+  groundsAlbedo.colorSpace = THREE.SRGBColorSpace;
+  groundsAlbedo.anisotropy = maxAnisotropy;
+
+  const groundsBump = new THREE.CanvasTexture(gbCanvas);
+
+  const carafeScale = new THREE.CanvasTexture(scaleCanvas);
+  carafeScale.colorSpace = THREE.SRGBColorSpace;
+  carafeScale.anisotropy = maxAnisotropy;
+
+  const contactShadow = new THREE.CanvasTexture(shCanvas);
+
   const steamPuff = new THREE.CanvasTexture(stCanvas);
   steamPuff.colorSpace = THREE.SRGBColorSpace;
 

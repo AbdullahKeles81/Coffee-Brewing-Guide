@@ -6,6 +6,7 @@ import {
   acknowledgeDeletes,
   buildCloudDelta,
   emptyPendingDeletes,
+  mergeCloudChanges,
   pushCloudVault,
   type CloudVaultSnapshot,
   generateVaultKey,
@@ -86,4 +87,29 @@ test('PUT retries only an achievement conflict, using the same delta', async () 
   assert.equal(JSON.parse(String(calls[0].body)).prefsChanged, false);
   await assert.rejects(pushCloudVault(generateVaultKey(), delta.snapshot), { code: 'vault_not_found', status: 404 });
   assert.equal(calls.length, 3);
+});
+
+test('merge gives pending edits and deletes priority while accepting clean remote changes and deletions', () => {
+  const local = structuredClone(original);
+  local.recipes[0].title = 'Locally edited';
+  local.roasts[0].name = 'Offline';
+  local.prefs.selectedRecipes = { v60: 'new' };
+  local.drippers.push({ ...local.drippers[0], id: 'custom' });
+  const remote = structuredClone(original);
+  remote.prefs.selectedRecipes = { clever: 'remote' };
+  remote.recipes[0].title = 'Concurrent edit';
+  remote.recipes[1].title = 'From cloud';
+  remote.logs = [];
+  const merged = mergeCloudChanges(remote, local, original, {
+    ...emptyPendingDeletes(), drippers: [local.drippers[0].id], recipes: [local.recipes[2].id],
+  });
+  assert.equal(merged.recipes[0].title, 'Locally edited');
+  assert.equal(merged.recipes[1].title, 'From cloud');
+  assert.equal(merged.recipes.some(r => r.id === local.recipes[2].id), false);
+  assert.deepEqual(merged.logs, []);
+  assert.deepEqual(merged.prefs.selectedRecipes, { clever: 'remote', v60: 'new' });
+  const { snapshot } = buildCloudDelta(merged, remote);
+  assert.deepEqual(snapshot.drippers.map(row => row.id), ['custom']);
+  assert.deepEqual(snapshot.recipes, [local.recipes[0]]);
+  assert.deepEqual(snapshot.roasts, [local.roasts[0]]);
 });
