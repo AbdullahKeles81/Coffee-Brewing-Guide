@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowRight,
   Award,
   Bookmark,
@@ -198,6 +199,8 @@ export function Icon({ name, size = 18, className = '', filled = false }: IconPr
       return <Link2 {...props} />;
     case 'link_off':
       return <Unlink {...props} />;
+    case 'warning':
+      return <AlertTriangle {...props} />;
     default:
       return <Coffee {...props} />;
   }

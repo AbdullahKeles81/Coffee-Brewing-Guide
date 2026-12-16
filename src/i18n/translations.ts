@@ -267,6 +267,9 @@ export interface Translations {
   cloudSyncErrorPhotoTooLarge: string;
   cloudSyncErrorPayloadTooLarge: string;
   cloudSyncErrorGeneric: string;
+  storageWarningBody: string;
+  storageWarningExportBtn: string;
+  storageWarningDismissBtn: string;
   // Coffee Manager
   addCoffeeBtn: string;
   editCoffeeBtn: string;
@@ -672,6 +675,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     cloudSyncErrorPayloadTooLarge:
       'Total cloud sync size exceeded the 1.5 MB limit. Try removing old photos or exporting JSON.',
     cloudSyncErrorGeneric: 'Could not reach cloud sync. Your data is safe locally.',
+    storageWarningBody:
+      'Browser storage is full — recent changes may be lost when you reload. Export a JSON backup or remove old photos.',
+    storageWarningExportBtn: 'Export JSON',
+    storageWarningDismissBtn: 'Dismiss',
     addCoffeeBtn: 'Add Coffee',
     editCoffeeBtn: 'Edit',
     deleteCoffeeBtn: 'Delete',
@@ -1088,6 +1095,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     cloudSyncErrorPayloadTooLarge:
       'Toplam bulut veri boyutu 1.5 MB sınırını aştı. Eski fotoğrafları azaltın veya JSON yedeği alın.',
     cloudSyncErrorGeneric: 'Bulut sunucusuna ulaşılamadı. Verileriniz cihazınızda güvende.',
+    storageWarningBody:
+      'Tarayıcı depolama alanı dolu — son değişiklikler sayfa yenilenince kaybolabilir. JSON yedeği indirin veya eski fotoğrafları azaltın.',
+    storageWarningExportBtn: 'JSON Yedeği İndir',
+    storageWarningDismissBtn: 'Kapat',
     addCoffeeBtn: 'Kahve Ekle',
     editCoffeeBtn: 'Düzenle',
     deleteCoffeeBtn: 'Sil',

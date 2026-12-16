@@ -178,11 +178,12 @@ export function readPendingDeletes(): CloudDeletedIds {
   }
 }
 
-export function savePendingDeletes(deletes: CloudDeletedIds): void {
+export function savePendingDeletes(deletes: CloudDeletedIds): boolean {
   try {
     window.localStorage.setItem(VAULT_STORAGE_KEYS.pendingDeletes, JSON.stringify(deletes));
+    return true;
   } catch {
-    // ignore
+    return false;
   }
 }
 
@@ -256,12 +257,228 @@ export async function sanitizeSnapshotForCloud(
   };
 }
 
+export const MAX_SYNC_CHUNK_BYTES = 1_000_000;
+export const SYNC_CHUNK_LIMITS = {
+  roasts: 100,
+  drippers: 50,
+  recipes: 200,
+  logs: 500,
+} as const;
+
+export type SyncPayloadChunk = {
+  prefs: CloudVaultPrefs;
+  prefsChanged?: boolean;
+  achievements?: AchievementState;
+  roasts: RoastProfile[];
+  drippers: DripperMethod[];
+  recipes: Recipe[];
+  logs: BrewLogEntry[];
+  pourSequences?: CloudPourSequenceMap;
+  deletedIds?: Partial<CloudDeletedIds>;
+  replaceAll?: boolean;
+  clearLegacyPourSequences?: boolean;
+};
+
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).byteLength;
+}
+
+function jsonByteLength(value: unknown): number {
+  return utf8ByteLength(JSON.stringify(value));
+}
+
+export function splitSyncPayload(
+  snapshot: CloudVaultSnapshot,
+  options?: {
+    deletedIds?: CloudDeletedIds;
+    prefsChanged?: boolean;
+    replaceAll?: boolean;
+    clearLegacyPourSequences?: boolean;
+    maxBytes?: number;
+    maxLogs?: number;
+  }
+): SyncPayloadChunk[] {
+  const maxBytes = Math.max(1, options?.maxBytes ?? MAX_SYNC_CHUNK_BYTES);
+  const maxLogs = Math.max(1, options?.maxLogs ?? SYNC_CHUNK_LIMITS.logs);
+  const del = options?.deletedIds;
+  const hasDeletes = Boolean(del && hasPendingDeletes(del));
+
+  const fullBody: SyncPayloadChunk = {
+    prefs: snapshot.prefs,
+    ...(snapshot.achievements !== undefined ? { achievements: snapshot.achievements } : {}),
+    roasts: snapshot.roasts,
+    drippers: snapshot.drippers,
+    recipes: snapshot.recipes,
+    logs: snapshot.logs,
+    ...(snapshot.pourSequences !== undefined ? { pourSequences: snapshot.pourSequences } : {}),
+    ...(options?.prefsChanged === false ? { prefsChanged: false } : {}),
+    ...(hasDeletes ? { deletedIds: del } : {}),
+    ...(options?.replaceAll ? { replaceAll: true } : {}),
+    ...(options?.clearLegacyPourSequences ? { clearLegacyPourSequences: true } : {}),
+  };
+
+  const countsWithinLimit =
+    snapshot.roasts.length <= SYNC_CHUNK_LIMITS.roasts &&
+    snapshot.drippers.length <= SYNC_CHUNK_LIMITS.drippers &&
+    snapshot.recipes.length <= SYNC_CHUNK_LIMITS.recipes &&
+    snapshot.logs.length <= maxLogs &&
+    (!del ||
+      (del.roasts.length <= SYNC_CHUNK_LIMITS.roasts &&
+        del.drippers.length <= SYNC_CHUNK_LIMITS.drippers &&
+        del.recipes.length <= SYNC_CHUNK_LIMITS.recipes &&
+        del.logs.length <= maxLogs));
+
+  if (countsWithinLimit && jsonByteLength(fullBody) <= maxBytes) {
+    return [fullBody];
+  }
+
+  const makeChunk = (isFirst: boolean): SyncPayloadChunk => ({
+    prefs: snapshot.prefs,
+    ...(isFirst && snapshot.achievements !== undefined ? { achievements: snapshot.achievements } : {}),
+    roasts: [],
+    drippers: [],
+    recipes: [],
+    logs: [],
+    ...(isFirst && snapshot.pourSequences !== undefined ? { pourSequences: snapshot.pourSequences } : {}),
+    ...(isFirst
+      ? options?.prefsChanged === false
+        ? { prefsChanged: false }
+        : {}
+      : { prefsChanged: false }),
+    ...(isFirst && options?.replaceAll ? { replaceAll: true } : {}),
+    ...(isFirst && options?.clearLegacyPourSequences ? { clearLegacyPourSequences: true } : {}),
+  });
+
+  const chunks: SyncPayloadChunk[] = [];
+  let current = makeChunk(true);
+  let currentBytes = jsonByteLength(current);
+  let currentItemCount = 0;
+
+  const flush = () => {
+    chunks.push(current);
+    current = makeChunk(false);
+    currentBytes = jsonByteLength(current);
+    currentItemCount = 0;
+  };
+
+  const collectionLimits: Array<[keyof CloudDeletedIds, number]> = [
+    ['roasts', SYNC_CHUNK_LIMITS.roasts],
+    ['drippers', SYNC_CHUNK_LIMITS.drippers],
+    ['recipes', SYNC_CHUNK_LIMITS.recipes],
+    ['logs', maxLogs],
+  ];
+
+  for (const [key, limit] of collectionLimits) {
+    for (const item of snapshot[key]) {
+      const itemBytes = utf8ByteLength(JSON.stringify(item));
+      const sep = current[key].length > 0 ? 1 : 0;
+      if (
+        currentItemCount > 0 &&
+        (current[key].length >= limit || currentBytes + sep + itemBytes > maxBytes)
+      ) {
+        flush();
+      }
+      const nextSep = current[key].length > 0 ? 1 : 0;
+      (current[key] as Array<typeof item>).push(item);
+      currentBytes += nextSep + itemBytes;
+      currentItemCount += 1;
+    }
+  }
+
+  if (hasDeletes && del) {
+    for (const [key, limit] of collectionLimits) {
+      for (const id of del[key]) {
+        const idBytes = utf8ByteLength(JSON.stringify(id));
+        const existingArr = current.deletedIds?.[key];
+        const existingLen = existingArr?.length ?? 0;
+        let wrapperDelta = 0;
+        if (!current.deletedIds) {
+          wrapperDelta =
+            utf8ByteLength(',"deletedIds":') + utf8ByteLength(JSON.stringify({ [key]: [] }));
+        } else if (!existingArr) {
+          wrapperDelta = 1 + utf8ByteLength(JSON.stringify(key)) + 3;
+        }
+        const sep = existingLen > 0 ? 1 : 0;
+        if (
+          currentItemCount > 0 &&
+          (existingLen >= limit || currentBytes + wrapperDelta + sep + idBytes > maxBytes)
+        ) {
+          flush();
+        }
+        if (!current.deletedIds) {
+          currentBytes +=
+            utf8ByteLength(',"deletedIds":') + utf8ByteLength(JSON.stringify({ [key]: [] }));
+          current.deletedIds = { [key]: [] };
+        } else if (!current.deletedIds[key]) {
+          currentBytes += 1 + utf8ByteLength(JSON.stringify(key)) + 3;
+          current.deletedIds[key] = [];
+        }
+        const arr = current.deletedIds![key]!;
+        const nextSep = arr.length > 0 ? 1 : 0;
+        arr.push(id);
+        currentBytes += nextSep + idBytes;
+        currentItemCount += 1;
+      }
+    }
+  }
+
+  chunks.push(current);
+  return chunks;
+}
+
+async function putSyncChunk(
+  vaultKey: string,
+  chunk: SyncPayloadChunk
+): Promise<{ ok: boolean; updatedAt: string; achievements?: AchievementState }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await requestVaultApi<{ ok: boolean; updatedAt: string; achievements?: AchievementState }>(
+        '/api/sync',
+        'PUT',
+        vaultKey,
+        chunk
+      );
+    } catch (error) {
+      if (
+        !(error instanceof CloudSyncError) ||
+        error.status !== 409 ||
+        error.code !== 'achievement_sync_conflict' ||
+        attempt >= 2
+      ) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
+    }
+  }
+}
+
 export async function createCloudVault(
   vaultKey: string,
   snapshot: CloudVaultSnapshot
 ): Promise<{ ok: boolean; updatedAt: string }> {
   const prepared = await sanitizeSnapshotForCloud(snapshot);
-  return requestVaultApi<{ ok: boolean; updatedAt: string }>('/api/vault', 'POST', vaultKey, prepared);
+  const chunks = splitSyncPayload(prepared);
+  const created = await requestVaultApi<{ ok: boolean; updatedAt: string }>(
+    '/api/vault',
+    'POST',
+    vaultKey,
+    chunks[0]
+  );
+  let updatedAt = created.updatedAt;
+  if (chunks.length > 1) {
+    try {
+      for (const chunk of chunks.slice(1)) {
+        const res = await putSyncChunk(vaultKey, chunk);
+        updatedAt = res.updatedAt;
+      }
+    } catch (err) {
+      await deleteCloudVault(vaultKey).catch(() => {});
+      throw err;
+    }
+  }
+  return { ok: true, updatedAt };
 }
 
 export async function fetchCloudVault(vaultKey: string): Promise<CloudSyncResponse> {
@@ -327,12 +544,12 @@ export function readPendingEdits(): PendingEdits | null {
 
 export function savePendingEdits(
   current: CloudVaultSnapshot, previous: CloudVaultSnapshot, replaceAll: boolean, clearLegacyPourSequences: boolean
-) {
+): boolean {
   const { snapshot, prefsChanged, hasChanges } = buildCloudDelta(current, previous);
   try {
     if (!hasChanges && !replaceAll && !clearLegacyPourSequences) {
       window.localStorage.removeItem(VAULT_STORAGE_KEYS.pendingEdits);
-      return;
+      return true;
     }
     const ids = emptyPendingDeletes();
     for (const key of Object.keys(ids) as (keyof CloudDeletedIds)[]) {
@@ -344,8 +561,10 @@ export function savePendingEdits(
       achievements: !!snapshot.achievements, replaceAll, clearLegacyPourSequences,
     };
     window.localStorage.setItem(VAULT_STORAGE_KEYS.pendingEdits, JSON.stringify(edits));
+    return true;
   } catch {
     // Keep the in-memory queue available when storage is unavailable.
+    return false;
   }
 }
 
@@ -419,24 +638,26 @@ export async function pushCloudVault(
   options?: { prefsChanged?: boolean; replaceAll?: boolean; clearLegacyPourSequences?: boolean }
 ): Promise<{ ok: boolean; updatedAt: string; achievements?: AchievementState }> {
   const prepared = await sanitizeSnapshotForCloud(snapshot);
-  const body = {
-    ...prepared,
-    ...(options?.prefsChanged === false ? { prefsChanged: false } : {}),
-    ...(deletedIds && hasPendingDeletes(deletedIds) ? { deletedIds } : {}),
-    ...(options?.replaceAll ? { replaceAll: true } : {}),
-    ...(options?.clearLegacyPourSequences ? { clearLegacyPourSequences: true } : {}),
-  };
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await requestVaultApi<{ ok: boolean; updatedAt: string; achievements?: AchievementState }>(
-        '/api/sync', 'PUT', vaultKey, body
-      );
-    } catch (error) {
-      if (!(error instanceof CloudSyncError) || error.status !== 409 ||
-          error.code !== 'achievement_sync_conflict' || attempt >= 2) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
+  const chunks = splitSyncPayload(prepared, {
+    deletedIds,
+    prefsChanged: options?.prefsChanged,
+    replaceAll: options?.replaceAll,
+    clearLegacyPourSequences: options?.clearLegacyPourSequences,
+  });
+  let achievements: AchievementState | undefined;
+  let updatedAt = '';
+  for (let i = 0; i < chunks.length; i += 1) {
+    const res = await putSyncChunk(vaultKey, chunks[i]);
+    if (i === 0 && res.achievements) {
+      achievements = res.achievements;
     }
+    updatedAt = res.updatedAt;
   }
+  return {
+    ok: true,
+    updatedAt,
+    ...(achievements ? { achievements } : {}),
+  };
 }
 
 export async function deleteCloudVault(vaultKey: string): Promise<{ ok: boolean; deleted: boolean }> {

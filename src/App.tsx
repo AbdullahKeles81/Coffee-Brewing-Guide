@@ -288,6 +288,34 @@ export default function App() {
   const [achievements, setAchievements] = useState(() =>
     normalizeAchievementState(readStorage<unknown>(STORAGE_KEYS.achievements, null))
   );
+  const [storageError, setStorageError] = useState(false);
+  const failedStorageKeysRef = useRef<Set<string>>(new Set());
+
+  const trackStorageResult = useCallback((key: string, ok: boolean) => {
+    if (!ok) {
+      failedStorageKeysRef.current.add(key);
+      setStorageError(true);
+    } else if (failedStorageKeysRef.current.delete(key) && failedStorageKeysRef.current.size === 0) {
+      setStorageError(false);
+    }
+  }, []);
+
+  const persistStorage = useCallback(
+    (key: string, value: string): boolean => {
+      const ok = safeWriteStorage(key, value);
+      trackStorageResult(key, ok);
+      return ok;
+    },
+    [trackStorageResult]
+  );
+
+  const persistPendingDeletes = useCallback(
+    (deletes: CloudDeletedIds) => {
+      trackStorageResult('pendingDeletes', savePendingDeletes(deletes));
+    },
+    [trackStorageResult]
+  );
+
   const achievementsRef = useRef(achievements);
   const [achievementQueue, setAchievementQueue] = useState<AchievementId[]>([]);
   const achievementResetVersion = useRef(0);
@@ -299,10 +327,10 @@ export default function App() {
     if (state !== achievementsRef.current) {
       achievementsRef.current = state;
       setAchievements(state);
-      safeWriteStorage(STORAGE_KEYS.achievements, JSON.stringify(state));
+      persistStorage(STORAGE_KEYS.achievements, JSON.stringify(state));
     }
     if (newlyUnlocked.length) setAchievementQueue((queue) => [...queue, ...newlyUnlocked]);
-  }, []);
+  }, [persistStorage]);
   const dismissAchievement = useCallback(() => setAchievementQueue((queue) => queue.slice(1)), []);
 
   // Cloud Sync (Zero-PII D1 Vault)
@@ -344,36 +372,36 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.lang = lang;
-    safeWriteStorage(STORAGE_KEYS.lang, lang);
-  }, [lang]);
+    persistStorage(STORAGE_KEYS.lang, lang);
+  }, [lang, persistStorage]);
 
   useEffect(() => {
-    safeWriteStorage(STORAGE_KEYS.tempUnit, tempUnit);
-  }, [tempUnit]);
+    persistStorage(STORAGE_KEYS.tempUnit, tempUnit);
+  }, [tempUnit, persistStorage]);
 
   useEffect(() => {
-    safeWriteStorage(STORAGE_KEYS.roasts, JSON.stringify(roasts));
-  }, [roasts]);
+    persistStorage(STORAGE_KEYS.roasts, JSON.stringify(roasts));
+  }, [roasts, persistStorage]);
 
   useEffect(() => {
-    safeWriteStorage(STORAGE_KEYS.drippers, JSON.stringify(drippers));
-  }, [drippers]);
+    persistStorage(STORAGE_KEYS.drippers, JSON.stringify(drippers));
+  }, [drippers, persistStorage]);
 
   useEffect(() => {
-    safeWriteStorage(STORAGE_KEYS.logs, JSON.stringify(logs));
-  }, [logs]);
+    persistStorage(STORAGE_KEYS.logs, JSON.stringify(logs));
+  }, [logs, persistStorage]);
 
   useEffect(() => {
-    safeWriteStorage(STORAGE_KEYS.tips, JSON.stringify(tips));
-  }, [tips]);
+    persistStorage(STORAGE_KEYS.tips, JSON.stringify(tips));
+  }, [tips, persistStorage]);
 
   useEffect(() => {
-    const savedRecipes = safeWriteStorage(STORAGE_KEYS.recipes, JSON.stringify(recipes));
-    const savedSelection = safeWriteStorage(STORAGE_KEYS.selectedRecipes, JSON.stringify(selectedRecipeByMethod));
-    if (savedRecipes && savedSelection && safeWriteStorage(STORAGE_KEYS.migrationFlag, '1')) {
+    const savedRecipes = persistStorage(STORAGE_KEYS.recipes, JSON.stringify(recipes));
+    const savedSelection = persistStorage(STORAGE_KEYS.selectedRecipes, JSON.stringify(selectedRecipeByMethod));
+    if (savedRecipes && savedSelection && persistStorage(STORAGE_KEYS.migrationFlag, '1')) {
       try { window.localStorage.removeItem(STORAGE_KEYS.legacySequences); } catch { /* storage unavailable */ }
     }
-  }, [recipes, selectedRecipeByMethod]);
+  }, [recipes, selectedRecipeByMethod, persistStorage]);
 
   const buildCloudSnapshot = useCallback(
     (): CloudVaultSnapshot => ({
@@ -401,9 +429,16 @@ export default function App() {
   syncedSnapshotRef.current ??= restoreSyncBaseline(latestSnapshotRef.current, pendingEdits);
   const pullRequiredRef = useRef(!!vaultKey);
   const persistQueue = useCallback(() => {
-    savePendingEdits(latestSnapshotRef.current, syncedSnapshotRef.current!,
-      pendingReplaceAllRef.current, pendingClearLegacySequencesRef.current);
-  }, []);
+    trackStorageResult(
+      'pendingEdits',
+      savePendingEdits(
+        latestSnapshotRef.current,
+        syncedSnapshotRef.current!,
+        pendingReplaceAllRef.current,
+        pendingClearLegacySequencesRef.current
+      )
+    );
+  }, [trackStorageResult]);
 
   useEffect(() => {
     latestSnapshotRef.current = buildCloudSnapshot();
@@ -531,7 +566,7 @@ export default function App() {
           }
         }
         pendingDeletesRef.current = acknowledgeDeletes(pendingDeletesRef.current, sentDeletes);
-        savePendingDeletes(pendingDeletesRef.current);
+        persistPendingDeletes(pendingDeletesRef.current);
         pendingReplaceAllRef.current = false;
         pendingClearLegacySequencesRef.current = false;
         persistQueue();
@@ -546,7 +581,7 @@ export default function App() {
     };
     syncQueueRef.current = syncQueueRef.current.then(sync, sync);
     return syncQueueRef.current;
-  }, [applyRemoteSnapshot, persistQueue, updateAchievements]);
+  }, [applyRemoteSnapshot, persistPendingDeletes, persistQueue, updateAchievements]);
 
   useEffect(() => {
     if (!vaultKey) return;
@@ -602,7 +637,7 @@ export default function App() {
         ...pendingDeletesRef.current,
         roasts: Array.from(new Set([...pendingDeletesRef.current.roasts, id])),
       };
-      savePendingDeletes(pendingDeletesRef.current);
+      persistPendingDeletes(pendingDeletesRef.current);
     }
   };
 
@@ -845,7 +880,7 @@ export default function App() {
         ...pendingDeletesRef.current,
         recipes: Array.from(new Set([...pendingDeletesRef.current.recipes, id])),
       };
-      savePendingDeletes(pendingDeletesRef.current);
+      persistPendingDeletes(pendingDeletesRef.current);
     }
     const next = recipes.filter((recipe) => recipe.id !== id);
     setRecipes(next);
@@ -895,7 +930,7 @@ export default function App() {
     setAchievementQueue([]);
     if (vaultKey) {
       pendingDeletesRef.current = emptyPendingDeletes();
-      savePendingDeletes(pendingDeletesRef.current);
+      persistPendingDeletes(pendingDeletesRef.current);
       pendingReplaceAllRef.current = true;
       pendingClearLegacySequencesRef.current = true;
     }
@@ -924,7 +959,7 @@ export default function App() {
       saveStoredVaultKey(newKey);
       saveLastSyncedAt(res.updatedAt);
       pendingDeletesRef.current = emptyPendingDeletes();
-      savePendingDeletes(pendingDeletesRef.current);
+      persistPendingDeletes(pendingDeletesRef.current);
       skipNextInitialPullRef.current = true;
       setVaultKey(newKey);
       setLastSyncedAt(res.updatedAt);
@@ -948,7 +983,7 @@ export default function App() {
       saveStoredVaultKey(normalized);
       saveLastSyncedAt(remote.updatedAt);
       pendingDeletesRef.current = emptyPendingDeletes();
-      savePendingDeletes(pendingDeletesRef.current);
+      persistPendingDeletes(pendingDeletesRef.current);
       skipNextInitialPullRef.current = true;
       hydrationVersionRef.current++;
       pendingReplaceAllRef.current = false;
@@ -1024,6 +1059,8 @@ export default function App() {
       onDeleteCloudVault={handleDeleteCloudVault}
       onSyncNow={handleSyncNow}
       onExportBackup={handleExportBackup}
+      storageError={storageError}
+      onDismissStorageError={() => setStorageError(false)}
     >
       {activeSession ? (
         <ActiveBrewSessionView
@@ -1147,7 +1184,7 @@ export default function App() {
                 ...pendingDeletesRef.current,
                 logs: Array.from(new Set([...pendingDeletesRef.current.logs, id])),
               };
-              savePendingDeletes(pendingDeletesRef.current);
+              persistPendingDeletes(pendingDeletesRef.current);
             }
             setLogs((prev) => prev.filter((l) => l.id !== id));
           }}

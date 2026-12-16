@@ -291,3 +291,42 @@ test('an acknowledgement cannot clear a newer edit that arrived during a PUT', a
   expect(JSON.parse(String(writes[1].body)).logs).toHaveLength(1);
   expect(readPendingEdits()).toBeNull();
 });
+
+test('shows a visible storage quota alert when localStorage fails, allows dismissing, and re-alerts on subsequent failures', async () => {
+  const { container, click } = await mountApp();
+  const originalSetItem = Storage.prototype.setItem;
+  let shouldFail = true;
+  const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+    this: Storage,
+    key: string,
+    value: string
+  ) {
+    if (shouldFail && key === 'drip_ratio_logs_v1') {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+    }
+    return originalSetItem.call(this, key, value);
+  });
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+
+  const t = TRANSLATIONS.en;
+  await click(t.navLog);
+  await click(t.logNewBrew);
+  await click(t.saveLogEntry);
+
+  const alert = container.querySelector('[role="alert"]');
+  expect(alert).not.toBeNull();
+  expect(alert!.textContent).toContain(t.storageWarningBody);
+  expect(alert!.textContent).toContain(t.storageWarningExportBtn);
+
+  await click(t.storageWarningDismissBtn);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+
+  await vi.advanceTimersByTimeAsync(1);
+  await click(t.logNewBrew);
+  await click(t.saveLogEntry);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(t.storageWarningBody);
+
+  shouldFail = false;
+});

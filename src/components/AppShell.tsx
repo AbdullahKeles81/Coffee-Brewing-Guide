@@ -27,6 +27,8 @@ interface AppShellProps {
   onDeleteCloudVault: () => Promise<boolean>;
   onSyncNow: () => Promise<void>;
   onExportBackup: () => void;
+  storageError?: boolean;
+  onDismissStorageError?: () => void;
   children: React.ReactNode;
 }
 
@@ -51,6 +53,8 @@ export function AppShell({
   onDeleteCloudVault,
   onSyncNow,
   onExportBackup,
+  storageError = false,
+  onDismissStorageError,
   children,
 }: AppShellProps) {
   const [confirmReset, setConfirmReset] = useState(false);
@@ -296,6 +300,37 @@ export function AppShell({
           isSessionMode ? 'pb-28' : 'pb-24 md:pb-12'
         } bg-surface`}
       >
+        {storageError && (
+          <div
+            role="alert"
+            className="mx-auto max-w-6xl px-4 sm:px-6 pt-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error/40 bg-error-container/40 px-4 py-2.5 text-sm text-on-surface">
+              <div className="flex items-center gap-2 min-w-0">
+                <Icon name="warning" size={18} className="text-error shrink-0" />
+                <span className="font-medium text-error">{t.storageWarningBody}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={onExportBackup}
+                  className="h-8 px-3 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-[11px] uppercase tracking-[0.06em] font-semibold transition-colors"
+                >
+                  {t.storageWarningExportBtn}
+                </button>
+                {onDismissStorageError && (
+                  <button
+                    type="button"
+                    onClick={onDismissStorageError}
+                    className="h-8 px-3 rounded-lg border border-outline-variant/40 text-on-surface-variant hover:text-on-surface font-mono text-[11px] uppercase tracking-[0.06em] font-semibold transition-colors"
+                  >
+                    {t.storageWarningDismissBtn}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
         {vaultKey && !profileOpen && syncError === 'vault_not_found' && (
           <p role="alert" className="mx-auto max-w-6xl px-5 py-2 text-sm text-error">
             {syncErrorText}

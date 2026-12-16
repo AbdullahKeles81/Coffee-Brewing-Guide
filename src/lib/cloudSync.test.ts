@@ -5,9 +5,13 @@ import assert from 'node:assert/strict';
 import {
   acknowledgeDeletes,
   buildCloudDelta,
+  createCloudVault,
   emptyPendingDeletes,
+  MAX_SYNC_CHUNK_BYTES,
   mergeCloudChanges,
   pushCloudVault,
+  splitSyncPayload,
+  SYNC_CHUNK_LIMITS,
   type CloudVaultSnapshot,
   generateVaultKey,
   isValidVaultKey,
@@ -112,4 +116,121 @@ test('merge gives pending edits and deletes priority while accepting clean remot
   assert.deepEqual(snapshot.drippers.map(row => row.id), ['custom']);
   assert.deepEqual(snapshot.recipes, [local.recipes[0]]);
   assert.deepEqual(snapshot.roasts, [local.roasts[0]]);
+});
+
+test('createCloudVault sends 1 POST for small vaults and chunks 1250 logs within worker limits', async () => {
+  const requests: Array<{ path: string; method: string; body: Record<string, unknown> }> = [];
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    requests.push({
+      path,
+      method: init.method ?? 'GET',
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+    });
+    return Response.json({ ok: true, updatedAt: `2026-12-16T10:00:0${requests.length}Z` });
+  });
+
+  await createCloudVault(generateVaultKey(), original);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, 'POST');
+  assert.equal(requests[0].path, '/api/vault');
+
+  requests.length = 0;
+  const manyLogs = Array.from({ length: 1250 }, (_, idx) => ({
+    ...INITIAL_LOGS[0],
+    id: `log-${idx}`,
+    coffeeName: `Coffee ${idx}`,
+  }));
+  const largeSnapshot: CloudVaultSnapshot = { ...original, logs: manyLogs };
+  const result = await createCloudVault(generateVaultKey(), largeSnapshot);
+  assert.equal(result.ok, true);
+  assert.equal(result.updatedAt, `2026-12-16T10:00:0${requests.length}Z`);
+  assert.equal(requests[0].method, 'POST');
+  assert.equal(requests[0].path, '/api/vault');
+  assert.ok(requests.length >= 3);
+
+  const transmittedIds: string[] = [];
+  const encoder = new TextEncoder();
+  requests.forEach((req, idx) => {
+    const rawBytes = encoder.encode(JSON.stringify(req.body)).byteLength;
+    assert.ok(rawBytes <= MAX_SYNC_CHUNK_BYTES, `Chunk ${idx} exceeded byte limit: ${rawBytes}`);
+    const logs = req.body.logs as Array<{ id: string }>;
+    assert.ok(logs.length <= SYNC_CHUNK_LIMITS.logs);
+    if (idx > 0) {
+      assert.equal(req.method, 'PUT');
+      assert.equal(req.path, '/api/sync');
+      assert.equal(req.body.prefsChanged, false);
+      assert.equal('achievements' in req.body, false);
+    }
+    transmittedIds.push(...logs.map((l) => l.id));
+  });
+  assert.equal(transmittedIds.length, 1250);
+  assert.deepEqual(new Set(transmittedIds).size, 1250);
+});
+
+test('createCloudVault splits >1.5MB photo payloads and cleans up partial vault if a chunk fails', async () => {
+  const requests: Array<{ path: string; method: string; bytes: number }> = [];
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  let putCount = 0;
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    const method = init.method ?? 'GET';
+    const bytes = init.body ? new TextEncoder().encode(String(init.body)).byteLength : 0;
+    requests.push({ path, method, bytes });
+    if (method === 'PUT') {
+      putCount += 1;
+      if (putCount === 1) {
+        return Response.json({ error: 'internal_error' }, { status: 500 });
+      }
+    }
+    return Response.json({ ok: true, deleted: true, updatedAt: '2026-12-16T10:00:00Z' });
+  });
+
+  const photo = 'data:image/jpeg;base64,' + 'A'.repeat(120_000);
+  const heavyRoasts = Array.from({ length: 16 }, (_, idx) => ({
+    ...INITIAL_ROASTS[0],
+    id: `roast-${idx}`,
+    name: `Roast ${idx}`,
+    photoUrl: photo,
+  }));
+  const heavySnapshot: CloudVaultSnapshot = { ...original, roasts: heavyRoasts, logs: [] };
+  const previewChunks = splitSyncPayload(heavySnapshot);
+  assert.ok(previewChunks.length >= 2);
+  for (const chunk of previewChunks) {
+    assert.ok(new TextEncoder().encode(JSON.stringify(chunk)).byteLength <= MAX_SYNC_CHUNK_BYTES);
+  }
+
+  await assert.rejects(createCloudVault(generateVaultKey(), heavySnapshot), { status: 500 });
+  assert.deepEqual(
+    requests.map((r) => `${r.method} ${r.path}`),
+    ['POST /api/vault', 'PUT /api/sync', 'DELETE /api/vault']
+  );
+});
+
+test('pushCloudVault with replaceAll sends replaceAll and achievements only on chunk 0', async () => {
+  const requests: Array<Record<string, unknown>> = [];
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    if (requests.length === 1) {
+      return Response.json({ ok: true, updatedAt: 't1', achievements: original.achievements });
+    }
+    return Response.json({ ok: true, updatedAt: `t${requests.length}` });
+  });
+
+  const logs = Array.from({ length: 650 }, (_, idx) => ({ ...INITIAL_LOGS[0], id: `r-${idx}` }));
+  const res = await pushCloudVault(
+    generateVaultKey(),
+    { ...original, logs },
+    { ...emptyPendingDeletes(), logs: ['old-1', 'old-2'] },
+    { replaceAll: true }
+  );
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].replaceAll, true);
+  assert.ok('achievements' in requests[0]);
+  assert.equal(requests[1].replaceAll, undefined);
+  assert.equal(requests[1].prefsChanged, false);
+  assert.equal('achievements' in requests[1], false);
+  assert.deepEqual(requests[1].deletedIds, { logs: ['old-1', 'old-2'] });
+  assert.equal(res.updatedAt, 't2');
+  assert.deepEqual(res.achievements, original.achievements);
 });
