@@ -16,6 +16,7 @@ import {
   Cloud,
   CloudOff,
   Coffee,
+  Compass,
   Copy,
   Disc3,
   Download,
@@ -25,6 +26,7 @@ import {
   EyeOff,
   Filter,
   GripVertical,
+  HelpCircle,
   Hourglass,
   KeyRound,
   Lightbulb,
@@ -39,10 +41,13 @@ import {
   Play,
   PlayCircle,
   Plus,
+  QrCode,
   RefreshCw,
   RotateCcw,
   Scale,
+  Search,
   Settings2,
+  Share2,
   ShieldCheck,
   SkipForward,
   SlidersHorizontal,
@@ -54,6 +59,7 @@ import {
   Timer,
   Trash2,
   Unlink,
+  Upload,
   Volume2,
   VolumeX,
   X,
@@ -75,6 +81,19 @@ export function Icon({ name, size = 18, className = '', filled = false }: IconPr
   };
 
   switch (name) {
+    case 'share':
+      return <Share2 {...props} />;
+    case 'qr_code':
+      return <QrCode {...props} />;
+    case 'upload':
+    case 'file_upload':
+      return <Upload {...props} />;
+    case 'search':
+      return <Search {...props} />;
+    case 'help':
+      return <HelpCircle {...props} />;
+    case 'compass':
+      return <Compass {...props} />;
     case 'arrow_forward':
       return <ArrowRight {...props} />;
     case 'arrow_back_ios_new':
@@ -86,6 +105,7 @@ export function Icon({ name, size = 18, className = '', filled = false }: IconPr
     case 'wb_twilight':
       return <Sunrise {...props} />;
     case 'local_cafe':
+    case 'beans':
     case 'coffee':
     case 'coffee_maker':
       return <Coffee {...props} />;

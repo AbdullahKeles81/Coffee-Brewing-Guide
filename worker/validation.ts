@@ -64,7 +64,7 @@ function isNonEmptyString(value: unknown, maxLen = 500): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= maxLen;
 }
 
-function isValidPhotoUrl(value: unknown): boolean {
+export function isValidPhotoUrl(value: unknown): boolean {
   if (value === undefined || value === null || value === '') return true;
   if (typeof value !== 'string') return false;
   if (value.startsWith('/images/')) {

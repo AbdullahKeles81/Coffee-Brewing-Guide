@@ -1,6 +1,6 @@
 export type Language = 'en' | 'tr';
 
-export type TabId = 'brew' | 'calculator' | 'recipes' | 'log' | 'admin';
+export type TabId = 'brew' | 'calculator' | 'recipes' | 'log' | 'coffees' | 'admin';
 
 export type BrewTargetVessel = 'carafe' | 'cup';
 

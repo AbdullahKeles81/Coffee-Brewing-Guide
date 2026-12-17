@@ -7,13 +7,13 @@ import {
 import { Icon } from './Icon.tsx';
 import { NumericInput } from './NumericInput.tsx';
 import { CoffeeManagerModal } from './CoffeeManagerModal.tsx';
+import { CoffeeFreshness, CoffeeNotes } from './CoffeeDetails.tsx';
 import {
   calculateDoseForYield,
   celsiusToFahrenheit,
   formatRatio,
   formatTime,
   formatWaterAmount,
-  getRestedDaysFromRoastDate,
   normalizeEquipmentKind,
   parseDosePair,
   parseRatioString,
@@ -48,7 +48,7 @@ import type {
 } from '../types/brew.ts';
 import type { Translations } from '../i18n/translations.ts';
 
-import { buildPreBrewPrompt, findLatestRealLogForBrew } from '../lib/dialInAssistant.ts';
+import { buildPreBrewPrompt, findLatestRealLogForBrew, isDemoBrewLog } from '../lib/dialInAssistant.ts';
 import { DialInPromptCard } from './DialInBrewFeedback.tsx';
 
 interface BrewHomeViewProps {
@@ -59,6 +59,7 @@ interface BrewHomeViewProps {
   roasts: RoastProfile[];
   activeRoastId: string;
   onSelectRoast: (id: string) => void;
+  onOpenCoffees: () => void;
   onSaveRoast: (roast: RoastProfile, isEdit: boolean) => void;
   onDeleteRoast: (id: string) => void;
   drippers: DripperMethod[];
@@ -94,6 +95,7 @@ export function BrewHomeView({
   roasts,
   activeRoastId,
   onSelectRoast,
+  onOpenCoffees,
   onSaveRoast,
   onDeleteRoast,
   drippers,
@@ -115,7 +117,6 @@ export function BrewHomeView({
   onOpenHistory,
 }: BrewHomeViewProps) {
   const [replayFeedback, setReplayFeedback] = useState(false);
-  const [roastPickerOpen, setRoastPickerOpen] = useState(false);
   const [coffeeModalOpen, setCoffeeModalOpen] = useState(false);
   const [editingRoast, setEditingRoast] = useState<RoastProfile | null>(null);
 
@@ -165,6 +166,7 @@ export function BrewHomeView({
     : getDefaultSequenceForEquipment(activeEquipment);
   const activeSequenceDuration = getSequenceTotalDurationSec(activeRecipeSequence);
   const preBrewLog = findLatestRealLogForBrew(logs, activeRoast.name, activeDripper.id);
+  const hasBrewerHistory = logs.some(log => log.methodId === activeDripper.id && !isDemoBrewLog(log));
   const activeSequenceMeta = deriveRecipeStepMeta(activeRecipeSequence);
   const scaledHomeSequence = scalePourSequenceForCups(activeRecipeSequence, cups);
   const activeSequenceSummary = summarizePourSequence(scaledHomeSequence, totalWater, lang);
@@ -290,158 +292,97 @@ export function BrewHomeView({
       {/* Responsive Desktop Split: Left Column (Origin + Dripper Carousel), Right Column (Target Specs + CTA + Latest Log) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-y-2 lg:gap-x-8 px-4 sm:px-6">
         {/* Left / Primary Column */}
-        <div className="lg:col-span-7 flex flex-col gap-5">
-          {/* Featured Roast Card: Tactile Journal Style */}
-          <section className="pt-1">
-            <div className="relative overflow-hidden rounded-xl bg-surface-container p-5 sm:p-6 shadow-sm">
-              <div className="flex items-start justify-between gap-4 relative z-10">
-                <div className="flex flex-col min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 mb-1.5 text-secondary">
-                    <Icon name="local_cafe" size={16} />
-                    <span className="font-mono text-[11px] uppercase font-semibold tracking-[0.08em]">
-                      {t.todaysSingleOrigin}
-                    </span>
-                  </div>
-                  <h3 className="text-[18px] sm:text-[20px] text-on-surface font-semibold tracking-tight leading-snug">
+        <div className="min-w-0 lg:col-span-7 flex flex-col gap-5">
+          <section className="mt-1 min-w-0 rounded-xl bg-surface-container shadow-sm">
+            <div className="p-4 sm:p-5">
+              <div className="mb-3 flex items-start justify-between gap-2">
+                <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+                  <span className="font-mono text-[11px] uppercase font-semibold tracking-[0.1em] text-secondary">
+                    {t.todaysSingleOrigin}
+                  </span>
+                  <CoffeeFreshness roast={activeRoast} t={t} />
+                </div>
+                <button
+                  type="button"
+                  aria-label={`${t.editCoffeeBtn} ${activeRoast.name}`}
+                  onClick={() => {
+                    setEditingRoast(activeRoast);
+                    setCoffeeModalOpen(true);
+                  }}
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-surface/80 text-on-surface-variant hover:bg-surface hover:text-primary"
+                >
+                  <Icon name="edit" size={16} />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3 sm:gap-4">
+                <img
+                  src={activeRoast.photoUrl}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-cover shrink-0 shadow-sm border border-outline-variant/30"
+                />
+                {/* Reserve two lines each, even for short titles and origins. */}
+                <div className="min-w-0 flex-1 flex flex-col justify-center h-[90px] sm:h-24" aria-live="polite">
+                  <h3 title={activeRoast.name} className="line-clamp-2 break-words text-[19px] sm:text-[21px] font-semibold leading-snug tracking-tight">
                     {activeRoast.name}
                   </h3>
-                  <p className="text-[12px] text-on-surface-variant mt-1">
-                    {lang === 'tr' && activeRoast.originNoteTr
-                      ? activeRoast.originNoteTr
-                      : activeRoast.originNote}
+                  <p className="mt-1 line-clamp-2 break-words text-xs leading-4 text-on-surface-variant">
+                    {lang === 'tr' && activeRoast.originNoteTr ? activeRoast.originNoteTr : activeRoast.originNote}
                   </p>
-                  <div className="flex flex-wrap gap-1.5 mt-3">
-                    {(lang === 'tr' && activeRoast.tastingNotesTr
-                      ? activeRoast.tastingNotesTr
-                      : activeRoast.tastingNotes
-                    ).map((note) => (
-                      <span
-                        key={note}
-                        className="px-2.5 py-0.5 rounded-full bg-surface-container-highest text-on-surface font-mono text-[11px] font-medium"
-                      >
-                        {note}
+                </div>
+              </div>
+              <div className="mt-3">
+                <CoffeeNotes roast={activeRoast} lang={lang} singleRow />
+              </div>
+            </div>
+
+            <div className="border-t border-outline-variant/40 p-3 sm:px-5">
+              <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold">
+                <h4 className="mr-auto">{t.myCoffeesLabel} ({roasts.length})</h4>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingRoast(null);
+                    setCoffeeModalOpen(true);
+                  }}
+                  className="rounded-full bg-secondary/10 px-2.5 py-2 text-secondary hover:bg-secondary/20"
+                >
+                  + {t.quickAddCoffee}
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenCoffees}
+                  className="flex items-center gap-1 py-2 text-primary hover:underline"
+                >
+                  {t.allCoffeesBtn} <Icon name="arrow_forward" size={14} />
+                </button>
+              </div>
+              <div role="group" aria-label={t.myCoffeesLabel} className="flex overflow-x-auto gap-2 pb-1 no-scrollbar">
+                {roasts.map((roast) => {
+                  const selected = roast.id === activeRoast.id;
+                  return (
+                    <button
+                      key={roast.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onSelectRoast(roast.id)}
+                      className={`flex shrink-0 items-center gap-2.5 rounded-xl border py-2 pl-2 pr-3 text-left transition-colors ${selected
+                        ? 'border-transparent bg-primary text-on-primary shadow-sm'
+                        : 'bg-surface-container-low hover:bg-surface-container-high border-outline-variant/40'
+                      }`}
+                    >
+                      <img src={roast.photoUrl} alt="" referrerPolicy="no-referrer" className="w-9 h-9 rounded-lg object-cover shrink-0" />
+                      <span className="max-w-[15rem]">
+                        <span className="block truncate text-[13px] font-semibold">{roast.name}</span>
+                        <span className="block truncate text-[11px] opacity-80">
+                          {localizeProcess(roast.process, lang)} · {localizeRoastLevel(roast.roastLevel, lang)}
+                        </span>
                       </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg overflow-hidden shrink-0 shadow-sm relative">
-                  <img
-                    src={activeRoast.photoUrl}
-                    alt={activeRoast.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-primary/20 via-transparent to-transparent" />
-                </div>
+                    </button>
+                  );
+                })}
               </div>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 bg-surface-container-low rounded-lg px-3.5 py-2.5">
-                <div className="flex items-center gap-2">
-                  <Icon name="calendar_today" size={16} className="text-secondary" />
-                  <span className="text-[12px] text-on-surface-variant">
-                    {t.restedDays(
-                      getRestedDaysFromRoastDate(activeRoast.roastDate, activeRoast.restedDays)
-                    )}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label={`${t.editCoffeeBtn} ${activeRoast.name}`}
-                    onClick={() => {
-                      setEditingRoast(activeRoast);
-                      setCoffeeModalOpen(true);
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface font-mono text-[10px] uppercase tracking-[0.06em] font-semibold flex items-center gap-1 transition-colors"
-                  >
-                    <Icon name="edit" size={13} />
-                    <span>{t.editCoffeeBtn}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingRoast(null);
-                      setCoffeeModalOpen(true);
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg bg-secondary/15 hover:bg-secondary/25 text-secondary font-mono text-[10px] uppercase tracking-[0.06em] font-semibold flex items-center gap-1 transition-colors"
-                  >
-                    <Icon name="add" size={13} />
-                    <span>{t.addCoffeeBtn}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRoastPickerOpen((prev) => !prev)}
-                    aria-expanded={roastPickerOpen}
-                    className="text-secondary font-mono text-[11px] uppercase tracking-[0.08em] font-semibold hover:opacity-80 transition-opacity flex items-center gap-1 pl-1 min-h-[32px]"
-                  >
-                    <span>{t.switchRoast}</span>
-                    <Icon name={roastPickerOpen ? 'expand_less' : 'arrow_forward'} size={14} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Inline Roast Switcher & Quick Management Drawer */}
-              {roastPickerOpen && (
-                <div className="mt-3 pt-3 border-t border-outline-variant/40 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {roasts.map((roast) => {
-                    const selected = roast.id === activeRoast.id;
-                    return (
-                      <div
-                        key={roast.id}
-                        className={`rounded-lg transition-colors flex items-center justify-between gap-1 p-2 ${
-                          selected
-                            ? 'bg-primary text-on-primary'
-                            : 'bg-surface-container-low hover:bg-surface-container-high text-on-surface'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSelectRoast(roast.id);
-                            setRoastPickerOpen(false);
-                          }}
-                          className="text-left flex-1 min-w-0 px-1 flex flex-col gap-0.5"
-                        >
-                          <span className="text-[13px] font-semibold truncate">{roast.name}</span>
-                          <span
-                            className={`text-[11px] truncate ${
-                              selected ? 'text-white/75' : 'text-on-surface-variant'
-                            }`}
-                          >
-                            {localizeProcess(roast.process, lang)} · {localizeRoastLevel(roast.roastLevel, lang)}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`${t.editCoffeeBtn} ${roast.name}`}
-                          onClick={() => {
-                            setEditingRoast(roast);
-                            setCoffeeModalOpen(true);
-                          }}
-                          className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-colors ${
-                            selected
-                              ? 'hover:bg-white/15 text-white/80'
-                              : 'hover:bg-surface-container-highest text-on-surface-variant'
-                          }`}
-                        >
-                          <Icon name="edit" size={13} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingRoast(null);
-                      setCoffeeModalOpen(true);
-                    }}
-                    className="p-2.5 rounded-lg border border-dashed border-outline-variant text-secondary hover:bg-surface-container-low font-mono text-[11px] uppercase tracking-[0.06em] font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Icon name="add" size={14} />
-                    <span>{t.addCoffeeBtn}</span>
-                  </button>
-                </div>
-              )}
             </div>
           </section>
 
@@ -821,8 +762,17 @@ export function BrewHomeView({
           </section>
 
           <section className="space-y-3">
-            {preBrewLog && (
-              <DialInPromptCard prompt={buildPreBrewPrompt(preBrewLog, activeSequenceDuration, lang)} t={t} />
+            {hasBrewerHistory && (
+              <div className="grid h-40 overflow-y-auto rounded-xl">
+                {preBrewLog ? (
+                  <DialInPromptCard prompt={buildPreBrewPrompt(preBrewLog, activeSequenceDuration, lang)} t={t} />
+                ) : (
+                  <aside className="flex flex-col justify-center gap-2 rounded-xl border border-outline-variant bg-surface-container-low px-4 py-3 text-sm">
+                    <h3 className="font-semibold">{t.firstCoffeeBrew}</h3>
+                    <p className="text-on-surface-variant">{t.firstCoffeeBrewHint}</p>
+                  </aside>
+                )}
+              </div>
             )}
             <button
               type="button"

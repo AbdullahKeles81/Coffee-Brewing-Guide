@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { StickerStudioModal } from './StickerStudioModal.tsx';
+import { RecipeShareModal } from './RecipeShareModal.tsx';
+import type { SharedRecipeInput } from '../lib/recipeShare.ts';
 import { PourSequenceEditor } from './PourSequenceEditor.tsx';
 import { NumericInput } from './NumericInput.tsx';
 import { Icon } from './Icon.tsx';
@@ -45,6 +47,7 @@ interface FilterRecipesViewProps {
   curatorTips?: BrewTip[];
   tasteTips?: BrewTip[];
   onSaveRecipe: (recipe: Recipe, isEdit: boolean) => void;
+  onImportRecipe?: () => void;
   onCustomRecipeBuilt?: () => void;
   onStickerDownloaded?: (meta: { usedCustomPhoto: boolean }) => void;
   onDeleteRecipe: (id: string) => void;
@@ -62,6 +65,7 @@ export function FilterRecipesView({
   curatorTips = [],
   tasteTips = [],
   onSaveRecipe,
+  onImportRecipe,
   onCustomRecipeBuilt,
   onStickerDownloaded,
   onDeleteRecipe,
@@ -71,6 +75,7 @@ export function FilterRecipesView({
 }: FilterRecipesViewProps) {
   const [activeFilter, setActiveFilter] = useState<string>('all');
   const [stickerRecipe, setStickerRecipe] = useState<Recipe | null>(null);
+  const [shareInput, setShareInput] = useState<SharedRecipeInput | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [curatorIdx, setCuratorIdx] = useState<number>(() =>
     getDailyNoteIndex(curatorTips.length)
@@ -277,7 +282,7 @@ export function FilterRecipesView({
   return (
     <div className="flex flex-col w-full px-4 sm:px-6 pb-8">
       {/* Subtle Editorial Intro Banner */}
-      <div className="flex items-center justify-between gap-3 pt-5 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-5 pb-3">
         <div className="flex flex-col">
           <span className="font-mono text-[11px] uppercase text-secondary tracking-[0.12em] font-semibold">
             {t.anthologyKicker}
@@ -286,14 +291,22 @@ export function FilterRecipesView({
             {t.masterPourProfiles}
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="shrink-0 flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-primary text-on-primary font-mono text-[11px] uppercase tracking-[0.08em] font-semibold shadow-sm hover:opacity-90 active:scale-95 transition-all whitespace-nowrap"
-        >
-          <Icon name="add" size={16} />
-          <span>{t.newRecipe}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onImportRecipe && (
+            <button type="button" onClick={onImportRecipe}
+              className="flex items-center gap-1.5 px-3 py-2.5 rounded-full bg-surface-container text-secondary font-mono text-xs font-semibold hover:bg-surface-container-high">
+              <Icon name="upload" size={16} />{t.sharing.importLink}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="shrink-0 flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-primary text-on-primary font-mono text-[11px] uppercase tracking-[0.08em] font-semibold shadow-sm hover:opacity-90 active:scale-95 transition-all whitespace-nowrap"
+          >
+            <Icon name="add" size={16} />
+            <span>{t.newRecipe}</span>
+          </button>
+        </div>
       </div>
 
       {/* Horizontal Filter Categories Carousel */}
@@ -418,11 +431,11 @@ export function FilterRecipesView({
                 className="group relative flex flex-col justify-between bg-surface-container-low rounded-xl p-5 sm:p-6 shadow-sm"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
                         lang="en"
-                        className="px-2.5 py-0.5 rounded-full bg-surface-container-high text-on-surface font-mono text-[11px] uppercase tracking-[0.08em] font-semibold whitespace-nowrap"
+                        className="px-2.5 py-0.5 rounded-full bg-surface-container-high text-on-surface font-mono text-[11px] uppercase tracking-[0.08em] font-semibold truncate"
                       >
                         {methodLabels[recipe.method] || recipe.method}
                       </span>
@@ -430,7 +443,19 @@ export function FilterRecipesView({
                         {loc.tag}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`${t.sharing.shareRecipe} ${loc.title}`}
+                        title={t.sharing.shareRecipe}
+                        onClick={() => setShareInput({
+                          ...recipe, title: loc.title, tag: loc.tag, desc: loc.desc, temp: loc.temp,
+                          equipment: equip, methodLabel: methodLabels[recipe.method], pourSequence: seq,
+                        })}
+                        className="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-secondary hover:bg-secondary/15 transition-colors"
+                      >
+                        <Icon name="share" size={16} />
+                      </button>
                       <button
                         type="button"
                         aria-label={`${t.viewSticker} ${loc.title}`}
@@ -1075,6 +1100,8 @@ export function FilterRecipesView({
           </div>
         </div>
       )}
+
+      {shareInput && <RecipeShareModal input={shareInput} lang={lang} onClose={() => setShareInput(null)} />}
 
       {/* Printable Notebook Sticker Export Studio Modal */}
       {stickerRecipe && (

@@ -8,6 +8,7 @@ import type { SyncStatus } from '../lib/cloudSync.ts';
 
 interface AppShellProps {
   activeTab: TabId;
+  roastsCount: number;
   onSelectTab: (tab: TabId) => void;
   lang: Language;
   onChangeLang: (lang: Language) => void;
@@ -27,6 +28,8 @@ interface AppShellProps {
   onDeleteCloudVault: () => Promise<boolean>;
   onSyncNow: () => Promise<void>;
   onExportBackup: () => void;
+  onOpenImportBackup: () => void;
+  onOpenTutorial: () => void;
   storageError?: boolean;
   onDismissStorageError?: () => void;
   children: React.ReactNode;
@@ -34,6 +37,7 @@ interface AppShellProps {
 
 export function AppShell({
   activeTab,
+  roastsCount,
   onSelectTab,
   lang,
   onChangeLang,
@@ -53,6 +57,8 @@ export function AppShell({
   onDeleteCloudVault,
   onSyncNow,
   onExportBackup,
+  onOpenImportBackup,
+  onOpenTutorial,
   storageError = false,
   onDismissStorageError,
   children,
@@ -116,9 +122,11 @@ export function AppShell({
         ? t.headerCalculator
         : activeTab === 'recipes'
           ? t.headerRecipes
-          : activeTab === 'admin'
-            ? t.headerAdmin
-            : t.headerLog;
+          : activeTab === 'coffees'
+            ? t.headerCoffees
+            : activeTab === 'admin'
+              ? t.headerAdmin
+              : t.headerLog;
 
   return (
     <div className="min-h-screen w-full bg-surface text-on-surface flex flex-col">
@@ -440,6 +448,32 @@ export function AppShell({
             </div>
 
             <div className="flex flex-col gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileOpen(false);
+                  if (isSessionMode && onExitSession) onExitSession();
+                  onSelectTab('coffees');
+                }}
+                className="flex items-center gap-3 rounded-xl bg-primary px-4 py-3 text-on-primary shadow-sm hover:opacity-90"
+              >
+                <Icon name="local_cafe" size={22} />
+                <span className="flex-1 text-left">
+                  <span className="block text-sm font-semibold">{t.myCoffeesLabel}</span>
+                  <span className="block text-xs opacity-80">{t.coffeeStudioKicker}</span>
+                </span>
+                <span className="rounded-full bg-white/15 px-2.5 py-1 font-mono text-xs">{roastsCount}</span>
+                <Icon name="arrow_forward" size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => { setProfileOpen(false); onOpenTutorial(); }}
+                className="flex items-center gap-3 rounded-xl border border-secondary/25 bg-secondary-fixed/40 px-4 py-3 text-secondary hover:bg-secondary-fixed"
+              >
+                <Icon name="compass" size={22} />
+                <span className="flex-1 text-left text-sm font-semibold">{t.tutorial.open}</span>
+                <Icon name="chevron_right" size={16} />
+              </button>
               <div className="flex items-center justify-between bg-surface-container-low rounded-xl p-3.5">
                 <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-variant font-semibold">
                   {t.temperatureUnit}
@@ -648,14 +682,18 @@ export function AppShell({
                   </p>
                 )}
 
-                <button
-                  type="button"
-                  onClick={onExportBackup}
-                  className="w-full h-9 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-[11px] uppercase tracking-[0.06em] font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <Icon name="download" size={14} />
-                  <span>{t.cloudSyncExportJsonBtn}</span>
-                </button>
+                <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tracking-wide font-semibold">
+                  <button type="button" onClick={onExportBackup}
+                    className="h-9 rounded-lg bg-surface-container hover:bg-surface-container-high flex items-center justify-center gap-1.5 uppercase">
+                    <Icon name="download" size={14} />
+                    <span>{t.cloudSyncExportJsonBtn}</span>
+                  </button>
+                  <button type="button" onClick={() => { setProfileOpen(false); onOpenImportBackup(); }}
+                    className="h-9 rounded-lg bg-surface-container hover:bg-surface-container-high flex items-center justify-center gap-1.5 uppercase">
+                    <Icon name="upload" size={14} />
+                    <span>{t.backupImport.button}</span>
+                  </button>
+                </div>
               </div>
 
               {ADMIN_CONFIG.ENABLE_ADMIN_UI && (

@@ -1,8 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from './components/AppShell.tsx';
+import { OnboardingTutorialModal } from './components/OnboardingTutorialModal.tsx';
+import { RECIPE_LIMIT } from './data/tutorialData.ts';
+import { BackupImportModal, type CloudInspection } from './components/BackupImportModal.tsx';
+import { applyBackupImportSelection, type ImportSelection } from './lib/backupImport.ts';
 import { BrewHomeView } from './components/BrewHomeView.tsx';
+import { CoffeesView } from './components/CoffeesView.tsx';
 import { RatioCalculatorView } from './components/RatioCalculatorView.tsx';
 import { FilterRecipesView } from './components/FilterRecipesView.tsx';
+import { SharedRecipeImportModal } from './components/SharedRecipeImportModal.tsx';
 import { ActiveBrewSessionView } from './components/ActiveBrewSessionView.tsx';
 import { BrewLogView } from './components/BrewLogView.tsx';
 import { AchievementToast } from './components/AchievementToast.tsx';
@@ -93,9 +99,12 @@ import type {
 } from './types/brew.ts';
 
 const STORAGE_KEYS = {
+  tutorialSeen: 'drip_ratio_tutorial_seen_v1',
   achievements: 'drip_ratio_achievements_v1',
   lang: 'drip_ratio_lang',
   roasts: 'drip_ratio_roasts_v1',
+  activeRoastId: 'drip_ratio_active_roast_v1',
+  activeDripperId: 'drip_ratio_active_dripper_v1',
   drippers: 'drip_ratio_drippers_v2',
   recipes: 'drip_ratio_recipes_v2',
   logs: 'drip_ratio_logs_v1',
@@ -106,9 +115,17 @@ const STORAGE_KEYS = {
   legacySequences: 'drip_ratio_sequences_v1',
 } as const;
 
+function readStorageString(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 function readStorage<T>(key: string, fallback: T): T {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = readStorageString(key);
     if (!raw) return fallback;
     return JSON.parse(raw) as T;
   } catch {
@@ -240,37 +257,45 @@ function bootstrapLocalRecipesState(drippers: DripperMethod[]) {
 
 export default function App() {
   const [lang, setLang] = useState<Language>(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEYS.lang);
-      if (saved === 'en' || saved === 'tr') return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return 'en';
+    return readStorageString(STORAGE_KEYS.lang) === 'tr' ? 'tr' : 'en';
   });
 
   const [tempUnit, setTempUnit] = useState<'C' | 'F'>(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEYS.tempUnit);
-      if (saved === 'C' || saved === 'F') return saved;
-    } catch {
-      // ignore
-    }
-    return 'C';
+    return readStorageString(STORAGE_KEYS.tempUnit) === 'F' ? 'F' : 'C';
   });
 
   const [pendingEdits] = useState(() => readStoredVaultKey() ? readPendingEdits() : null);
   const [activeTab, setActiveTab] = useState<TabId>('brew');
-  const [roasts, setRoasts] = useState<RoastProfile[]>(() =>
-    normalizeRoastsList(readStorage<RoastProfile[]>(STORAGE_KEYS.roasts, INITIAL_ROASTS))
+  const [importCode, setImportCode] = useState<string | null>(null);
+  const [tutorialOpen, setTutorialOpen] = useState(() =>
+    readStorageString(STORAGE_KEYS.tutorialSeen) !== '1' &&
+    !readStoredVaultKey() &&
+    !readStorageString(STORAGE_KEYS.roasts) &&
+    !readStorageString(STORAGE_KEYS.logs) &&
+    !readStorageString(STORAGE_KEYS.recipes) &&
+    !window.location.hash.startsWith('#share=') && window.location.hash !== '#admin'
   );
-  const [activeRoastId, setActiveRoastId] = useState<string>(
-    () => pendingEdits?.activeRoastId || roasts[0]?.id || INITIAL_ROASTS[0].id
-  );
-  const [drippers, setDrippers] = useState<DripperMethod[]>(() =>
-    normalizeDrippersList(readStorage<DripperMethod[]>(STORAGE_KEYS.drippers, INITIAL_DRIPPERS))
-  );
-  const [activeDripperId, setActiveDripperId] = useState<string>(pendingEdits?.activeDripperId || 'v60');
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [importSummary, setImportSummary] = useState('');
+  const [lastImportId, setLastImportId] = useState('');
+  const [roasts, setRoasts] = useState<RoastProfile[]>(() => {
+    const saved = readStorage<RoastProfile[]>(STORAGE_KEYS.roasts, []);
+    return normalizeRoastsList(Array.isArray(saved) && saved.length ? saved : INITIAL_ROASTS);
+  });
+  const [activeRoastId, setActiveRoastId] = useState(() => {
+    const saved = readStorageString(STORAGE_KEYS.activeRoastId);
+    return roasts.find(r => r.id === pendingEdits?.activeRoastId)?.id ||
+      roasts.find(r => r.id === saved)?.id || roasts[0]?.id || INITIAL_ROASTS[0].id;
+  });
+  const [drippers, setDrippers] = useState<DripperMethod[]>(() => {
+    const saved = readStorage<DripperMethod[]>(STORAGE_KEYS.drippers, []);
+    return normalizeDrippersList(Array.isArray(saved) && saved.length ? saved : INITIAL_DRIPPERS);
+  });
+  const [activeDripperId, setActiveDripperId] = useState(() => {
+    const saved = readStorageString(STORAGE_KEYS.activeDripperId);
+    return drippers.find(d => d.id === pendingEdits?.activeDripperId)?.id ||
+      drippers.find(d => d.id === saved)?.id || 'v60';
+  });
   const [initialBootstrap] = useState(() => bootstrapLocalRecipesState(drippers));
   const [selectedRecipeByMethod, setSelectedRecipeByMethod] = useState<Record<string, string>>(
     () => initialBootstrap.selectedRecipeByMethod
@@ -308,6 +333,11 @@ export default function App() {
     },
     [trackStorageResult]
   );
+
+  const closeTutorial = useCallback(() => {
+    persistStorage(STORAGE_KEYS.tutorialSeen, '1');
+    setTutorialOpen(false);
+  }, [persistStorage]);
 
   const persistPendingDeletes = useCallback(
     (deletes: CloudDeletedIds) => {
@@ -360,6 +390,10 @@ export default function App() {
   }, [activeTab, activeSession]);
   useEffect(() => {
     const syncHash = () => {
+      if (window.location.hash.startsWith('#share=') || window.location.hash === '#admin') {
+        setTutorialOpen(false);
+      }
+      setImportCode(window.location.hash.startsWith('#share=') ? window.location.hash : null);
       if (window.location.hash === '#admin') {
         setActiveSession(null);
         setActiveTab('admin');
@@ -382,6 +416,14 @@ export default function App() {
   useEffect(() => {
     persistStorage(STORAGE_KEYS.roasts, JSON.stringify(roasts));
   }, [roasts, persistStorage]);
+
+  useEffect(() => {
+    persistStorage(STORAGE_KEYS.activeRoastId, activeRoastId);
+  }, [activeRoastId, persistStorage]);
+
+  useEffect(() => {
+    persistStorage(STORAGE_KEYS.activeDripperId, activeDripperId);
+  }, [activeDripperId, persistStorage]);
 
   useEffect(() => {
     persistStorage(STORAGE_KEYS.drippers, JSON.stringify(drippers));
@@ -445,19 +487,20 @@ export default function App() {
     if (vaultKey) persistQueue();
   }, [buildCloudSnapshot, vaultKey, persistQueue]);
 
-  const applyRemoteSnapshot = useCallback(
+  const prepareRemoteSnapshot = useCallback(
     (remote: CloudVaultSnapshot, preserveEdits: boolean) => {
       const deleted = pendingDeletesRef.current;
       const hasLegacySequences = Boolean(remote.pourSequences && Object.keys(remote.pourSequences).length);
       const missingSelectedPrefs = !remote.prefs.selectedRecipes;
       const drippers = remote.drippers.length ? normalizeDrippersList(remote.drippers) : INITIAL_DRIPPERS;
       const migrated = migrateLegacyBrewData({
-        recipes: normalizeRecipesList(remote.recipes.length ? remote.recipes : INITIAL_RECIPES),
+        recipes: normalizeRecipesList(remote.recipes),
         deletedRecipeIds: deleted.recipes,
         drippers,
         legacyPourSequences: remote.pourSequences,
         selectedRecipeByMethod: remote.prefs.selectedRecipes ?? {},
-        seedMissingBuiltIns: hasLegacySequences || missingSelectedPrefs || !remote.recipes.length,
+        // A modern backup can intentionally restore an empty recipe collection.
+        seedMissingBuiltIns: hasLegacySequences || missingSelectedPrefs,
       });
       const mergedAchievements = mergeAchievementStates(achievementsRef.current, remote.achievements);
       const normalized = {
@@ -486,6 +529,21 @@ export default function App() {
         );
       }
       next.prefs = prefs;
+      const migrate = hasLegacySequences || migrated.didMigrateLegacySequences || missingSelectedPrefs;
+      const baseline = {
+        ...normalized,
+        prefs: migrate ? remote.prefs : normalized.prefs,
+        recipes: migrate ? remote.recipes : normalized.recipes,
+        achievements: mergedAchievements.changedComparedToRemote ? remote.achievements : mergedAchievements.state,
+      };
+      return { next, baseline, migrate, mergedAchievements };
+    },
+    []
+  );
+
+  const commitSnapshot = useCallback(
+    (next: CloudVaultSnapshot, newlyUnlocked: AchievementId[] = []) => {
+      const { prefs } = next;
       setLang(prefs.lang);
       setTempUnit(prefs.tempUnit);
       setRoasts(next.roasts);
@@ -495,20 +553,21 @@ export default function App() {
       setRecipes(next.recipes);
       setSelectedRecipeByMethod(prefs.selectedRecipes ?? {});
       setLogs(next.logs);
-      updateAchievements(mergedAchievements);
-
-      const migrate = hasLegacySequences || migrated.didMigrateLegacySequences || missingSelectedPrefs;
-      pendingClearLegacySequencesRef.current = migrate;
-      syncedSnapshotRef.current = {
-        ...normalized,
-        prefs: migrate ? remote.prefs : normalized.prefs,
-        recipes: migrate ? remote.recipes : normalized.recipes,
-        achievements: mergedAchievements.changedComparedToRemote ? remote.achievements : mergedAchievements.state,
-      };
+      updateAchievements({ state: next.achievements ?? achievementsRef.current, newlyUnlocked });
       latestSnapshotRef.current = next;
-      if (preserveEdits) hydratedRef.current = next;
     },
     [updateAchievements]
+  );
+
+  const applyRemoteSnapshot = useCallback(
+    (remote: CloudVaultSnapshot, preserveEdits: boolean) => {
+      const { next, baseline, migrate, mergedAchievements } = prepareRemoteSnapshot(remote, preserveEdits);
+      pendingClearLegacySequencesRef.current = migrate;
+      syncedSnapshotRef.current = baseline;
+      commitSnapshot(next, mergedAchievements.newlyUnlocked);
+      if (preserveEdits) hydratedRef.current = next;
+    },
+    [commitSnapshot, prepareRemoteSnapshot]
   );
 
   // Serialize GET + merge + PUT with automatic writes. Read the latest local
@@ -872,6 +931,36 @@ export default function App() {
     }
   };
 
+  const addTutorialRecipe = (recipe: Recipe) => {
+    // A previously removed bonus can be added back with the same stable ID.
+    const pending = pendingDeletesRef.current;
+    if (vaultKey && pending.recipes.includes(recipe.id)) {
+      pendingDeletesRef.current = { ...pending, recipes: pending.recipes.filter(id => id !== recipe.id) };
+      persistPendingDeletes(pendingDeletesRef.current);
+      const base = syncedSnapshotRef.current!;
+      syncedSnapshotRef.current = { ...base, recipes: base.recipes.filter(row => row.id !== recipe.id) };
+    }
+    setRecipes(current => current.length >= RECIPE_LIMIT || current.some(row => row.id === recipe.id)
+      ? current : [recipe, ...current]);
+  };
+
+  const closeImport = () => {
+    setImportCode(null);
+    if (window.location.hash.startsWith('#share=')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
+
+  const importRecipe = (recipe: Recipe, brew: boolean) => {
+    handleSaveRecipe(recipe, false);
+    closeImport();
+    // Reset any method filter that would hide the newly imported card.
+    setLastImportId(recipe.id);
+    setActiveTab('recipes');
+    if (brew) handleBrewRecipe(recipe);
+    else setActiveSession(null);
+  };
+
   const handleDeleteRecipe = (id: string) => {
     const target = recipes.find((recipe) => recipe.id === id);
     if (!target) return;
@@ -1035,9 +1124,95 @@ export default function App() {
     exportBackupJson(buildCloudSnapshot());
   };
 
+  // Retain the server baseline separately from the preview, which also contains
+  // unsent device edits. Inspection alone must never acknowledge those edits.
+  const deviceSnapshot = useMemo(buildCloudSnapshot, [buildCloudSnapshot]);
+  const [inspections] = useState(() =>
+    new WeakMap<CloudVaultSnapshot, Pick<ReturnType<typeof prepareRemoteSnapshot>, 'baseline' | 'migrate'>>()
+  );
+  const handleInspectCloudForImport = async (code?: string): Promise<CloudInspection> => {
+    const targetKey = normalizeVaultKey(code ?? vaultKey ?? '');
+    if (!targetKey) return { status: 'invalid_code', errorCode: 'invalid_vault_key' };
+    if (!navigator.onLine) return { status: 'offline' };
+    try {
+      const remote = await fetchCloudVault(targetKey);
+      const { updatedAt } = remote;
+      if (targetKey !== vaultKey) {
+        const migrated = migrateLegacyBrewData({
+          recipes: remote.recipes, drippers: remote.drippers, legacyPourSequences: remote.pourSequences,
+          selectedRecipeByMethod: remote.prefs.selectedRecipes,
+        });
+        return { status: 'found', updatedAt, snapshot: {
+          ...remote, recipes: migrated.recipes, logs: normalizeLogsList(remote.logs),
+          roasts: normalizeRoastsList(remote.roasts), drippers: normalizeDrippersList(remote.drippers),
+          prefs: { ...remote.prefs, selectedRecipes: migrated.selectedRecipeByMethod },
+        } };
+      }
+      if (pendingReplaceAllRef.current) return { status: 'found', updatedAt, snapshot: latestSnapshotRef.current };
+      const { next, baseline, migrate } = prepareRemoteSnapshot(remote, true);
+      inspections.set(next, { baseline, migrate });
+      return { status: 'found', updatedAt, snapshot: next };
+    } catch (err) {
+      const errorCode = err instanceof CloudSyncError ? err.code : 'request_failed';
+      if (errorCode === 'invalid_vault_key') return { status: 'invalid_code', errorCode };
+      if (errorCode === 'vault_not_found' || (err instanceof CloudSyncError && err.status === 404)) {
+        return { status: 'not_found', errorCode };
+      }
+      return { status: navigator.onLine ? 'error' : 'offline', errorCode };
+    }
+  };
+
+  const handleApplyBackupImport = (
+    incoming: CloudVaultSnapshot, selection: ImportSelection, inspectedCloudSnapshot?: CloudVaultSnapshot,
+  ) => {
+    const prepared = inspectedCloudSnapshot && inspections.get(inspectedCloudSnapshot);
+    const { snapshot, importedIds, stats } = applyBackupImportSelection(
+      inspectedCloudSnapshot ?? latestSnapshotRef.current, incoming, selection,
+    );
+    if (vaultKey) {
+      if (selection.replaceMissingItems) {
+        // An older in-flight PUT must not acknowledge the new restore.
+        hydrationVersionRef.current++;
+        pendingDeletesRef.current = emptyPendingDeletes();
+        pendingReplaceAllRef.current = true;
+        pendingClearLegacySequencesRef.current = true;
+      } else {
+        if (prepared) {
+          syncedSnapshotRef.current = prepared.baseline;
+          pendingClearLegacySequencesRef.current ||= prepared.migrate;
+        }
+        // A delete may already be in flight. Re-send a restored row even if
+        // its contents are identical to the last acknowledged copy.
+        const pending = pendingDeletesRef.current;
+        if (hasPendingDeletes(pending)) {
+          const base = syncedSnapshotRef.current!;
+          const revived = (key: keyof CloudDeletedIds, id: string) =>
+            pending[key].includes(id) && importedIds[key].includes(id);
+          syncedSnapshotRef.current = {
+            ...base,
+            roasts: base.roasts.filter(row => !revived('roasts', row.id)),
+            drippers: base.drippers.filter(row => !revived('drippers', row.id)),
+            recipes: base.recipes.filter(row => !revived('recipes', row.id)),
+            logs: base.logs.filter(row => !revived('logs', row.id)),
+          };
+          pendingDeletesRef.current = acknowledgeDeletes(pending, importedIds);
+        }
+      }
+      persistPendingDeletes(pendingDeletesRef.current);
+    }
+    hydratedRef.current = null;
+    commitSnapshot(snapshot);
+    if (vaultKey) persistQueue();
+    setBackupOpen(false);
+    setImportSummary(TRANSLATIONS[snapshot.prefs.lang].backupImport.summary(
+      stats.added, stats.updated, stats.removed, stats.settings,
+    ));
+  };
+
   return (
     <AppShell
       activeTab={activeTab}
+      roastsCount={roasts.length}
       onSelectTab={(tab) => {
         setActiveTab(tab);
       }}
@@ -1059,11 +1234,14 @@ export default function App() {
       onDeleteCloudVault={handleDeleteCloudVault}
       onSyncNow={handleSyncNow}
       onExportBackup={handleExportBackup}
+      onOpenTutorial={() => setTutorialOpen(true)}
+      onOpenImportBackup={() => { setImportSummary(''); setBackupOpen(true); }}
       storageError={storageError}
       onDismissStorageError={() => setStorageError(false)}
     >
       {activeSession ? (
         <ActiveBrewSessionView
+          key={activeSession.id}
           session={activeSession}
           lang={lang}
           t={t}
@@ -1085,6 +1263,7 @@ export default function App() {
         />
       ) : activeTab === 'brew' ? (
         <BrewHomeView
+          onOpenCoffees={() => setActiveTab('coffees')}
           lang={lang}
           t={t}
           tempUnit={tempUnit}
@@ -1113,6 +1292,18 @@ export default function App() {
           onReplayLog={handleReplayLog}
           onOpenHistory={() => setActiveTab('log')}
         />
+      ) : activeTab === 'coffees' ? (
+        <CoffeesView
+          lang={lang}
+          t={t}
+          roasts={roasts}
+          logs={logs}
+          activeRoastId={activeRoastId}
+          onSelectRoast={setActiveRoastId}
+          onSaveRoast={handleSaveRoast}
+          onDeleteRoast={handleDeleteRoast}
+          onBackToBrew={() => setActiveTab('brew')}
+        />
       ) : activeTab === 'calculator' ? (
         <RatioCalculatorView
           lang={lang}
@@ -1133,6 +1324,8 @@ export default function App() {
         />
       ) : activeTab === 'recipes' ? (
         <FilterRecipesView
+          key={lastImportId}
+          onImportRecipe={() => setImportCode('')}
           lang={lang}
           t={t}
           recipes={recipes}
@@ -1168,6 +1361,7 @@ export default function App() {
         </Suspense>
       ) : (
         <BrewLogView
+          drippers={drippers}
           lang={lang}
           t={t}
           tempUnit={tempUnit}
@@ -1190,6 +1384,26 @@ export default function App() {
           }}
           onReplayLog={handleReplayLog}
         />
+      )}
+      {backupOpen && (
+        <BackupImportModal lang={lang} vaultKey={vaultKey} current={deviceSnapshot}
+          onInspectCloud={handleInspectCloudForImport} onApply={handleApplyBackupImport}
+          onClose={() => setBackupOpen(false)} />
+      )}
+      {importSummary && (
+        <div role="status" className="fixed z-[65] top-20 left-1/2 -translate-x-1/2 w-[92%] max-w-md flex items-center gap-3 rounded-xl bg-primary text-on-primary p-4 shadow-lg text-sm">
+          <span className="flex-1">{importSummary}</span>
+          <button type="button" aria-label={t.backupImport.dismiss} className="text-xl px-2"
+            onClick={() => setImportSummary('')}>×</button>
+        </div>
+      )}
+      {tutorialOpen && importCode === null && (
+        <OnboardingTutorialModal lang={lang} onChangeLang={setLang} recipes={recipes} onAddRecipe={addTutorialRecipe}
+          onClose={closeTutorial} onNavigate={activeSession ? undefined : setActiveTab} />
+      )}
+      {importCode !== null && (
+        <SharedRecipeImportModal key={`import-${importCode}`} initialCode={importCode} lang={lang}
+          recipes={recipes} drippers={drippers} onSave={importRecipe} onClose={closeImport} />
       )}
       {achievementQueue[0] && (
         <AchievementToast id={achievementQueue[0]} lang={lang} t={t} onDismiss={dismissAchievement} />

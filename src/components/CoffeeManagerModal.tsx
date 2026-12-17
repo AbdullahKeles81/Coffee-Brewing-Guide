@@ -93,6 +93,7 @@ export function CoffeeManagerModal({
   const [attrInput, setAttrInput] = useState('');
   const [photoUrl, setPhotoUrl] = useState(initialRoast?.photoUrl ?? DESIGN_ASSETS.beansCupping);
   const [error, setError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const suggested = lang === 'tr' ? SUGGESTED_ATTRIBUTES_TR : SUGGESTED_ATTRIBUTES_EN;
 
@@ -131,6 +132,7 @@ export function CoffeeManagerModal({
 
   const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (confirmDelete && canDelete) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError(lang === 'tr' ? 'Lütfen bir kahve adı girin.' : 'Please enter a coffee name.');
@@ -432,35 +434,54 @@ export function CoffeeManagerModal({
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-2 pt-1">
-            {isEdit && initialRoast && canDelete && onDelete && (
+          {confirmDelete && initialRoast && canDelete && onDelete ? (
+            <div className="flex items-center gap-2 pt-1 text-sm font-semibold">
               <button
                 type="button"
-                aria-label={`${t.deleteCoffeeBtn} ${initialRoast.name}`}
+                onClick={() => setConfirmDelete(false)}
+                className="h-11 flex-1 rounded-xl bg-surface-container"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   onDelete(initialRoast.id);
                   onClose();
                 }}
-                className="h-11 px-3.5 rounded-xl bg-error-container text-on-error-container font-medium text-[13px] flex items-center gap-1.5 hover:opacity-90 shrink-0"
+                className="h-11 flex-1 rounded-xl bg-error-container text-on-error-container"
               >
-                <Icon name="delete_outline" size={16} />
-                <span>{t.deleteCoffeeBtn}</span>
+                {t.deleteCoffeeConfirm}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 h-11 rounded-xl bg-surface-container text-on-surface text-[14px] font-medium hover:bg-surface-container-high transition-colors"
-            >
-              {t.cancel}
-            </button>
-            <button
-              type="submit"
-              className="flex-[2] h-11 rounded-xl bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 transition-opacity"
-            >
-              {t.saveCoffeeBtn}
-            </button>
-          </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 pt-1">
+              {isEdit && initialRoast && canDelete && onDelete && (
+                <button
+                  type="button"
+                  aria-label={`${t.deleteCoffeeBtn} ${initialRoast.name}`}
+                  onClick={() => setConfirmDelete(true)}
+                  className="h-11 px-3.5 rounded-xl bg-error-container text-on-error-container font-medium text-[13px] flex items-center gap-1.5 hover:opacity-90 shrink-0"
+                >
+                  <Icon name="delete_outline" size={16} />
+                  <span>{t.deleteCoffeeBtn}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 h-11 rounded-xl bg-surface-container text-on-surface text-[14px] font-medium hover:bg-surface-container-high transition-colors"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="submit"
+                className="flex-[2] h-11 rounded-xl bg-primary text-on-primary text-[14px] font-semibold hover:opacity-90 transition-opacity"
+              >
+                {t.saveCoffeeBtn}
+              </button>
+            </div>
+          )}
         </form>
       </div>
     </div>

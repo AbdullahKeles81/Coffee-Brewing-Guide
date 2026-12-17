@@ -7,6 +7,8 @@ import {
 import { celsiusToFahrenheit, formatBrewDateTime, formatTime, formatWaterAmount, parseDurationToSeconds } from '../lib/brewMath.ts';
 import { getLocalizedLogFields } from '../lib/baristaGuides.ts';
 import { StickerStudioModal } from './StickerStudioModal.tsx';
+import { RecipeShareModal } from './RecipeShareModal.tsx';
+import { recipeFromBrewLog, type SharedRecipeInput } from '../lib/recipeShare.ts';
 import { AchievementsShowcase } from './AchievementsShowcase.tsx';
 import { isDemoBrewLog } from '../lib/dialInAssistant.ts';
 import type { AchievementState } from '../types/brew.ts';
@@ -15,6 +17,7 @@ import type {
   BrewLogEntry,
   BrewStrengthTag,
   BrewTasteTag,
+  DripperMethod,
   Language,
   Recipe,
   RoastProfile,
@@ -26,6 +29,7 @@ interface BrewLogViewProps {
   t: Translations;
   tempUnit: 'C' | 'F';
   logs: BrewLogEntry[];
+  drippers?: DripperMethod[];
   roasts?: RoastProfile[];
   activeRoast?: RoastProfile;
   achievements: AchievementState;
@@ -41,6 +45,7 @@ export function BrewLogView({
   t,
   tempUnit,
   logs,
+  drippers = [],
   roasts = [],
   activeRoast,
   achievements,
@@ -52,6 +57,7 @@ export function BrewLogView({
 }: BrewLogViewProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [stickerLog, setStickerLog] = useState<BrewLogEntry | null>(null);
+  const [shareInput, setShareInput] = useState<SharedRecipeInput | null>(null);
   const [derivedLogIds, setDerivedLogIds] = useState<Set<string>>(() => new Set());
   const prevLogById = useMemo(() => buildPreviousLogIndex(logs), [logs]);
   const avgScore = useMemo(() =>
@@ -200,6 +206,15 @@ export function BrewLogView({
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
+                      aria-label={`${t.sharing.shareLog} ${entry.coffeeName}`}
+                      title={t.sharing.shareLog}
+                      onClick={() => setShareInput(recipeFromBrewLog(entry, drippers, lang))}
+                      className="w-9 h-9 rounded-lg bg-surface-container-high text-secondary hover:bg-surface-container-highest flex items-center justify-center transition-colors"
+                    >
+                      <Icon name="share" size={17} />
+                    </button>
+                    <button
+                      type="button"
                       aria-label={`${t.viewSticker} ${entry.coffeeName}`}
                       onClick={() => setStickerLog(entry)}
                       className="w-9 h-9 rounded-lg bg-surface-container-high text-secondary hover:bg-surface-container-highest flex items-center justify-center transition-colors"
@@ -288,6 +303,8 @@ export function BrewLogView({
       )}
 
       <ManualLogModal open={addOpen} onClose={() => setAddOpen(false)} t={t} onAddLog={onAddLog} />
+
+      {shareInput && <RecipeShareModal input={shareInput} lang={lang} onClose={() => setShareInput(null)} />}
 
       {/* 1:1 Sticker preview for logged brew */}
       {stickerLog && (

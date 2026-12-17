@@ -32,7 +32,271 @@ interface DialInTranslations {
   steady: string;
 }
 
+const tutorialEn = {
+  open: 'App Tutorial & Guide',
+  kicker: 'Getting Started',
+  switchLanguage: 'Türkçe',
+  closeAria: 'Close the app tutorial',
+  topics: 'Jump to a topic',
+  library: 'From your recipes',
+  bonus: 'Two more to try',
+  add: '+ Add to My Recipes',
+  added: 'Added ✓',
+  full: 'You have 200 recipes. Remove one to make room for another.',
+  reminder: 'Reopen anytime from Profile / Settings → App Tutorial & Guide.',
+  skip: 'Skip Tour',
+  back: 'Back',
+  next: 'Next Step',
+  finish: 'Finish Tour',
+};
+
+const tutorialTr: typeof tutorialEn = {
+  open: 'Uygulama Rehberi (Tutorial)',
+  kicker: 'Başlangıç Rehberi',
+  switchLanguage: 'English',
+  closeAria: 'Uygulama rehberini kapat',
+  topics: 'Bir konuya geç',
+  library: 'Tariflerinden seçtiklerimiz',
+  bonus: 'Deneyebileceğin iki yeni tarif',
+  add: '+ Tariflerime Ekle',
+  added: 'Eklendi ✓',
+  full: '200 tarifin var. Yenisini eklemek için bir tarifi silerek yer açabilirsin.',
+  reminder: 'Rehberi istediğin zaman Profil / Ayarlar → Uygulama Rehberi (Tutorial) yoluyla açabilirsin.',
+  skip: 'Turu Geç',
+  back: 'Önceki',
+  next: 'Sonraki Adım',
+  finish: 'Demlemeye Başla!',
+};
+
+const backupImportEn = {
+  button: 'Import JSON',
+  title: 'Import a JSON backup',
+  close: 'Close backup import',
+  pick: 'Choose a JSON backup up to 5 MB',
+  file_too_large: 'This file exceeds 5 MB.',
+  invalid_json: 'Couldn’t read this JSON file.',
+  invalid_backup_format: 'Invalid backup. Choose a Drip & Ratio export with valid entries.',
+  empty_backup: 'This backup has no entries to import.',
+  checking: 'Checking cloud vault…',
+  refresh: 'Device data changed. Review the latest comparison',
+  local: 'No cloud vault connected. Comparing with data on this device.',
+  found: 'Cloud record found',
+  connected: 'Comparing with the latest cloud data and unsynced edits.',
+  not_found: 'Cloud record not found. Comparing with this device.',
+  offline: 'Offline. Comparing with this device.',
+  error: 'Cloud vault unreachable. Comparing with this device.',
+  retry: 'Changes will sync when the vault is reachable again.',
+  invalid_code: 'Invalid vault code.',
+  checkCode: 'Check an existing cloud vault code',
+  code: 'Vault code',
+  check: 'Check',
+  compare: 'Compare with this vault',
+  readOnly: 'Read-only cloud comparison. Return to device data to import.',
+  back: 'Return to device data',
+  matches: 'JSON backup matches your current data.',
+  matchesCloud: 'JSON backup matches this vault.',
+  newOnly: 'New Only',
+  include: 'Include Conflicts',
+  clearAll: 'Clear All',
+  select: 'Select All',
+  clear: 'Clear',
+  roasts: 'Coffees',
+  drippers: 'Brewers',
+  recipes: 'Recipes',
+  logs: 'Brew Logs',
+  added: 'New',
+  different: 'Different',
+  kept: 'Kept',
+  preserved: 'existing entries missing from JSON will be preserved.',
+  removed: 'existing entries will be removed.',
+  prefs: 'Preferences',
+  badges: 'Achievements / Badges (Merge)',
+  restore: 'Full Restore (remove items missing from JSON)',
+  warning: 'This deletes missing entries and unchecked conflicts. Matching entries stay. At least one coffee and brewer will remain.',
+  cloudWarning: 'This will also replace the connected cloud vault.',
+  apply: 'Import Selected',
+  dismiss: 'Dismiss import summary',
+  yes: 'Yes',
+  no: 'No',
+  steps: 'steps',
+  uploaded: 'Uploaded photo',
+  changed: 'Updated',
+  summary: (added: number, updated: number, removed: number, settings: number) =>
+    `Backup imported · ${added} new · ${updated} updated · ${removed} removed · ${settings} settings`,
+  fields: {
+    name: 'Name',
+    originNote: 'Origin',
+    process: 'Process',
+    varietal: 'Varietal',
+    roastLevel: 'Roast level',
+    roastDate: 'Roast date',
+    restedDays: 'Days rested',
+    tastingNotes: 'Tasting notes',
+    photoUrl: 'Photo',
+    title: 'Title',
+    method: 'Method',
+    ratio: 'Ratio',
+    dose: 'Dose',
+    grind: 'Grind',
+    temp: 'Temperature',
+    points: 'Points',
+    saved: 'Saved',
+    pourSequence: 'Pour sequence',
+    pourSequenceName: 'Sequence name',
+    pourSequenceId: 'Sequence preset',
+    tag: 'Tag',
+    desc: 'Description',
+    time: 'Time',
+    timeNote: 'Time note',
+    grindNote: 'Grind note',
+    type: 'Type',
+    ratioNote: 'Ratio note',
+    tempNote: 'Temperature note',
+    baseWaterMl: 'Yield',
+    targetDurationSec: 'Target time',
+    flowTitle: 'Flow',
+    flowNote: 'Flow note',
+    iconName: 'Icon',
+    isCustom: 'Custom',
+    coffeeName: 'Coffee',
+    methodLabel: 'Brewer',
+    score: 'Score',
+    durationSec: 'Duration',
+    durationLabel: 'Duration label',
+    coffeeGrams: 'Coffee dose',
+    waterGrams: 'Water',
+    finalWaterGrams: 'Final water',
+    notes: 'Notes',
+    tasteTag: 'Taste',
+    strengthTag: 'Strength',
+    brewedAt: 'Brewed at',
+    dateLabel: 'Date',
+    tds: 'TDS',
+    isDemo: 'Demo',
+    lang: 'Language',
+    tempUnit: 'Temperature unit',
+    activeRoastId: 'Active coffee',
+    activeDripperId: 'Active brewer',
+    selectedRecipes: 'Selected recipes',
+  },
+};
+
+const backupImportTr: typeof backupImportEn = {
+  button: 'JSON Yükle',
+  title: 'JSON yedeğini içe aktar',
+  close: 'Yedek içe aktarmayı kapat',
+  pick: 'En fazla 5 MB boyutunda bir JSON yedeği seçin',
+  file_too_large: 'Bu dosya 5 MB sınırını aşıyor.',
+  invalid_json: 'JSON dosyası okunamadı.',
+  invalid_backup_format: 'Geçersiz yedek. Geçerli kayıtlar içeren bir Drip & Ratio dosyası seçin.',
+  empty_backup: 'Bu yedekte içe aktarılacak kayıt yok.',
+  checking: 'Bulut kasası kontrol ediliyor…',
+  refresh: 'Cihaz verileri değişti. Güncel karşılaştırmayı inceleyin',
+  local: 'Bulut kasası bağlı değil. Bu cihazdaki verilerle karşılaştırılıyor.',
+  found: 'Bulut kaydı bulundu',
+  connected: 'Güncel bulut verileri ve eşitlenmemiş değişikliklerle karşılaştırılıyor.',
+  not_found: 'Bulut kaydı bulunamadı. Bu cihazla karşılaştırılıyor.',
+  offline: 'Çevrimdışısınız. Bu cihazla karşılaştırılıyor.',
+  error: 'Bulut kasasına ulaşılamıyor. Bu cihazla karşılaştırılıyor.',
+  retry: 'Kasaya yeniden erişildiğinde değişiklikler eşitlenecek.',
+  invalid_code: 'Geçersiz kasa kodu.',
+  checkCode: 'Mevcut bulut kasasını kodla kontrol et',
+  code: 'Kasa kodu',
+  check: 'Kontrol et',
+  compare: 'Bu kasayla karşılaştır',
+  readOnly: 'Bulut karşılaştırması salt okunur. İçe aktarmak için cihaz verilerine dönün.',
+  back: 'Cihaz verilerine dön',
+  matches: 'JSON yedeği mevcut verilerinizle eşleşiyor.',
+  matchesCloud: 'JSON yedeği bu kasayla eşleşiyor.',
+  newOnly: 'Yalnızca Yenileri Seç',
+  include: 'Çakışanları da Seç',
+  clearAll: 'Seçimi Temizle',
+  select: 'Tümünü Seç',
+  clear: 'Temizle',
+  roasts: 'Kahveler',
+  drippers: 'Demleyiciler',
+  recipes: 'Tarifler',
+  logs: 'Demleme Kayıtları',
+  added: 'Yeni',
+  different: 'Farklı',
+  kept: 'Korunan',
+  preserved: 'mevcut kayıt JSON’da yok ve korunacak.',
+  removed: 'mevcut kayıt silinecek.',
+  prefs: 'Tercihler',
+  badges: 'Başarılar / Rozetler (Birleştir)',
+  restore: 'Tam Geri Yükleme (JSON’da olmayanları sil)',
+  warning: 'Eksik kayıtlar ve seçilmeyen çakışmalar silinir. Eşleşen kayıtlar ile en az bir kahve ve demleyici korunur.',
+  cloudWarning: 'Bağlı bulut kasasının içeriği de değiştirilecek.',
+  apply: 'Seçilenleri İçe Aktar',
+  dismiss: 'İçe aktarma özetini kapat',
+  yes: 'Evet',
+  no: 'Hayır',
+  steps: 'adım',
+  uploaded: 'Yüklenen fotoğraf',
+  changed: 'Güncellendi',
+  summary: (added: number, updated: number, removed: number, settings: number) =>
+    `Yedek içe aktarıldı · ${added} yeni · ${updated} güncellenen · ${removed} silinen · ${settings} ayar`,
+  fields: {
+    name: 'Ad',
+    originNote: 'Menşei',
+    process: 'İşleme',
+    varietal: 'Varyete',
+    roastLevel: 'Kavurma derecesi',
+    roastDate: 'Kavurma tarihi',
+    restedDays: 'Dinlenme günü',
+    tastingNotes: 'Tadım notları',
+    photoUrl: 'Fotoğraf',
+    title: 'Başlık',
+    method: 'Yöntem',
+    ratio: 'Oran',
+    dose: 'Doz',
+    grind: 'Öğütüm',
+    temp: 'Sıcaklık',
+    points: 'Puan',
+    saved: 'Kaydedildi',
+    pourSequence: 'Döküş sırası',
+    pourSequenceName: 'Döküş adı',
+    pourSequenceId: 'Döküş şablonu',
+    tag: 'Etiket',
+    desc: 'Açıklama',
+    time: 'Süre',
+    timeNote: 'Süre notu',
+    grindNote: 'Öğütüm notu',
+    type: 'Tür',
+    ratioNote: 'Oran notu',
+    tempNote: 'Sıcaklık notu',
+    baseWaterMl: 'Miktar',
+    targetDurationSec: 'Hedef süre',
+    flowTitle: 'Akış',
+    flowNote: 'Akış notu',
+    iconName: 'Simge',
+    isCustom: 'Özel',
+    coffeeName: 'Kahve',
+    methodLabel: 'Demleyici',
+    score: 'Puan',
+    durationSec: 'Süre',
+    durationLabel: 'Süre etiketi',
+    coffeeGrams: 'Kahve dozu',
+    waterGrams: 'Su',
+    finalWaterGrams: 'Toplam su',
+    notes: 'Notlar',
+    tasteTag: 'Tat',
+    strengthTag: 'Yoğunluk',
+    brewedAt: 'Demleme tarihi',
+    dateLabel: 'Tarih',
+    tds: 'TDS',
+    isDemo: 'Örnek',
+    lang: 'Dil',
+    tempUnit: 'Sıcaklık birimi',
+    activeRoastId: 'Seçili kahve',
+    activeDripperId: 'Seçili demleyici',
+    selectedRecipes: 'Seçili tarifler',
+  },
+};
+
 export interface Translations {
+  tutorial: typeof tutorialEn;
+  backupImport: typeof backupImportEn;
   badgesTitle: string;
   badgesUnlocked: string;
   badgeProgress: string;
@@ -131,6 +395,36 @@ export interface Translations {
   anthologyKicker: string;
   masterPourProfiles: string;
   newRecipe: string;
+  sharing: {
+    shareRecipe: string;
+    shareLog: string;
+    closeShare: string;
+    qr: string;
+    scan: string;
+    qrError: string;
+    link: string;
+    copyLink: string;
+    copied: string;
+    native: string;
+    copyText: string;
+    shareError: string;
+    unsupportedRecipe: string;
+    logNotice: string;
+    importLink: string;
+    paste: string;
+    preview: string;
+    invalid: string;
+    sharedRecipe: string;
+    fromLog: string;
+    coffee: string;
+    notes: string;
+    duplicate: string;
+    limit: string;
+    save: string;
+    brew: string;
+    closeImport: string;
+    wait: string;
+  };
   allMethods: string;
   curatorsNote: string;
   curatorsQuote: string;
@@ -270,6 +564,30 @@ export interface Translations {
   storageWarningBody: string;
   storageWarningExportBtn: string;
   storageWarningDismissBtn: string;
+  headerCoffees: string;
+  myCoffeesLabel: string;
+  allCoffeesBtn: string;
+  quickAddCoffee: string;
+  newCoffeeBtn: string;
+  freshnessDegassing: string;
+  freshnessPeak: string;
+  freshnessRested: string;
+  roastAge: (days: number) => string;
+  totalCoffees: string;
+  activeBean: string;
+  topBrewedBean: string;
+  searchCoffees: string;
+  allProcesses: string;
+  coffeeBrewCount: string;
+  lastBrewMethod: string;
+  brewWithThis: string;
+  setActiveCoffee: string;
+  activeCoffeeBadge: string;
+  deleteCoffeeConfirm: string;
+  noCoffeesFound: string;
+  resetCoffeeFilters: string;
+  firstCoffeeBrew: string;
+  firstCoffeeBrewHint: string;
   // Coffee Manager
   addCoffeeBtn: string;
   editCoffeeBtn: string;
@@ -537,6 +855,36 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     anthologyKicker: 'Brew Anthology',
     masterPourProfiles: 'Master Pour Profiles',
     newRecipe: 'New Recipe',
+    sharing: {
+      shareRecipe: 'Share Recipe',
+      shareLog: 'Share Brew',
+      closeShare: 'Close sharing',
+      qr: 'Recipe QR Code',
+      scan: 'Scan with your friend\'s camera',
+      qrError: 'QR code unavailable. Send the link instead.',
+      link: 'Recipe link',
+      copyLink: 'Copy Share Link',
+      copied: 'Copied',
+      native: 'Share via…',
+      copyText: 'Copy Recipe Text',
+      shareError: 'Couldn’t share. Select the link and copy it manually.',
+      unsupportedRecipe: 'This recipe can’t be shared. Check its measurements and number of steps.',
+      logNotice: 'The link includes your coffee, score and brew notes.',
+      importLink: 'Import Link / Code',
+      paste: 'Paste a recipe link or code',
+      preview: 'Preview Recipe',
+      invalid: 'Invalid recipe link or code. Check that you copied it in full.',
+      sharedRecipe: 'Shared Recipe',
+      fromLog: 'From the Brew Journal',
+      coffee: 'Coffee',
+      notes: 'Brew notes',
+      duplicate: 'You already have this recipe. Saving creates a separate copy.',
+      limit: 'Your collection has reached 200 recipes. Remove one before importing.',
+      save: 'Save to My Recipes',
+      brew: 'Save & Brew Now',
+      closeImport: 'Close import',
+      wait: 'wait',
+    },
     allMethods: 'All Methods',
     curatorsNote: 'Daily Barista Note',
     curatorsQuote:
@@ -663,6 +1011,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       'Save this code to sync other devices. Avoid entering personal info in tasting notes or photos.',
     cloudSyncSyncNowBtn: 'Sync Now',
     cloudSyncExportJsonBtn: 'Export JSON',
+    tutorial: tutorialEn,
+    backupImport: backupImportEn,
     cloudSyncDisconnectBtn: 'Disconnect Device',
     cloudSyncDeleteBtn: 'Delete Cloud Data',
     cloudSyncDeleteConfirmTitle: 'Permanently delete all cloud data for this vault? Local copy stays.',
@@ -679,6 +1029,30 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       'Browser storage is full — recent changes may be lost when you reload. Export a JSON backup or remove old photos.',
     storageWarningExportBtn: 'Export JSON',
     storageWarningDismissBtn: 'Dismiss',
+    headerCoffees: 'Coffees',
+    myCoffeesLabel: 'My Coffees',
+    allCoffeesBtn: 'All Coffees',
+    quickAddCoffee: 'Add',
+    newCoffeeBtn: 'New Coffee',
+    freshnessDegassing: 'Degassing',
+    freshnessPeak: 'Peak',
+    freshnessRested: 'Rested',
+    roastAge: days => `${days} ${days === 1 ? 'day' : 'days'}`,
+    totalCoffees: 'Total Coffees',
+    activeBean: 'Active Bean',
+    topBrewedBean: 'Top Brewed Bean',
+    searchCoffees: 'Search name, origin, varietal or tasting notes',
+    allProcesses: 'All',
+    coffeeBrewCount: 'Brews',
+    lastBrewMethod: 'Last Method',
+    brewWithThis: 'Brew With This',
+    setActiveCoffee: 'Set Active',
+    activeCoffeeBadge: 'Active',
+    deleteCoffeeConfirm: 'Delete coffee?',
+    noCoffeesFound: 'No coffees match your filters.',
+    resetCoffeeFilters: 'Clear filters',
+    firstCoffeeBrew: 'First brew with this pairing',
+    firstCoffeeBrewHint: 'Save a tasting note after brewing to get suggestions for this coffee and brewer next time.',
     addCoffeeBtn: 'Add Coffee',
     editCoffeeBtn: 'Edit',
     deleteCoffeeBtn: 'Delete',
@@ -956,6 +1330,36 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     anthologyKicker: 'Demleme Seçkisi',
     masterPourProfiles: 'Filtre Kahve Tarifleri',
     newRecipe: 'Yeni Tarif',
+    sharing: {
+      shareRecipe: 'Tarifi Paylaş',
+      shareLog: 'Demlemeyi Paylaş',
+      closeShare: 'Paylaşımı kapat',
+      qr: 'Tarif QR Kodu',
+      scan: 'Arkadaşının kamerasıyla tarat — anında açılsın',
+      qrError: 'QR kodu oluşturulamadı. Bağlantıyı gönderin.',
+      link: 'Tarif bağlantısı',
+      copyLink: 'Paylaşım Linkini Kopyala',
+      copied: 'Kopyalandı',
+      native: 'Uygulamayla Paylaş…',
+      copyText: 'Metin Olarak Kopyala',
+      shareError: 'Paylaşılamadı. Bağlantıyı seçip elle kopyalayın.',
+      unsupportedRecipe: 'Bu tarif paylaşılamıyor. Ölçüleri ve adım sayısını kontrol edin.',
+      logNotice: 'Bağlantıda kahveniz, puanınız ve demleme notlarınız yer alır.',
+      importLink: 'Link / Kod ile Al',
+      paste: 'Tarif linkini veya kodunu yapıştırın',
+      preview: 'Tarifi Önizle',
+      invalid: 'Tarif linki veya kodu geçersiz. Tamamını kopyaladığınızdan emin olun.',
+      sharedRecipe: 'Paylaşılan Tarif',
+      fromLog: 'Demleme Günlüğünden',
+      coffee: 'Kahve',
+      notes: 'Demleme notları',
+      duplicate: 'Bu tarif zaten kayıtlı. Kaydederseniz ayrı bir kopya oluşturulur.',
+      limit: '200 tarif sınırına ulaştınız. İçe aktarmadan önce bir tarifi silin.',
+      save: 'Tariflerime Kaydet',
+      brew: 'Kaydet ve Hemen Demle',
+      closeImport: 'İçe aktarmayı kapat',
+      wait: 'bekle',
+    },
     allMethods: 'Tüm Yöntemler',
     curatorsNote: 'Günün Barista Notu',
     curatorsQuote:
@@ -1082,6 +1486,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       'Diğer cihazlar için bu kodu saklayın. Kahve notlarına ve fotoğraflara kişisel bilgi girmeyin.',
     cloudSyncSyncNowBtn: 'Şimdi Eşitle',
     cloudSyncExportJsonBtn: 'JSON İndir',
+    tutorial: tutorialTr,
+    backupImport: backupImportTr,
     cloudSyncDisconnectBtn: 'Bu Cihazı Ayır',
     cloudSyncDeleteBtn: 'Bulut Verisini Sil',
     cloudSyncDeleteConfirmTitle:
@@ -1099,6 +1505,30 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       'Tarayıcı depolama alanı dolu — son değişiklikler sayfa yenilenince kaybolabilir. JSON yedeği indirin veya eski fotoğrafları azaltın.',
     storageWarningExportBtn: 'JSON Yedeği İndir',
     storageWarningDismissBtn: 'Kapat',
+    headerCoffees: 'Kahveler',
+    myCoffeesLabel: 'Kahvelerim',
+    allCoffeesBtn: 'Tüm Kahveler',
+    quickAddCoffee: 'Ekle',
+    newCoffeeBtn: 'Yeni Kahve',
+    freshnessDegassing: 'Gaz salımı',
+    freshnessPeak: 'İdeal',
+    freshnessRested: 'Dinlenmiş',
+    roastAge: days => `${days} gün`,
+    totalCoffees: 'Toplam Kahve',
+    activeBean: 'Aktif Çekirdek',
+    topBrewedBean: 'En Çok Demlenen',
+    searchCoffees: 'Ad, köken, varyete veya tadım notu ara',
+    allProcesses: 'Tümü',
+    coffeeBrewCount: 'Demleme',
+    lastBrewMethod: 'Son Yöntem',
+    brewWithThis: 'Bununla Demle',
+    setActiveCoffee: 'Aktif Yap',
+    activeCoffeeBadge: 'Aktif',
+    deleteCoffeeConfirm: 'Kahve silinsin mi?',
+    noCoffeesFound: 'Filtrelere uygun kahve bulunamadı.',
+    resetCoffeeFilters: 'Filtreleri temizle',
+    firstCoffeeBrew: 'Bu ikiliyle ilk demleme',
+    firstCoffeeBrewHint: 'Bir sonraki demlemede bu kahve ve ekipmana özel öneriler almak için tadım notunu kaydet.',
     addCoffeeBtn: 'Kahve Ekle',
     editCoffeeBtn: 'Düzenle',
     deleteCoffeeBtn: 'Sil',
